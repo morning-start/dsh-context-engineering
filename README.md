@@ -19,7 +19,7 @@ DeepSeek Harness（DSH）的上下文工程套件。
 
 | 包 | 路径 | 角色 | v0 状态 |
 |---|---|---|---|
-| `@morning-start/dsh-context-suite` | `packages/context-suite` | 唯一安装入口 bundle（6 个 Host row）+ `contextSuite` 状态/冲突检测 | 已接线；`GET /context-suite/api` + 设置页（服务状态、冲突横幅、生效配置，只读） |
+| `@morning-start/dsh-context-suite` | `packages/context-suite` | 唯一安装入口 bundle（6 个 Host row）+ `contextSuite` 状态/冲突检测 | 已接线；状态 API + 设置页（服务状态、冲突横幅、4 个配置开关、冲突一键禁用） |
 | `@morning-start/dsh-context-core` | `packages/context-core` | 注入协议/仲裁、single-writer、冲突清单、统一 `agent/pre-step` 管线 | 已实现并接线 |
 | `@morning-start/dsh-context-compression` | `packages/context-compression` | 压缩算法注册表、压力策略、内置 `window-digest`、引擎 | 已接线：`compression:auto` phase、`context_compress_now`、surface replace；已做沙盒验证 |
 | `@morning-start/dsh-context-memory` | `packages/context-memory` | claim store（JSON 持久化）、提取/召回注册表、内置 `ruled-extractor` / `lexical-recall`、召回注入 phase | 已接线：`agent/turn-stopping` 提取、`memory_search` / `memory_mark` / `memory_extract_now`；已做沙盒验证 |
@@ -56,6 +56,8 @@ dsh_project_check packages/context-suite
 - Context Mode 外置：在沙盒配置里开启 `contextMode.enabled` 并把 `serverName` 指向本地探针 MCP 后，`read` 的 54,188 字节结果经 `mcp__probe__ctx_index` 索引，下一轮模型请求里的工具结果变成 300 字符指针（指向 `mcp__probe__ctx_search`，不再携带全文）。
 - context-provider：在沙盒 headless profile 里补上 `mcp-manager` / `credentials` row 后，内联 `probe` provider 经 `mcpClientHost` 挂载本地 stdio MCP server；第 2 步模型请求的工具列表出现 `mcp__probe__echo`，agent 调用它并收到 `echo:provider-probe-ok`，随后 provider 正常 dispose。
 - suite 设置页：浏览器打开沙盒「设置 → Context Suite」，页面从 `/context-suite/api` 读到 5 个服务就绪、phase `compression:auto@10` / `memory:recall@20`、活动插件数量和生效配置；临时插入一个名为 `dsh-context-enhance` 的 dummy row 后，API 报出冲突且页面出现红色「检测到写入冲突」横幅（含 competing 插件与原因），移除后恢复无冲突。
+- suite 设置写入：通过设置页/API 关闭再开启 `toolOutput.hook`，对应 profile patch 写入 `config.hook.enabled` 且 row 重载后状态正确；把 `memory.extract` 设为 `false` 后跨重启仍生效。行重载暴露了 memory/compression phase 未释放导致 duplicate phase 的缺陷，已改为 `service.dispose()` + `ctx.effect` 清理；随后再切回 `true` 时 memory 服务正常恢复。
+- suite 冲突快捷操作：重新放入 dummy `dsh-context-enhance` 后调用 `POST /context-suite/api/conflicts/disable`，经宿主 `pluginManager.setPluginEnabled()` 返回 `applied`，冲突清零并在 profile patch 持久化 `disabled: true`；随后清理 dummy 与沙盒配置。
 - 沙盒实测暴露并修复：memory / compression / tool-output 在插件 apply 时 `tools` 服务可能尚未激活，直接 `get('tools')` 会静默漏注册工具；改用 `ctx.inject(['tools'])` 等待后，模型请求的工具列表确认出现 `context_compress_now`、`memory_search`、`memory_mark`、`memory_extract_now`。
 - 沙盒实测暴露并修复：注入的 `user/message` 与 digest 消息必须带 `id`，否则持久化的 session 在 `--session-id` 恢复时校验失败（`lacks an identified message`）。
 - 需要真实模型能力时在沙盒里配一次 model；全局测试模型目前只有 refs、没有 `magpie` 私有记录，沙盒不会自动带上真实 key。
