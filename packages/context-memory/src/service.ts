@@ -1,0 +1,285 @@
+import { estimateTokens, makeInjection, type ContextCore, type Injection, type WriterClaim } from '@morning-start/dsh-context-core'
+import {
+  runMemoryExtractor,
+  runMemoryRecaller,
+  type AlgorithmSettings,
+  type Claim,
+  type ClaimFilter,
+  type ClaimKind,
+  type ClaimRecordedBy,
+  type ClaimState,
+  type ClaimSupport,
+  type ConversationMessage,
+  type ExtractedClaimDraft,
+  type MemoryExtractor,
+  type MemoryRecaller,
+  type RecallHit,
+} from '@morning-start/dsh-context-memory-sdk'
+import { BUILTIN_MEMORY_EXTRACTORS, BUILTIN_MEMORY_RECALLERS, renderClaimLine } from './algorithms.js'
+import { MemoryAlgorithmRegistry } from './registry.js'
+import { InMemoryClaimStore } from './store.js'
+
+export const CONTEXT_MEMORY_SERVICE = 'contextMemory'
+export const MEMORY_OWNER = 'dsh-context-memory'
+export const MEMORY_VERSION = '0.1.0'
+
+export interface MemoryServiceConfig {
+  readonly recallEnabled: boolean
+  readonly recallLimit: number
+  readonly recallBudgetTokens: number
+  readonly recallPriority: number
+  readonly defaultScopeKey: string
+  readonly extractorId: string | null
+  readonly recallerId: string | null
+}
+
+function intOr(value: unknown, fallback: number, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
+  return Math.min(max, Math.max(min, Math.floor(value)))
+}
+
+function asObject(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
+}
+
+export function readMemoryServiceConfig(input: unknown): MemoryServiceConfig {
+  const raw = asObject(input)
+  const recall = 'recall' in raw ? asObject(raw['recall']) : raw
+  const defaultScopeKey = typeof raw['scopeKey'] === 'string' && raw['scopeKey'].trim() !== '' ? raw['scopeKey'] : '*'
+  const extractorId = typeof raw['extractorId'] === 'string' && raw['extractorId'] !== '' ? raw['extractorId'] : null
+  const recallerId = typeof raw['recallerId'] === 'string' && raw['recallerId'] !== '' ? raw['recallerId'] : null
+  return {
+    recallEnabled: typeof recall['enabled'] === 'boolean' ? (recall['enabled'] as boolean) : typeof recall['recallEnabled'] === 'boolean' ? (recall['recallEnabled'] as boolean) : true,
+    recallLimit: intOr(recall['limit'] ?? recall['recallLimit'], 5, 1, 50),
+    recallBudgetTokens: intOr(recall['budgetTokens'] ?? recall['recallBudgetTokens'], 800, 1, 100_000),
+    recallPriority: intOr(recall['priority'] ?? recall['recallPriority'], 20, -10_000, 10_000),
+    defaultScopeKey,
+    extractorId,
+    recallerId,
+  }
+}
+
+export interface RememberInput {
+  readonly text: string
+  readonly kind?: ClaimKind
+  readonly scopeKey?: string
+  readonly pinned?: boolean
+  readonly support?: readonly ClaimSupport[]
+  readonly recordedBy?: ClaimRecordedBy
+  readonly tags?: readonly string[]
+  readonly state?: ClaimState
+}
+
+export interface ExtractInput {
+  readonly sessionId: string
+  readonly messages: readonly ConversationMessage[]
+  readonly scopeKey?: string
+  readonly extractorId?: string | null
+  readonly settings?: AlgorithmSettings
+}
+
+export interface ExtractOutcome {
+  readonly ok: boolean
+  readonly claims: readonly ExtractedClaimDraft[]
+  readonly extractor?: { readonly id: string; readonly version: number }
+  readonly error?: string
+}
+
+export interface IngestOutcome {
+  readonly ok: boolean
+  readonly added: readonly Claim[]
+  readonly error?: string
+}
+
+export interface RecallInput {
+  readonly query: string
+  readonly scopeKey?: string
+  readonly limit?: number
+  readonly budgetTokens?: number
+  readonly recallerId?: string | null
+  readonly settings?: AlgorithmSettings
+}
+
+export interface MemoryService {
+  readonly version: string
+  readonly store: InMemoryClaimStore
+  readonly registry: MemoryAlgorithmRegistry
+  readonly config: MemoryServiceConfig
+  registerExtractor(extractor: MemoryExtractor): MemoryExtractor
+  registerRecaller(recaller: MemoryRecaller): MemoryRecaller
+  remember(input: RememberInput): Claim
+  extract(input: ExtractInput): Promise<ExtractOutcome>
+  /** Extract and write the drafts as claims; each stored claim records which extractor produced it. */
+  ingest(input: ExtractInput): Promise<IngestOutcome>
+  recall(input: RecallInput): Promise<readonly RecallHit[]>
+  /** Ready-to-inject recall message, or null when nothing matched / recall is disabled. */
+  recallInjection(query: string, scopeKey?: string): Promise<Injection | null>
+  listClaims(filter?: ClaimFilter): readonly Claim[]
+  mark(id: string, state: ClaimState): Claim | undefined
+  claimWriter(sessionId?: string): { readonly ok: true; readonly claim: WriterClaim } | { readonly ok: false; readonly heldBy: WriterClaim }
+  releaseWriter(sessionId?: string): boolean
+  status(): {
+    readonly version: string
+    readonly claimCount: number
+    readonly algorithms: ReturnType<MemoryAlgorithmRegistry['summaries']>
+    readonly config: MemoryServiceConfig
+    readonly writers: readonly WriterClaim[]
+  }
+}
+
+export interface CreateMemoryServiceOptions {
+  readonly core: ContextCore
+  readonly config?: unknown
+  readonly store?: InMemoryClaimStore
+  readonly registry?: MemoryAlgorithmRegistry
+  readonly now?: () => number
+  /** Register the `memory:recall` phase on the core (default true). */
+  readonly registerPhase?: boolean
+}
+
+export function createMemoryService(options: CreateMemoryServiceOptions): MemoryService {
+  const config = readMemoryServiceConfig(options.config)
+  const store = options.store ?? new InMemoryClaimStore(options.now !== undefined ? { now: options.now } : {})
+  const registry = options.registry ?? new MemoryAlgorithmRegistry()
+  if (registry.listExtractors().length === 0) for (const extractor of BUILTIN_MEMORY_EXTRACTORS) registry.registerExtractor(extractor)
+  if (registry.listRecallers().length === 0) for (const recaller of BUILTIN_MEMORY_RECALLERS) registry.registerRecaller(recaller)
+  const core = options.core
+  const now = options.now ?? (() => Date.now())
+
+  const service: MemoryService = {
+    version: MEMORY_VERSION,
+    store,
+    registry,
+    config,
+    registerExtractor: (extractor) => registry.registerExtractor(extractor),
+    registerRecaller: (recaller) => registry.registerRecaller(recaller),
+
+    remember(input: RememberInput): Claim {
+      const text = typeof input.text === 'string' ? input.text.trim() : ''
+      if (text === '') throw new Error('claim text must be a non-empty string')
+      const id = store.nextId()
+      const timestamp = now()
+      return store.put({
+        id,
+        text,
+        kind: input.kind ?? 'fact',
+        state: input.state ?? 'observed',
+        scopeKey: input.scopeKey ?? config.defaultScopeKey,
+        ...(input.pinned !== undefined ? { pinned: input.pinned } : {}),
+        ...(input.support !== undefined ? { support: input.support } : {}),
+        ...(input.recordedBy !== undefined ? { recordedBy: input.recordedBy } : {}),
+        ...(input.tags !== undefined ? { tags: input.tags } : {}),
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      })
+    },
+
+    async extract(input: ExtractInput): Promise<ExtractOutcome> {
+      const extractor = registry.selectExtractor(input.extractorId ?? config.extractorId)
+      if (extractor === undefined) return { ok: false, claims: [], error: 'no-extractor' }
+      const outcome = await runMemoryExtractor(extractor, {
+        sessionId: input.sessionId,
+        scopeKey: input.scopeKey ?? config.defaultScopeKey,
+        messages: input.messages,
+        ...(input.settings !== undefined ? { settings: input.settings } : {}),
+      })
+      if (!outcome.ok) return { ok: false, claims: [], extractor: { id: extractor.id, version: extractor.version }, error: outcome.message }
+      return { ok: true, claims: outcome.result.claims, extractor: { id: extractor.id, version: extractor.version } }
+    },
+
+    async ingest(input: ExtractInput): Promise<IngestOutcome> {
+      const outcome = await service.extract(input)
+      if (!outcome.ok || outcome.extractor === undefined) return { ok: false, added: [], ...(outcome.error !== undefined ? { error: outcome.error } : {}) }
+      const scope = input.scopeKey ?? config.defaultScopeKey
+      const added: Claim[] = []
+      for (const draft of outcome.claims) {
+        added.push(
+          service.remember({
+            text: draft.text,
+            kind: draft.kind ?? 'rule',
+            scopeKey: draft.scopeKey ?? scope,
+            ...(draft.pinned !== undefined ? { pinned: draft.pinned } : {}),
+            ...(draft.support !== undefined ? { support: draft.support } : {}),
+            ...(draft.tags !== undefined ? { tags: draft.tags } : {}),
+            recordedBy: { algorithm: outcome.extractor.id, version: outcome.extractor.version },
+          }),
+        )
+      }
+      return { ok: true, added }
+    },
+
+    async recall(input: RecallInput): Promise<readonly RecallHit[]> {
+      const recaller = registry.selectRecaller(input.recallerId ?? config.recallerId)
+      if (recaller === undefined) return []
+      const outcome = await runMemoryRecaller(
+        recaller,
+        {
+          query: input.query,
+          scopeKey: input.scopeKey ?? config.defaultScopeKey,
+          limit: input.limit ?? config.recallLimit,
+          budgetTokens: input.budgetTokens ?? config.recallBudgetTokens,
+          ...(input.settings !== undefined ? { settings: input.settings } : {}),
+        },
+        store,
+      )
+      return outcome.ok ? outcome.result.hits : []
+    },
+
+    async recallInjection(query: string, scopeKey?: string): Promise<Injection | null> {
+      if (!config.recallEnabled || query.trim() === '') return null
+      const scope = scopeKey ?? config.defaultScopeKey
+      const hits = await service.recall({ query, scopeKey: scope, budgetTokens: config.recallBudgetTokens })
+      if (hits.length === 0) return null
+      const lines = [
+        `[context-memory · recall · scope=${scope}]`,
+        'Recalled claims for the current user message (may be outdated; the current message wins):',
+      ]
+      let used = estimateTokens(lines.join('\n'))
+      const claimIds: string[] = []
+      for (const hit of hits) {
+        const line = renderClaimLine(hit.claim)
+        const cost = estimateTokens(line)
+        if (used + cost > config.recallBudgetTokens) break
+        used += cost
+        lines.push(line)
+        claimIds.push(hit.claim.id)
+      }
+      if (claimIds.length === 0) return null
+      return makeInjection({
+        slot: 'memory:recall',
+        kind: 'dsh-context-memory',
+        form: 'recall',
+        priority: config.recallPriority,
+        placement: 'append',
+        text: lines.join('\n'),
+        source: { scopeKey: scope, claimIds },
+      })
+    },
+
+    listClaims: (filter) => store.list(filter),
+    mark: (id, state) => store.mark(id, state),
+    claimWriter: (sessionId) => core.writers.acquire('memory', MEMORY_OWNER, sessionId !== undefined ? { sessionId } : {}),
+    releaseWriter: (sessionId) => core.writers.release('memory', MEMORY_OWNER, sessionId),
+    status: () => ({
+      version: MEMORY_VERSION,
+      claimCount: store.size(),
+      algorithms: registry.summaries(),
+      config,
+      writers: core.writers.snapshot().filter((claim) => claim.kind === 'memory'),
+    }),
+  }
+
+  if (options.registerPhase !== false) {
+    core.registerPhase({
+      id: 'memory:recall',
+      order: 20,
+      async run(context) {
+        if (!config.recallEnabled || context.query.trim() === '') return {}
+        const injection = await service.recallInjection(context.query, config.defaultScopeKey)
+        return injection === null ? {} : { injections: [injection] }
+      },
+    })
+  }
+
+  return service
+}
