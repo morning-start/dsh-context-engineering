@@ -1,0 +1,71 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  ContractError,
+  defineCompressionAlgorithm,
+  normalizeSettings,
+  runCompressionAlgorithm,
+  validateCompressionAlgorithm,
+  validateSettings,
+} from '../dist/index.js'
+
+const valid = {
+  id: 'keep-recent',
+  version: 1,
+  title: 'Keep recent',
+  deterministic: true,
+  usesModel: false,
+  settings: { fields: { keepRecent: { type: 'number', default: 4, min: 0, max: 10 } } },
+  run: () => ({ digest: 'd', replacedSeqs: [1] }),
+}
+
+test('defineCompressionAlgorithm accepts a valid descriptor and freezes it', () => {
+  const algo = defineCompressionAlgorithm(valid)
+  assert.equal(algo.id, 'keep-recent')
+  assert.ok(Object.isFrozen(algo))
+  assert.ok(Object.isFrozen(algo.settings))
+})
+
+test('invalid ids and versions are reported with paths', () => {
+  const check = validateCompressionAlgorithm({ ...valid, id: 'Bad_ID', version: 0 })
+  assert.equal(check.ok, false)
+  assert.deepEqual(check.errors.map((e) => e.path).sort(), ['id', 'version'])
+})
+
+test('defineCompressionAlgorithm throws ContractError', () => {
+  assert.throws(() => defineCompressionAlgorithm({ ...valid, run: undefined }), (error) => {
+    assert.ok(error instanceof ContractError)
+    assert.equal(error.path, 'run')
+    return true
+  })
+})
+
+test('settings validation enforces type, bounds, enum and unknown keys', () => {
+  const schema = {
+    fields: {
+      keepRecent: { type: 'number', default: 4, min: 0, max: 10 },
+      mode: { type: 'string', default: 'head', enum: ['head', 'tail'] },
+    },
+  }
+  assert.equal(validateSettings(schema, { keepRecent: 2, mode: 'tail' }).ok, true)
+  assert.deepEqual(
+    validateSettings(schema, { keepRecent: 99, mode: 'middle', nope: 1 }).errors.map((e) => e.path).sort(),
+    ['settings.keepRecent', 'settings.mode', 'settings.nope'],
+  )
+  assert.deepEqual(normalizeSettings(schema, { keepRecent: 2 }), { keepRecent: 2, mode: 'head' })
+})
+
+test('runCompressionAlgorithm turns throws into ok:false and validates results', async () => {
+  const throwing = defineCompressionAlgorithm({ ...valid, run: () => { throw new Error('boom') } })
+  const failed = await runCompressionAlgorithm(throwing, { sessionId: 's', messages: [] })
+  assert.deepEqual(failed, { ok: false, reason: 'algorithm-error', message: 'boom' })
+
+  const badResult = defineCompressionAlgorithm({ ...valid, run: () => ({ digest: 42, replacedSeqs: 'x' }) })
+  const invalid = await runCompressionAlgorithm(badResult, { sessionId: 's', messages: [] })
+  assert.equal(invalid.ok, false)
+  if (!invalid.ok) assert.equal(invalid.reason, 'invalid-result')
+
+  const ok = await runCompressionAlgorithm(defineCompressionAlgorithm(valid), { sessionId: 's', messages: [] })
+  assert.equal(ok.ok, true)
+  if (ok.ok) assert.equal(ok.result.digest, 'd')
+})
