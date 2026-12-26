@@ -21,7 +21,7 @@ export interface DshPluginContext {
   inject?(names: readonly string[], callback: (ctx: DshPluginContext) => void): unknown
   tools?: ToolRegistryLike
   logger?: LoggerLike
-  effect?(callback: () => void): unknown
+  effect?(callback: () => void, label?: string): unknown
 }
 
 export interface UsageSnapshot {
