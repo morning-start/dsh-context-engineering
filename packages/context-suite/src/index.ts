@@ -67,12 +67,34 @@ export interface ContextSuiteService {
 }
 
 interface LoaderEntryLike {
-  readonly options?: { readonly name?: unknown; readonly disabled?: unknown }
+  readonly options?: {
+    readonly id?: unknown
+    readonly name?: unknown
+    readonly disabled?: unknown
+    readonly config?: unknown
+  }
   readonly fiber?: unknown
+  readonly parent?: { readonly tree?: LoaderLike }
 }
 
 interface LoaderLike {
   entries?(): Iterable<LoaderEntryLike>
+}
+
+interface ConfigEditorLike {
+  editRow?(entry: unknown, change: (current: ConfigObject, inherited: ConfigObject) => ConfigObject): Promise<unknown> | unknown
+}
+
+interface PluginInfoLike {
+  readonly entryId?: unknown
+  readonly moduleName?: unknown
+  readonly enabled?: unknown
+  readonly readOnlyReason?: unknown
+}
+
+interface PluginManagerLike {
+  listPlugins?(): Promise<readonly PluginInfoLike[]> | readonly PluginInfoLike[]
+  setPluginEnabled?(id: string, enabled: boolean): Promise<unknown> | unknown
 }
 
 /**
@@ -97,6 +119,170 @@ export function readActivePluginIds(ctx: DshPluginContext): readonly string[] {
     /* a loader that is tearing down must not break the status endpoint */
   }
   return [...ids]
+}
+
+type ConfigObject = Record<string, unknown>
+
+interface SuiteSettingPatch {
+  readonly rowId: string
+  readonly rowName: string
+  readonly apply: (config: ConfigObject, value: boolean) => void
+}
+
+function isPlainObject(value: unknown): value is ConfigObject {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function cloneValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(cloneValue)
+  if (isPlainObject(value)) {
+    const out: ConfigObject = {}
+    for (const [key, nested] of Object.entries(value)) out[key] = cloneValue(nested)
+    return out
+  }
+  return value
+}
+
+function configObject(value: unknown): ConfigObject {
+  const clone = cloneValue(value)
+  return isPlainObject(clone) ? clone : {}
+}
+
+function section(config: ConfigObject, key: string): ConfigObject {
+  const existing = config[key]
+  const next = isPlainObject(existing) ? { ...existing } : {}
+  config[key] = next
+  return next
+}
+
+/**
+ * Whitelisted live switches. Each one writes the same shape the corresponding
+ * row already reads, then asks the host Loader to persist + reload that row.
+ * No arbitrary file paths or keys are accepted.
+ */
+const SETTING_PATCHES: Readonly<Record<string, SuiteSettingPatch>> = Object.freeze({
+  'compression.auto': {
+    rowId: 'dsh-context-compression',
+    rowName: '@morning-start/dsh-context-compression',
+    apply: (config, value) => {
+      section(config, 'policy')['enabled'] = value
+    },
+  },
+  'memory.recall': {
+    rowId: 'dsh-context-memory',
+    rowName: '@morning-start/dsh-context-memory',
+    apply: (config, value) => {
+      section(config, 'recall')['enabled'] = value
+    },
+  },
+  'memory.extract': {
+    rowId: 'dsh-context-memory',
+    rowName: '@morning-start/dsh-context-memory',
+    apply: (config, value) => {
+      config['extractOnTurnEnd'] = value
+    },
+  },
+  'toolOutput.hook': {
+    rowId: 'dsh-context-tool-output',
+    rowName: '@morning-start/dsh-context-tool-output',
+    apply: (config, value) => {
+      section(config, 'hook')['enabled'] = value
+    },
+  },
+})
+
+function findRowEntry(loader: LoaderLike, rowId: string, rowName: string): LoaderEntryLike | undefined {
+  if (typeof loader.entries !== 'function') return undefined
+  for (const entry of loader.entries()) {
+    const options = entry.options
+    if (options === undefined || options === null || typeof options !== 'object') continue
+    if (options.id === rowId || options.name === rowName) return entry
+  }
+  return undefined
+}
+
+function loaderUnavailable(res: HttpResponseLike): void {
+  sendJson(res, 503, { ok: false, error: { code: 'suite/loader-unavailable', message: 'host loader is unavailable' } })
+}
+
+async function handleWriteRequest(
+  res: HttpResponseLike,
+  url: URL,
+  subpath: string,
+  service: ContextSuiteService,
+  ctx: DshPluginContext,
+): Promise<void> {
+  const loader = getService<LoaderLike>(ctx, 'loader')
+  if (loader === undefined || typeof loader.entries !== 'function') {
+    loaderUnavailable(res)
+    return
+  }
+  if (subpath === '/settings') {
+    const setting = url.searchParams.get('setting') ?? ''
+    const patch = SETTING_PATCHES[setting]
+    if (patch === undefined) {
+      sendJson(res, 400, { ok: false, error: { code: 'suite/unknown-setting', message: `unknown setting: ${setting}` } })
+      return
+    }
+    const rawValue = url.searchParams.get('value')
+    if (rawValue !== 'true' && rawValue !== 'false') {
+      sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: 'value must be true or false' } })
+      return
+    }
+    const value = rawValue === 'true'
+    const entry = findRowEntry(loader, patch.rowId, patch.rowName)
+    if (entry === undefined || entry.options === undefined) {
+      sendJson(res, 404, { ok: false, error: { code: 'suite/row-not-found', message: `row not found: ${patch.rowId}` } })
+      return
+    }
+    const editor = getService<ConfigEditorLike>(ctx, 'configEditor')
+    if (editor === undefined || typeof editor.editRow !== 'function') {
+      sendJson(res, 503, { ok: false, error: { code: 'suite/config-editor-unavailable', message: 'host config editor is unavailable' } })
+      return
+    }
+    await editor.editRow(entry, (current) => {
+      const merged = configObject(current)
+      patch.apply(merged, value)
+      return merged
+    })
+    sendJson(res, 200, { ok: true, setting, value, rowId: patch.rowId })
+    return
+  }
+
+  if (subpath === '/conflicts/disable') {
+    const plugin = url.searchParams.get('plugin') ?? ''
+    if (plugin === '') {
+      sendJson(res, 400, { ok: false, error: { code: 'suite/missing-plugin', message: 'plugin is required' } })
+      return
+    }
+    const active = readActivePluginIds(ctx)
+    const hit = service.status(active).conflicts.find((entry) => entry.active === plugin)
+    if (hit === undefined) {
+      sendJson(res, 409, { ok: false, error: { code: 'suite/not-a-conflict', message: `${plugin} is not an active conflicting plugin` } })
+      return
+    }
+    const manager = getService<PluginManagerLike>(ctx, 'pluginManager')
+    if (manager === undefined || typeof manager.listPlugins !== 'function' || typeof manager.setPluginEnabled !== 'function') {
+      sendJson(res, 503, { ok: false, error: { code: 'suite/plugin-manager-unavailable', message: 'host plugin manager is unavailable' } })
+      return
+    }
+    const plugins = await manager.listPlugins()
+    const info = plugins.find((item) => item.moduleName === plugin && item.enabled === true && item.readOnlyReason === undefined)
+    if (info === undefined || typeof info.entryId !== 'string') {
+      sendJson(res, 409, { ok: false, error: { code: 'suite/plugin-row-not-found', message: `${plugin} has no writable enabled plugin row` } })
+      return
+    }
+    const result = await manager.setPluginEnabled(info.entryId, false)
+    const application = isPlainObject(result) && typeof result['application'] === 'string' ? result['application'] : 'applied'
+    if (application === 'failed' || application === 'overridden') {
+      sendJson(res, 409, { ok: false, error: { code: 'suite/disable-not-applied', message: `${plugin} could not be disabled (${application})` } })
+      return
+    }
+    sendJson(res, 200, { ok: true, plugin, application })
+    return
+  }
+
+  sendJson(res, 404, { ok: false, error: { code: 'suite/not-found', message: 'unknown API path' } })
 }
 
 export function createContextSuiteService(getContext: () => DshPluginContext): ContextSuiteService {
@@ -186,12 +372,41 @@ function collectDetails(ctx: DshPluginContext): Record<string, unknown> {
   }
 }
 
-/** The read-only status endpoint: GET /context-suite/api. Everything else is 405. */
+/**
+ * GET  /context-suite/api                      read-only status
+ * POST /context-suite/api/settings            whitelisted row config switch
+ * POST /context-suite/api/conflicts/disable   disable one active competing plugin
+ */
 export function createSuiteStatusHandler(service: ContextSuiteService, ctx: DshPluginContext) {
-  return (req: HttpRequestLike, res: HttpResponseLike): void => {
+  return (req: HttpRequestLike, res: HttpResponseLike): void | Promise<void> => {
     const method = String(req.method ?? 'GET').toUpperCase()
+    const rawUrl = typeof req.url === 'string' ? req.url : SUITE_API_PATH
+    let url: URL
+    try {
+      url = new URL(rawUrl, 'http://localhost')
+    } catch {
+      sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-url', message: 'invalid request URL' } })
+      return
+    }
+    const pathname = url.pathname
+    const subpath = pathname === SUITE_API_PATH ? '' : pathname.startsWith(`${SUITE_API_PATH}/`) ? pathname.slice(SUITE_API_PATH.length) : undefined
+    if (subpath === undefined) {
+      sendJson(res, 404, { ok: false, error: { code: 'suite/not-found', message: 'unknown API path' } })
+      return
+    }
+
+    if (method === 'POST' && (subpath === '/settings' || subpath === '/conflicts/disable')) {
+      return handleWriteRequest(res, url, subpath, service, ctx).catch((error) => {
+        sendJson(res, 500, { ok: false, error: { code: 'suite/write-failed', message: error instanceof Error ? error.message : String(error) } })
+      })
+    }
+
     if (method !== 'GET') {
       sendJson(res, 405, { ok: false, error: { code: 'suite/method-not-allowed', message: 'GET only' } })
+      return
+    }
+    if (subpath !== '' && subpath !== '/') {
+      sendJson(res, 404, { ok: false, error: { code: 'suite/not-found', message: 'unknown API path' } })
       return
     }
     try {

@@ -130,3 +130,75 @@ test('status handler reads active plugins from the loader and reports conflicts'
   assert.deepEqual(payload.activePlugins, ['@acme/dsh-headroom', 'dsh-context-forge'])
   assert.deepEqual(payload.conflicts.map((hit) => hit.known), ['dsh-headroom', 'dsh-context-forge'])
 })
+
+test('settings write and conflict disable update row config/disabled through the loader', async () => {
+  const host = createHost()
+  applyCore(host.ctx)
+  applySuite(host.ctx)
+  const updates = []
+  const managerCalls = []
+  host.services.set('loader', {
+    entries: () => [
+      {
+        options: {
+          id: 'dsh-context-memory',
+          name: '@morning-start/dsh-context-memory',
+          config: { recall: { limit: 7 }, extractOnTurnEnd: true },
+        },
+        fiber: {},
+      },
+      {
+        options: { id: 'dsh-context-tool-output', name: '@morning-start/dsh-context-tool-output', config: {} },
+        fiber: {},
+      },
+      { options: { id: 'old-headroom', name: '@acme/dsh-headroom' }, fiber: {} },
+    ],
+  })
+  host.services.set('configEditor', {
+    editRow: async (entry, change) => {
+      updates.push({ entryId: entry.options.id, config: change(entry.options.config ?? {}, {}) })
+    },
+  })
+  host.services.set('pluginManager', {
+    listPlugins: async () => [{ entryId: 'headroom-entry', moduleName: '@acme/dsh-headroom', enabled: true }],
+    setPluginEnabled: async (id, enabled) => {
+      managerCalls.push({ id, enabled })
+      return { application: 'applied' }
+    },
+  })
+  const handler = createSuiteStatusHandler(host.services.get(CONTEXT_SUITE_SERVICE), host.ctx)
+  const call = async (method, url) => {
+    const res = { statusCode: 0, headers: {}, body: '', setHeader(name, value) { this.headers[name] = value }, end(body) { this.body = body } }
+    await handler({ method, url }, res)
+    return res
+  }
+
+  const recall = await call('POST', `${SUITE_API_PATH}/settings?setting=memory.recall&value=false`)
+  assert.equal(recall.statusCode, 200)
+  assert.equal(JSON.parse(recall.body).value, false)
+  assert.deepEqual(updates[0], {
+    entryId: 'dsh-context-memory',
+    config: { recall: { limit: 7, enabled: false }, extractOnTurnEnd: true },
+  })
+
+  const hook = await call('POST', `${SUITE_API_PATH}/settings?setting=toolOutput.hook&value=false`)
+  assert.equal(hook.statusCode, 200)
+  assert.deepEqual(updates[1], { entryId: 'dsh-context-tool-output', config: { hook: { enabled: false } } })
+
+  const unknown = await call('POST', `${SUITE_API_PATH}/settings?setting=memory.unknown&value=false`)
+  assert.equal(unknown.statusCode, 400)
+  assert.equal(JSON.parse(unknown.body).error.code, 'suite/unknown-setting')
+
+  const invalid = await call('POST', `${SUITE_API_PATH}/settings?setting=memory.recall&value=yes`)
+  assert.equal(invalid.statusCode, 400)
+  assert.equal(JSON.parse(invalid.body).error.code, 'suite/invalid-value')
+
+  const disable = await call('POST', `${SUITE_API_PATH}/conflicts/disable?plugin=${encodeURIComponent('@acme/dsh-headroom')}`)
+  assert.equal(disable.statusCode, 200)
+  assert.equal(JSON.parse(disable.body).application, 'applied')
+  assert.deepEqual(managerCalls, [{ id: 'headroom-entry', enabled: false }])
+
+  const notConflict = await call('POST', `${SUITE_API_PATH}/conflicts/disable?plugin=${encodeURIComponent('@acme/not-competing')}`)
+  assert.equal(notConflict.statusCode, 409)
+  assert.equal(JSON.parse(notConflict.body).error.code, 'suite/not-a-conflict')
+})

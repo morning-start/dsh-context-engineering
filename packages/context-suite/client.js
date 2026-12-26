@@ -47,7 +47,19 @@ window.__ModuleLoader__.load({
       hookEnabled: 'Hook 启用',
       contextModeEnabled: 'Context Mode 外置',
       activePlugins: '活动插件',
-      configHint: '此页显示当前生效配置；修改值请编辑对应 Host row 的配置并保存/重启。',
+      configHint: '此页显示当前生效配置；开关会写入对应 Host row 的配置并触发重载，其他值请编辑 row 配置。',
+      settings: '设置',
+      settingsHint: '开关会写入对应 Host row 的配置；保存后该 row 会重载。',
+      compressionAuto: '自动压缩',
+      memoryRecall: '记忆召回',
+      memoryExtract: '回合结束提取记忆',
+      toolOutputHook: '工具输出处理 Hook',
+      enabled: '已启用',
+      disabled: '已停用',
+      saving: '保存中…',
+      disablePlugin: '禁用该插件',
+      disabling: '正在禁用…',
+      actionFailed: '操作失败',
       none: '无',
       yes: '是',
       no: '否',
@@ -90,7 +102,19 @@ window.__ModuleLoader__.load({
       hookEnabled: 'Hook enabled',
       contextModeEnabled: 'Context Mode externalization',
       activePlugins: 'Active plugins',
-      configHint: 'This page shows the effective values; edit the Host row configuration to change them.',
+      configHint: 'This page shows the effective values; switches write the Host row configuration and reload it, edit other values in the row config.',
+      settings: 'Settings',
+      settingsHint: 'Switches write the Host row configuration and reload that row.',
+      compressionAuto: 'Auto compression',
+      memoryRecall: 'Memory recall',
+      memoryExtract: 'Extract claims at turn end',
+      toolOutputHook: 'Tool-output Hook',
+      enabled: 'Enabled',
+      disabled: 'Disabled',
+      saving: 'Saving…',
+      disablePlugin: 'Disable plugin',
+      disabling: 'Disabling…',
+      actionFailed: 'Action failed',
       none: 'none',
       yes: 'yes',
       no: 'no',
@@ -124,6 +148,9 @@ window.__ModuleLoader__.load({
       details: { marginTop: '6px' },
       summary: { cursor: 'pointer', fontSize: '12px', color: 'var(--dsw-alias-label-secondary, #777)' },
       providerRow: { padding: '5px 0', borderTop: '1px solid var(--dsw-alias-border-l2, #e2e2e2)' },
+      settingRow: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '14px', padding: '8px 0', borderTop: '1px solid var(--dsw-alias-border-l2, #e2e2e2)' },
+      conflictRow: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '10px' },
+      smallButton: { padding: '3px 9px', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l2, #ccc)', background: 'transparent', color: 'inherit', cursor: 'pointer', fontSize: '11px', flexShrink: 0 },
     }
 
     function json(value, fallback) {
@@ -173,11 +200,26 @@ window.__ModuleLoader__.load({
       )
     }
 
+    function SettingRow({ label, value, busy, disabled, onToggle, t, hint }) {
+      const style = value
+        ? { ...styles.button, borderColor: 'var(--dsw-alias-state-success-primary, #1a7f37)', color: 'var(--dsw-alias-state-success-primary, #1a7f37)' }
+        : styles.button
+      return h('div', { style: styles.settingRow },
+        h('div', null,
+          h('div', null, label),
+          hint ? h('div', { style: styles.muted }, hint) : null,
+        ),
+        h('button', { type: 'button', style, disabled: disabled || busy, onClick: onToggle }, busy ? t('saving') : value ? t('enabled') : t('disabled')),
+      )
+    }
+
     function SuiteSettings({ t }) {
       const [data, setData] = useState(null)
       const [error, setError] = useState(null)
       const [loading, setLoading] = useState(true)
       const [at, setAt] = useState(null)
+      const [busy, setBusy] = useState(null)
+      const [actionError, setActionError] = useState(null)
       const alive = useRef(true)
 
       const load = useCallback(async () => {
@@ -212,6 +254,33 @@ window.__ModuleLoader__.load({
         }
       }, [load])
 
+      const mutate = useCallback(async (busyKey, path) => {
+        setBusy(busyKey)
+        setActionError(null)
+        try {
+          const response = await fetch(path, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { accept: 'application/json' },
+          })
+          let payload = null
+          try {
+            payload = await response.json()
+          } catch {
+            /* non-JSON error body */
+          }
+          if (!response.ok) {
+            const detail = payload && payload.error && typeof payload.error.message === 'string' ? payload.error.message : `HTTP ${response.status}`
+            throw new Error(detail)
+          }
+          await load()
+        } catch (failure) {
+          if (alive.current) setActionError(errorText(failure))
+        } finally {
+          if (alive.current) setBusy(null)
+        }
+      }, [load])
+
       if (data === null && error !== null) {
         return h('div', { style: styles.root },
           h('div', { style: styles.warningLine }, `${t('loadError')}: ${error}`),
@@ -236,6 +305,16 @@ window.__ModuleLoader__.load({
       const interceptors = toolOutput && Array.isArray(toolOutput.interceptors) ? toolOutput.interceptors : []
       const stats = toolOutput && toolOutput.stats && typeof toolOutput.stats === 'object' ? toolOutput.stats : null
       const toolConfig = toolOutput && toolOutput.config && typeof toolOutput.config === 'object' ? toolOutput.config : null
+      const memoryConfig = memory && memory.config && typeof memory.config === 'object' ? memory.config : null
+      const compressionAuto = !!(compression && compression.policy && compression.policy.enabled === true)
+      const memoryRecall = !!(memoryConfig && memoryConfig.recallEnabled === true)
+      const memoryExtract = !!(memoryConfig && memoryConfig.extractOnTurnEnd === true)
+      const hookEnabled = !!(toolConfig && toolConfig.hook && toolConfig.hook.enabled === true)
+
+      const setSetting = (setting, current) => {
+        const value = current ? 'false' : 'true'
+        void mutate(`setting:${setting}`, `/context-suite/api/settings?setting=${encodeURIComponent(setting)}&value=${value}`)
+      }
 
       return h('div', { style: styles.root },
         h('div', { style: styles.header },
@@ -253,14 +332,28 @@ window.__ModuleLoader__.load({
         ),
 
         error !== null ? h('div', { style: styles.warningLine }, `${t('loadError')}: ${error}`) : null,
+        actionError !== null ? h('div', { style: styles.warningLine }, `${t('actionFailed')}: ${actionError}`) : null,
 
         conflicts.length > 0
           ? h('div', { style: styles.warn },
               h('div', { style: { fontWeight: 600, color: styles.bad.color } }, t('conflicts')),
               h('div', { style: styles.muted }, t('conflictHint')),
-              conflicts.map((hit, index) => h('div', { key: `${hit.active}-${index}`, style: styles.warningLine },
-                h('strong', null, hit.active), ` → ${hit.known}`, hit.reason ? ` — ${hit.reason}` : '',
-              )),
+              conflicts.map((hit, index) => {
+                const busyKey = `conflict:${hit.active}`
+                return h('div', { key: `${hit.active}-${index}`, style: styles.conflictRow },
+                  h('div', { style: styles.warningLine },
+                    h('strong', null, hit.active), ` → ${hit.known}`, hit.reason ? ` — ${hit.reason}` : '',
+                  ),
+                  h('button', {
+                    type: 'button',
+                    style: styles.smallButton,
+                    disabled: busy !== null,
+                    onClick: () => {
+                      void mutate(busyKey, `/context-suite/api/conflicts/disable?plugin=${encodeURIComponent(hit.active)}`)
+                    },
+                  }, busy === busyKey ? t('disabling') : t('disablePlugin')),
+                )
+              }),
             )
           : h('div', { style: { ...styles.card, padding: '10px 14px' } }, h('span', { style: styles.ok }, `✓ ${t('noConflicts')}`)),
 
@@ -276,6 +369,43 @@ window.__ModuleLoader__.load({
           h('div', { style: { marginTop: '4px' } },
             h('span', { style: styles.muted }, `${t('activePlugins')}: ${activePlugins.length}`),
           ),
+        ),
+
+        h('section', { style: styles.card },
+          h('h2', { style: styles.sectionTitle }, t('settings')),
+          h('div', { style: styles.muted }, t('settingsHint')),
+          h(SettingRow, {
+            label: t('compressionAuto'),
+            value: compressionAuto,
+            busy: busy === 'setting:compression.auto',
+            disabled: busy !== null || compression === null,
+            onToggle: () => setSetting('compression.auto', compressionAuto),
+            t,
+          }),
+          h(SettingRow, {
+            label: t('memoryRecall'),
+            value: memoryRecall,
+            busy: busy === 'setting:memory.recall',
+            disabled: busy !== null || memory === null,
+            onToggle: () => setSetting('memory.recall', memoryRecall),
+            t,
+          }),
+          h(SettingRow, {
+            label: t('memoryExtract'),
+            value: memoryExtract,
+            busy: busy === 'setting:memory.extract',
+            disabled: busy !== null || memory === null,
+            onToggle: () => setSetting('memory.extract', memoryExtract),
+            t,
+          }),
+          h(SettingRow, {
+            label: t('toolOutputHook'),
+            value: hookEnabled,
+            busy: busy === 'setting:toolOutput.hook',
+            disabled: busy !== null || toolOutput === null,
+            onToggle: () => setSetting('toolOutput.hook', hookEnabled),
+            t,
+          }),
         ),
 
         h('section', { style: styles.card },
