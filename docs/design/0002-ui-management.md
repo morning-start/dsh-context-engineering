@@ -1,6 +1,6 @@
 # 0002 三处 UI 的管理设计
 
-状态：草案（只做设计与边界，不含客户端实现）  
+状态：Batch A 已实现（统一全局/会话快照 API + 设置页信息架构收口）；Batch B（侧边栏面板）与 Batch C（会话 Context tab）待做  
 范围：Context Suite 在 DSH Web / Desktop 客户端的三处入口  
 假设：本文的「会话顶部的 Tab UI」指会话头部的 View tabs（Chat、Trajectory 等切换主视图的那排 Tab）。如果实际指的是绘画/画布，请先纠正这一条，其余管理原则不变。
 
