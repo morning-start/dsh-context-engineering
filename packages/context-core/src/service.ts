@@ -1,0 +1,191 @@
+import {
+  applyInjections,
+  lastUserText,
+  mergeInjections,
+  type Injection,
+  type InjectionContribution,
+  type MergeDropReason,
+} from './injection.js'
+import { WriterRegistry } from './writers.js'
+import {
+  agentSessionOf,
+  errorMessage,
+  positiveNumberOr,
+  readConfigObject,
+  sessionIdOf,
+  type PreStepDecision,
+  type PreStepPayload,
+  type UsageSnapshot,
+} from './types.js'
+
+export const CONTEXT_CORE_SERVICE = 'contextCore'
+export const CORE_VERSION = '0.1.0'
+
+export const DEFAULT_INJECTION_BUDGET_TOKENS = 4000
+
+export interface CoreConfig {
+  readonly injectionBudgetTokens: number
+}
+
+export function readCoreConfig(input: unknown): CoreConfig {
+  const raw = readConfigObject(input)
+  return {
+    injectionBudgetTokens: Math.floor(positiveNumberOr(raw['injectionBudgetTokens'], DEFAULT_INJECTION_BUDGET_TOKENS)),
+  }
+}
+
+/** What a phase sees. Phases run in ascending `order`; a phase failure never breaks the step. */
+export interface PreStepRunContext {
+  readonly core: ContextCore
+  readonly sessionId: string
+  readonly session: unknown
+  readonly payload: unknown
+  readonly claimed: readonly unknown[] | null
+  readonly decisionMessages: readonly unknown[]
+  readonly query: string
+  readonly usage: UsageSnapshot | null
+  readonly budgetTokens: number
+}
+
+export interface PhaseResult {
+  readonly injections?: readonly (Injection | InjectionContribution)[]
+  readonly [key: string]: unknown
+}
+
+export interface PreStepPhase {
+  readonly id: string
+  readonly order: number
+  run(context: PreStepRunContext): PhaseResult | Promise<PhaseResult>
+}
+
+export interface PhaseRunError {
+  readonly phaseId?: string
+  readonly message: string
+}
+
+export interface PhaseReport {
+  readonly phasesRun: number
+  readonly injections: readonly Injection[]
+  readonly dropped: readonly { readonly slot: string; readonly reason: MergeDropReason }[]
+  readonly errors: readonly PhaseRunError[]
+  readonly tokensEstimate: number
+}
+
+export interface ContextCore {
+  readonly version: string
+  readonly config: CoreConfig
+  readonly writers: WriterRegistry
+  registerPhase(phase: PreStepPhase): () => void
+  listPhases(): readonly PreStepPhase[]
+  runPhases(context: Omit<PreStepRunContext, 'core' | 'budgetTokens'> & { readonly budgetTokens?: number }): Promise<PhaseReport>
+  /** The unified pipeline: call it with the host decision, get the decision back. */
+  applyPreStep(payload: unknown, decision: unknown): Promise<unknown>
+}
+
+export interface CreateContextCoreOptions {
+  readonly config?: unknown
+  readonly readUsage?: (payload: unknown) => UsageSnapshot | null
+}
+
+function isDecisionEnter(value: unknown): value is PreStepDecision & { messages: readonly unknown[] } {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
+  const candidate = value as PreStepDecision
+  return candidate.kind === 'enter' && Array.isArray(candidate.messages)
+}
+
+function arrayOrNull(value: unknown): readonly unknown[] | null {
+  return Array.isArray(value) ? value : null
+}
+
+export function createContextCore(options: CreateContextCoreOptions = {}): ContextCore {
+  const config = readCoreConfig(options.config)
+  const writers = new WriterRegistry()
+  const phases: { phase: PreStepPhase; sequence: number }[] = []
+  let sequence = 0
+
+  const listPhases = (): readonly PreStepPhase[] =>
+    phases
+      .slice()
+      .sort((a, b) => a.phase.order - b.phase.order || a.sequence - b.sequence)
+      .map((entry) => entry.phase)
+
+  const core: ContextCore = {
+    version: CORE_VERSION,
+    config,
+    writers,
+
+    registerPhase(phase: PreStepPhase): () => void {
+      if (typeof phase?.id !== 'string' || phase.id.trim() === '') throw new Error('phase id must be a non-empty string')
+      if (typeof phase.order !== 'number' || !Number.isFinite(phase.order)) throw new Error('phase order must be a finite number')
+      if (typeof phase.run !== 'function') throw new Error('phase run must be a function')
+      if (phases.some((entry) => entry.phase.id === phase.id)) throw new Error(`duplicate phase id: ${phase.id}`)
+      const entry = { phase, sequence: sequence++ }
+      phases.push(entry)
+      return () => {
+        const index = phases.indexOf(entry)
+        if (index >= 0) phases.splice(index, 1)
+        return undefined
+      }
+    },
+
+    listPhases,
+
+    async runPhases(context): Promise<PhaseReport> {
+      const errors: PhaseRunError[] = []
+      const raw: unknown[] = []
+      let phasesRun = 0
+      for (const phase of listPhases()) {
+        phasesRun += 1
+        try {
+          const result = await phase.run({ ...context, core, budgetTokens: context.budgetTokens ?? config.injectionBudgetTokens })
+          if (result !== null && typeof result === 'object' && Array.isArray(result.injections)) raw.push(...result.injections)
+        } catch (error) {
+          errors.push({ phaseId: phase.id, message: errorMessage(error) })
+        }
+      }
+      const merged = mergeInjections(raw, { budgetTokens: config.injectionBudgetTokens })
+      for (const issue of merged.errors) errors.push({ message: `${issue.path}: ${issue.message}` })
+      return {
+        phasesRun,
+        injections: merged.injections,
+        dropped: merged.dropped,
+        errors,
+        tokensEstimate: merged.tokensEstimate,
+      }
+    },
+
+    async applyPreStep(payload: unknown, decision: unknown): Promise<unknown> {
+      try {
+        if (!isDecisionEnter(decision)) return decision
+        const sessionId = sessionIdOf(payload)
+        if (sessionId === '') return decision
+        const claimed = arrayOrNull((payload as PreStepPayload | undefined)?.messages)
+        const query = lastUserText(claimed ?? decision.messages)
+        let usage: UsageSnapshot | null = null
+        try {
+          usage = options.readUsage?.(payload) ?? null
+        } catch {
+          usage = null
+        }
+        const report = await core.runPhases({
+          sessionId,
+          session: agentSessionOf(payload) ?? null,
+          payload,
+          claimed,
+          decisionMessages: decision.messages,
+          query,
+          usage,
+          budgetTokens: config.injectionBudgetTokens,
+        })
+        if (report.injections.length === 0) return decision
+        const messages = applyInjections(decision.messages, claimed, report.injections)
+        if (messages === decision.messages) return decision
+        return { ...decision, messages }
+      } catch {
+        return decision
+      }
+    },
+  }
+
+  return core
+}

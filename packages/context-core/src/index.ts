@@ -1,0 +1,74 @@
+/**
+ * @morning-start/dsh-context-core
+ *
+ * Row 1 of the Context Suite bundle. It owns the shared protocol (injection
+ * shape + merge rules), the single-writer registry, the competing-plugin list
+ * and the one `agent/pre-step` pipeline every injection goes through.
+ *
+ * Other rows depend on the `contextCore` service this module provides.
+ */
+import { createContextCore, CONTEXT_CORE_SERVICE, type CoreConfig, type ContextCore } from './service.js'
+import {
+  errorMessage,
+  getService,
+  provideService,
+  type DshPluginContext,
+  type UsageSnapshot,
+} from './types.js'
+
+export * from './tokens.js'
+export * from './injection.js'
+export * from './writers.js'
+export * from './conflicts.js'
+export * from './types.js'
+export * from './service.js'
+
+export const name = 'dsh-context-core'
+export const inject: readonly string[] = []
+
+interface TokenMeterLike {
+  contextPressure?(session: unknown): unknown
+}
+
+/** Read real usage from the host token meter; null when unavailable (never guess). */
+export function readUsageFromHost(ctx: DshPluginContext, payload: unknown): UsageSnapshot | null {
+  try {
+    const meter = getService<TokenMeterLike>(ctx, 'tokenMeter')
+    if (meter === undefined || typeof meter.contextPressure !== 'function') return null
+    const agent = payload !== null && typeof payload === 'object' ? (payload as { agent?: { session?: unknown } }).agent : undefined
+    const session = agent?.session
+    if (session === undefined || session === null) return null
+    const pressure = meter.contextPressure(session) as { pressureTokens?: unknown; contextWindow?: unknown } | null | undefined
+    const promptTokens = Number(pressure?.pressureTokens)
+    const windowTokens = Number(pressure?.contextWindow)
+    if (!Number.isFinite(promptTokens) || promptTokens <= 0 || !Number.isFinite(windowTokens) || windowTokens <= 0) return null
+    return { promptTokens, windowTokens }
+  } catch {
+    return null
+  }
+}
+
+export function apply(ctx: DshPluginContext, config?: unknown): void {
+  const core: ContextCore = createContextCore({
+    ...(config !== undefined ? { config } : {}),
+    readUsage: (payload) => readUsageFromHost(ctx, payload),
+  })
+  provideService(ctx, CONTEXT_CORE_SERVICE, core)
+  if (typeof ctx.on === 'function') {
+    try {
+      ctx.on('agent/pre-step', async (payload: unknown, next: unknown) => {
+        if (typeof next !== 'function') throw new Error('agent/pre-step listener needs a next() function')
+        const decision = await (next as () => Promise<unknown>)()
+        return core.applyPreStep(payload, decision)
+      })
+    } catch (error) {
+      try {
+        ctx.logger?.warn?.(`[dsh-context-core] could not register agent/pre-step: ${errorMessage(error)}`)
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+}
+
+export type { CoreConfig }

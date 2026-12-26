@@ -1,0 +1,136 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  apply,
+  applyInjections,
+  createContextCore,
+  detectCompetingPlugins,
+  estimateTokens,
+  lastUserText,
+  makeInjection,
+  mergeInjections,
+  validateInjection,
+  WriterRegistry,
+} from '../dist/index.js'
+
+test('token estimate is the shared 3-chars-per-token heuristic', () => {
+  assert.equal(estimateTokens(''), 0)
+  assert.equal(estimateTokens('abc'), 1)
+  assert.equal(estimateTokens('上下文工程'), 2)
+})
+
+test('merge: priority order, slot dedupe, whole-item budget drop', () => {
+  const low = makeInjection({ slot: 'memory:recall', kind: 'dsh-context-memory', text: 'aaaaaa', priority: 1, tokens: 2 })
+  const high = makeInjection({ slot: 'compression:hot', kind: 'dsh-context-compression', text: 'bbbbbb', priority: 9, tokens: 3 })
+  const dup = makeInjection({ slot: 'memory:recall', kind: 'other', text: 'cccccc', priority: 0, tokens: 1 })
+  const merged = mergeInjections([low, high, dup], { budgetTokens: 100 })
+  assert.deepEqual(merged.injections.map((i) => i.slot), ['compression:hot', 'memory:recall'])
+  assert.equal(merged.dropped.filter((d) => d.reason === 'duplicate-slot').length, 1)
+
+  const tight = mergeInjections([low, high], { budgetTokens: 4 })
+  assert.deepEqual(tight.injections.map((i) => i.slot), ['compression:hot'])
+  assert.deepEqual(tight.dropped, [{ slot: 'memory:recall', reason: 'budget' }])
+  assert.equal(tight.tokensEstimate, 3)
+})
+
+test('injections validate and reject bad shapes', () => {
+  const inj = makeInjection({ slot: 'memory:core', kind: 'dsh-context-memory', text: 'hello', placement: 'prepend' })
+  assert.equal(validateInjection(inj).ok, true)
+  assert.equal(validateInjection({ ...inj, placement: 'middle' }).ok, false)
+  assert.throws(() => makeInjection({ slot: '', kind: 'x', text: '' }))
+})
+
+test('applyInjections respects placement and returns the original when empty', () => {
+  const claimed = [{ id: 'u1' }, { id: 'u2' }]
+  const messages = [{ id: 'old' }, ...claimed]
+  const inj = (slot, placement) => makeInjection({ slot, kind: 'k', text: slot, placement })
+  const out = applyInjections(messages, claimed, [inj('a', 'append'), inj('b', 'prepend'), inj('c', 'after-claimed')])
+  const texts = out.map((m) => m.content?.[0]?.text ?? m.id)
+  assert.deepEqual(texts, ['b', 'old', 'u1', 'u2', 'c', 'a'])
+  assert.equal(applyInjections(messages, claimed, []), messages)
+})
+
+test('lastUserText skips our own injections and assistant messages', () => {
+  const messages = [
+    { role: 'user', content: [{ type: 'text', text: 'first' }], source: { kind: 'user' } },
+    { role: 'assistant', content: [{ type: 'text', text: 'answer' }], source: { kind: 'assistant' } },
+    { role: 'user', content: [{ type: 'text', text: 'injected' }], source: { kind: 'dsh-context-memory' } },
+    { role: 'user', content: [{ type: 'text', text: 'latest question' }], source: { kind: 'user' } },
+  ]
+  assert.equal(lastUserText(messages), 'latest question')
+})
+
+test('WriterRegistry enforces one owner per kind and session', () => {
+  const writers = new WriterRegistry()
+  const first = writers.acquire('memory', 'dsh-context-memory', { now: 10 })
+  assert.equal(first.ok, true)
+  const again = writers.acquire('memory', 'dsh-context-memory')
+  assert.equal(again.ok, true)
+  const conflict = writers.acquire('memory', 'other-plugin')
+  assert.equal(conflict.ok, false)
+  if (!conflict.ok) assert.equal(conflict.heldBy.owner, 'dsh-context-memory')
+  assert.equal(writers.acquire('compression', 'other-plugin').ok, true)
+  assert.equal(writers.release('memory', 'other-plugin'), false)
+  assert.equal(writers.release('memory', 'dsh-context-memory'), true)
+  assert.equal(writers.acquire('memory', 'other-plugin').ok, true)
+})
+
+test('known competing plugins match scoped names too', () => {
+  const hits = detectCompetingPlugins(['@morning-start/dsh-context-forge', 'dsh-headroom', 'unrelated-plugin'])
+  assert.deepEqual(hits.map((h) => h.known).sort(), ['dsh-context-forge', 'dsh-headroom'])
+})
+
+test('core phases: ordering, isolation, budget, unified applyPreStep', async () => {
+  const core = createContextCore({ config: { injectionBudgetTokens: 50 } })
+  const seen = []
+  core.registerPhase({
+    id: 'memory:recall',
+    order: 20,
+    run: (context) => {
+      seen.push('memory')
+      return { injections: [makeInjection({ slot: 'memory:recall', kind: 'dsh-context-memory', text: context.query, placement: 'append' })] }
+    },
+  })
+  core.registerPhase({
+    id: 'broken',
+    order: 10,
+    run: () => { throw new Error('boom') },
+  })
+  core.registerPhase({
+    id: 'compression:hot',
+    order: 30,
+    run: () => ({ injections: [makeInjection({ slot: 'compression:hot', kind: 'dsh-context-compression', text: 'digest', placement: 'prepend' })] }),
+  })
+
+  const payload = { agent: { id: 's1', session: {} }, messages: [{ role: 'user', content: [{ type: 'text', text: 'how do I run tests' }], source: { kind: 'user' } }] }
+  const decision = { kind: 'enter', messages: payload.messages }
+  const out = await core.applyPreStep(payload, decision)
+  assert.deepEqual(seen, ['memory'])
+  assert.equal(out.kind, 'enter')
+  assert.deepEqual(out.messages.map((m) => m.source.kind), ['dsh-context-compression', 'user', 'dsh-context-memory'])
+
+  const unchanged = { kind: 'exit', messages: [] }
+  assert.equal(await core.applyPreStep(payload, unchanged), unchanged)
+})
+
+test('the registered plugin provides contextCore and hooks agent/pre-step', async () => {
+  const listeners = new Map()
+  const services = new Map()
+  const ctx = {
+    on: (event, listener) => listeners.set(event, listener),
+    provide: (service, value) => services.set(service, value),
+    get: (service) => services.get(service),
+  }
+  apply(ctx, { injectionBudgetTokens: 100 })
+  const core = services.get('contextCore')
+  assert.ok(core)
+  core.registerPhase({
+    id: 'test',
+    order: 1,
+    run: () => ({ injections: [makeInjection({ slot: 'test', kind: 'dsh-context-test', text: 'hello' })] }),
+  })
+  const next = async () => ({ kind: 'enter', messages: [{ id: 'u1', role: 'user', content: [{ type: 'text', text: 'q' }], source: { kind: 'user' } }] })
+  const out = await listeners.get('agent/pre-step')({ agent: { id: 's1', session: {} }, messages: [] }, next)
+  assert.equal(out.messages.length, 2)
+  assert.equal(out.messages[1].source.kind, 'dsh-context-test')
+})
