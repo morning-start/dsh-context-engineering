@@ -1,6 +1,7 @@
 {
   "name": "@morning-start/dsh-context-compression-sdk",
   "version": "0.1.0",
+  "private": true,
   "description": "Compression algorithm contract SDK for dsh-context-suite: define/validate compression algorithms without depending on the host, an engine, or any built-in algorithm.",
   "license": "MIT",
   "type": "module",

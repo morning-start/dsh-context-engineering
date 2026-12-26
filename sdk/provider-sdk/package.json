@@ -1,6 +1,7 @@
 {
   "name": "@morning-start/dsh-context-provider-sdk",
   "version": "0.1.0",
+  "private": true,
   "description": "Context provider contract SDK for dsh-context-suite: manifest shape, scope/transport rules, validation and authoring helpers. No host, no lifecycle, no built-in provider.",
   "license": "MIT",
   "type": "module",

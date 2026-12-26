@@ -1,6 +1,7 @@
 {
   "name": "@morning-start/dsh-context-tool-output",
   "version": "0.1.0",
+  "private": true,
   "description": "Optional tool-output control plane for the Context Suite bundle: an ordered interceptor pipeline and a deterministic truncation interceptor.",
   "license": "MIT",
   "type": "module",

@@ -1,6 +1,7 @@
 {
   "name": "@morning-start/dsh-context-provider",
   "version": "0.1.0",
+  "private": true,
   "description": "Context provider control plane for the Context Suite bundle: provider registry and lazy lifecycle manager (start on demand, stop on idle).",
   "license": "MIT",
   "type": "module",
