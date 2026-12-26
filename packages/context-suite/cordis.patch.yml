@@ -1,16 +1,34 @@
 # @morning-start/dsh-context-suite — bundle patch layer.
 #
-# One inserted Host row. No agent preset is patched, so installing this bundle
-# leaves every existing preset's composition unchanged.
+# Six Host rows, mounted in order. Each internal package is an ordinary DSH
+# plugin module and can be toggled independently once installed:
+#   - dsh-context-core        provides contextCore (injection protocol, writers, unified pre-step pipeline)
+#   - dsh-context-compression provides contextCompression (algorithm registry, policy, engine)
+#   - dsh-context-memory      provides contextMemory, registers the memory:recall phase on contextCore
+#   - dsh-context-provider    provides contextProvider (registry + lazy lifecycle)
+#   - dsh-context-tool-output provides contextToolOutput (interceptor pipeline)
+#   - dsh-context-suite       provides contextSuite (unified status + conflict detection)
+#
+# No agent preset is patched, so installing this bundle leaves every existing
+# preset's composition unchanged.
 #
 # A Host row loads in every session, whatever its preset — including sessions
 # created before the install, which re-resolve their preset on next start. That
 # is a decision about scope, not a detail: if this plugin exists to serve one
-# preset only, override that preset instead of inserting here, and append the
-# row to its `plugins` list. @morning-start/dsh-plugin-creator's cordis.patch.yml is a worked
-# example: it restates the shipped preset list and appends its own rows inside it,
-# with no Host row at all. `dsh_plugin_check` reports a Host row as `patch-scope`.
+# preset only, override that preset instead of inserting here.
+#
+# `dsh_plugin_check` reports a Host row as `patch-scope`.
 
 - insert:
+    - id: dsh-context-core
+      name: '@morning-start/dsh-context-core'
+    - id: dsh-context-compression
+      name: '@morning-start/dsh-context-compression'
+    - id: dsh-context-memory
+      name: '@morning-start/dsh-context-memory'
+    - id: dsh-context-provider
+      name: '@morning-start/dsh-context-provider'
+    - id: dsh-context-tool-output
+      name: '@morning-start/dsh-context-tool-output'
     - id: dsh-context-suite
       name: '@morning-start/dsh-context-suite'

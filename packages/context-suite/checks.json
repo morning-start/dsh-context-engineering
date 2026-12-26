@@ -47,6 +47,7 @@
         "checks.json",
         "dsh-checks.json",
         "market.json",
+        "test",
         ".github/workflows/release.yml"
       ]
     },

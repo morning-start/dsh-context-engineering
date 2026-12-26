@@ -24,7 +24,15 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@morning-start/dsh-context-compression": "workspace:^",
+    "@morning-start/dsh-context-core": "workspace:^",
+    "@morning-start/dsh-context-memory": "workspace:^",
+    "@morning-start/dsh-context-provider": "workspace:^",
+    "@morning-start/dsh-context-tool-output": "workspace:^"
   },
   "devDependencies": {
     "typescript": "^7.1.2"
