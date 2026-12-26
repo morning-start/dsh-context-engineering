@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   apply,
+  createContextModeIndexInterceptor,
   createToolPostExecuteHook,
   ToolOutputPipeline,
   truncateOutput,
@@ -122,4 +123,75 @@ test('plugin registers a tools/post-execute listener and honors hook.enabled=fal
   }
   apply(ctx2, { hook: { enabled: false } })
   assert.ok(services2.get('contextToolOutput'))
+})
+
+test('context-mode interceptor indexes large output and returns a search pointer', async () => {
+  const calls = []
+  const tools = {
+    execute: async (input) => {
+      calls.push(input)
+      return { results: [{ result: { content: [{ type: 'text', text: 'indexed' }], isError: false } }] }
+    },
+  }
+  const interceptor = createContextModeIndexInterceptor({ tools, serverName: 'probe', replaceTriggerBytes: 1000 })
+  const text = 'x'.repeat(4000)
+  const out = await interceptor.intercept({ toolName: 'pwsh', text, meta: { agent: { id: 's1' }, callId: 'c1', isError: false } })
+  assert.equal(out.changed, true)
+  assert.match(out.text, /context-suite: pwsh output was 4000 bytes/)
+  assert.match(out.text, /mcp__probe__ctx_search/)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].calls[0].name, 'mcp__probe__ctx_index')
+  const args = JSON.parse(calls[0].calls[0].arguments)
+  assert.equal(args.content, text)
+  assert.equal(args.source, 'context-suite:pwsh:c1')
+
+  assert.equal(await interceptor.intercept({ toolName: 'mcp__probe__ctx_index', text, meta: { agent: {} } }), undefined)
+  assert.equal(await interceptor.intercept({ toolName: 'pwsh', text: 'short', meta: { agent: {} } }), undefined)
+  assert.equal(await interceptor.intercept({ toolName: 'pwsh', text, meta: {} }), undefined)
+})
+
+test('context-mode failure is isolated and the rest of the pipeline still runs', async () => {
+  const tools = {
+    execute: async () => ({ results: [{ result: { isError: true, content: [{ type: 'text', text: 'index down' }] } }] }),
+  }
+  const pipeline = new ToolOutputPipeline()
+  pipeline.register(createContextModeIndexInterceptor({ tools, serverName: 'probe', replaceTriggerBytes: 10 }))
+  pipeline.register({ id: 'after', order: 100, intercept: (input) => ({ text: `fallback:${input.text.length}`, changed: true }) })
+  const out = await pipeline.apply({ toolName: 'pwsh', text: 'y'.repeat(100), meta: { agent: { id: 's1' } } })
+  assert.equal(out.changed, true)
+  assert.equal(out.errors.length, 1)
+  assert.match(out.errors[0].message, /ctx_index failed/)
+  assert.equal(out.text, 'fallback:100')
+})
+
+test('plugin registers context-mode interceptor when enabled and tools service exists', async () => {
+  const services = new Map()
+  const calls = []
+  services.set('tools', {
+    execute: async (input) => {
+      calls.push(input)
+      return { results: [{ result: { content: [{ type: 'text', text: 'ok' }], isError: false } }] }
+    },
+  })
+  const listeners = new Map()
+  const ctx = {
+    provide: (name, value) => services.set(name, value),
+    get: (name) => services.get(name),
+    on: (event, listener) => {
+      listeners.set(event, listener)
+      return () => listeners.delete(event)
+    },
+  }
+  apply(ctx, { contextMode: { enabled: true, serverName: 'probe', replaceTriggerBytes: 100 } })
+  const service = services.get('contextToolOutput')
+  assert.deepEqual(service.status().interceptors.map((interceptor) => interceptor.id), ['context-mode', 'truncate'])
+  const hook = listeners.get('tools/post-execute')
+  const content = [{ type: 'text', text: 'z'.repeat(500) }]
+  const out = await hook(
+    { name: 'pwsh', callId: 'c9', agent: { id: 's1' } },
+    { content, isError: false },
+    async () => ({ kind: 'accept', content }),
+  )
+  assert.match(out.content[0].text, /ctx_search/)
+  assert.equal(calls.length, 1)
 })

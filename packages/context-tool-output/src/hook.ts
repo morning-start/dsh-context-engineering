@@ -77,10 +77,17 @@ export function createToolPostExecuteHook(options: ToolOutputHookOptions) {
     if (content === undefined || text === undefined || text === '') return decision
     const callId = isObject(exec) && typeof exec['callId'] === 'string' ? exec['callId'] : undefined
     const isError = isObject(result) && result['isError'] === true
+    const agent = isObject(exec) ? exec['agent'] : undefined
+    const signal = isObject(exec) ? exec['signal'] : undefined
     const processed = await options.service.process({
       toolName: name,
       text,
-      meta: { isError, ...(callId !== undefined ? { callId } : {}) },
+      meta: {
+        isError,
+        ...(callId !== undefined ? { callId } : {}),
+        ...(agent !== undefined ? { agent } : {}),
+        ...(signal !== undefined ? { signal } : {}),
+      },
     })
     if (!processed.changed) return decision
     return { ...decision, content: replaceTextContent(content, processed.text) }

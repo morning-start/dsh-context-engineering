@@ -10,10 +10,12 @@
  * pipeline, text blocks are replaced when changed and non-text blocks are kept.
  * The hook can be disabled, or tool names excluded, through `hook` config.
  */
-import { errorMessage, provideService, type DshPluginContext } from '@morning-start/dsh-context-core'
+import { errorMessage, getService, provideService, type DshPluginContext } from '@morning-start/dsh-context-core'
+import { createContextModeIndexInterceptor, type ToolExecutorLike } from './context-mode.js'
 import { createToolPostExecuteHook } from './hook.js'
 import { createToolOutputService, CONTEXT_TOOL_OUTPUT_SERVICE } from './service.js'
 
+export * from './context-mode.js'
 export * from './hook.js'
 export * from './truncate.js'
 export * from './pipeline.js'
@@ -22,10 +24,50 @@ export * from './service.js'
 export const name = 'dsh-context-tool-output'
 export const inject: readonly string[] = []
 
+function warn(ctx: DshPluginContext, message: string): void {
+  try {
+    ctx.logger?.warn?.(`[dsh-context-tool-output] ${message}`)
+  } catch {
+    /* ignore */
+  }
+}
+
 export function apply(ctx: DshPluginContext, config?: unknown): void {
   try {
     const service = createToolOutputService(config !== undefined ? { config } : {})
     provideService(ctx, CONTEXT_TOOL_OUTPUT_SERVICE, service)
+    const contextMode = service.config.contextMode
+    if (contextMode.enabled) {
+      const mount = (toolsCtx: DshPluginContext): void => {
+        const tools = getService<ToolExecutorLike>(toolsCtx, 'tools') ?? getService<ToolExecutorLike>(ctx, 'tools')
+        if (tools === undefined || typeof tools.execute !== 'function') {
+          warn(ctx, 'contextMode.enabled is true but the host tools service is unavailable; large outputs will only be truncated')
+          return
+        }
+        try {
+          service.registerInterceptor(
+            createContextModeIndexInterceptor({
+              tools,
+              serverName: contextMode.serverName,
+              replaceTriggerBytes: contextMode.replaceTriggerBytes,
+              errorPreviewChars: contextMode.errorPreviewChars,
+            }),
+          )
+        } catch (error) {
+          warn(ctx, `could not register Context Mode interceptor: ${errorMessage(error)}`)
+        }
+      }
+      // `tools` may not be active yet while this row mounts; wait for it instead of silently skipping.
+      if (typeof ctx.inject === 'function') {
+        try {
+          ctx.inject(['tools'], (toolsCtx) => mount(toolsCtx))
+        } catch (error) {
+          warn(ctx, `could not wait for the tools service: ${errorMessage(error)}`)
+        }
+      } else {
+        mount(ctx)
+      }
+    }
     if (service.config.hook.enabled && typeof ctx.on === 'function') {
       const handler = createToolPostExecuteHook({ service, excludeTools: service.config.hook.excludeTools })
       const register = (): unknown => ctx.on?.('tools/post-execute', handler)

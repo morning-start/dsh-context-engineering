@@ -23,11 +23,24 @@ export interface ToolOutputConfig {
     /** Tool names whose results must never be rewritten by the hook. */
     readonly excludeTools: readonly string[]
   }
+  readonly contextMode: {
+    /** Opt-in: requires a mounted Context Mode MCP server. */
+    readonly enabled: boolean
+    readonly serverName: string
+    readonly replaceTriggerBytes: number
+    readonly errorPreviewChars: number
+  }
 }
 
 export const DEFAULT_TOOL_OUTPUT_CONFIG: ToolOutputConfig = Object.freeze({
   truncate: Object.freeze({ enabled: true, maxChars: 40_000, maxLines: 2_000, mode: DEFAULT_TRUNCATE_MODE }),
   hook: Object.freeze({ enabled: true, excludeTools: Object.freeze([]) }),
+  contextMode: Object.freeze({
+    enabled: false,
+    serverName: 'context-mode',
+    replaceTriggerBytes: 4096,
+    errorPreviewChars: 300,
+  }),
 })
 
 function intOr(value: unknown, fallback: number, min: number): number {
@@ -42,6 +55,9 @@ export function readToolOutputConfig(input: unknown): ToolOutputConfig {
   const excludeTools = Array.isArray(hook['excludeTools'])
     ? hook['excludeTools'].filter((name): name is string => typeof name === 'string' && name.trim() !== '')
     : DEFAULT_TOOL_OUTPUT_CONFIG.hook.excludeTools
+  const contextMode = raw['contextMode'] !== null && typeof raw['contextMode'] === 'object' && !Array.isArray(raw['contextMode'])
+    ? (raw['contextMode'] as Record<string, unknown>)
+    : {}
   return {
     truncate: {
       enabled: typeof truncate['enabled'] === 'boolean' ? (truncate['enabled'] as boolean) : DEFAULT_TOOL_OUTPUT_CONFIG.truncate.enabled,
@@ -52,6 +68,15 @@ export function readToolOutputConfig(input: unknown): ToolOutputConfig {
     hook: {
       enabled: typeof hook['enabled'] === 'boolean' ? (hook['enabled'] as boolean) : DEFAULT_TOOL_OUTPUT_CONFIG.hook.enabled,
       excludeTools,
+    },
+    contextMode: {
+      enabled: typeof contextMode['enabled'] === 'boolean' ? (contextMode['enabled'] as boolean) : DEFAULT_TOOL_OUTPUT_CONFIG.contextMode.enabled,
+      serverName:
+        typeof contextMode['serverName'] === 'string' && contextMode['serverName'].trim() !== ''
+          ? contextMode['serverName']
+          : DEFAULT_TOOL_OUTPUT_CONFIG.contextMode.serverName,
+      replaceTriggerBytes: intOr(contextMode['replaceTriggerBytes'], DEFAULT_TOOL_OUTPUT_CONFIG.contextMode.replaceTriggerBytes, 1),
+      errorPreviewChars: intOr(contextMode['errorPreviewChars'], DEFAULT_TOOL_OUTPUT_CONFIG.contextMode.errorPreviewChars, 0),
     },
   }
 }
