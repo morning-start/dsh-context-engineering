@@ -1,0 +1,71 @@
+# 0001 · Context Suite 架构基线
+
+- 日期：2026-12-26
+- 状态：已接受
+- 范围：`dsh-context-suite` 仓库；替代“两个独立项目各自安装”的长期形态，但保留既有包名与边界。
+
+## 决策
+
+1. **一个代码库**：所有包放在一个 monorepo；不把实现塞进一个 `index.js`。
+2. **一个安装入口**：对外发布一个 bundle `@morning-start/dsh-context-suite`；内部通过多个 row 挂载小插件。
+3. **多个 SDK**：按扩展者拆，不按模块拆；先保留 engine / provider 两个公开 SDK，后续按需求拆 compression / memory SDK。
+4. **第一阶段只用 TypeScript**：插件壳、UI、配置、生命周期、SDK、算法编排全部用 TS；不引入 Rust / MoonBit 构建链。
+5. **为多语言保留边界**：纯计算内核写成不依赖宿主的函数，输入输出可序列化；未来可在 `ContextKernel` 接口后替换实现。
+
+## 目标包图
+
+```text
+packages/
+  context-suite/           # bundle patch + 统一设置/状态；一次安装
+  context-core/            # 共享协议、预算、冲突检测、single-writer 仲裁
+  context-compression/     # 压缩引擎 + 算法注册表
+  context-memory/          # claim store / 提取 / 召回 / 注入
+  context-provider/        # MCP / CLI / skills Provider 生命周期
+  context-tool-output/     # 可选：工具层输出拦截
+sdk/
+  compression-sdk/
+  memory-sdk/
+  provider-sdk/
+```
+
+依赖方向：
+
+```text
+context-core
+  -> SDK contracts
+  -> engines
+  -> context-suite bundle
+```
+
+SDK 不依赖 engine，也不互相硬依赖。
+
+## 运行时边界
+
+- `context-suite`：唯一安装入口；统一配置、状态、健康检查和冲突检测；不承载具体压缩/Provider 实现。
+- `context-compression` / `context-memory`：数据面，拥有 digest 与 claim store 的写入权。
+- `context-provider`：控制面，负责外部 MCP / CLI / skills 的发现、启动、生命周期与授权；不写 claim store。
+- `context-tool-output`：工具层可选能力；归控制面，不与历史压缩争用 writer。
+
+## 冲突规则
+
+- 同一个会话同一时刻只有一个自动压缩 writer 和一个 memory writer；
+- suite 启动时检测其他压缩/记忆插件（如 `dsh-headroom`、`dsh-active-compression`）并提示或禁用；
+- 多个 row 的 `agent/pre-step` 注入必须由 `context-core` 统一排序、预算和去重。
+
+## TS-only 的退出条件
+
+只有满足以下条件才考虑多语言内核：
+
+1. 代表性工作负载有可复现的 profile 和基准；
+2. 热点是纯计算，不是 LLM 调用、事件循环或存储 I/O；
+3. 目标内核在至少一个真实场景稳定达到约 2× 收益；
+4. 跨平台构建、安装体积、崩溃/回退、调试成本可接受；
+5. 接口保持不变，TS fallback 始终可用。
+
+## 非目标
+
+- 第一阶段不实现 Rust / MoonBit；
+- 不把 Provider 生命周期搬进压缩/记忆引擎；
+- 不引入第二个 claim store 或一般 memory provider；
+- 不复制 Headroom 的 proxy / Persistent Memory；
+- 不发布“每模块一个 SDK”。
