@@ -17,3 +17,10 @@
 - **记忆**：`ExtractionRequest` 只带 seq/role/text，UCE/MEE 的说法与校验可完整保留；MEE 的自动触发当前只拿得到真实用户消息，助手结论/工具报错还没有进入自动提取输入，这是下一步需要补的事件适配。
 - **模型调用**：本轮用 Host `llm.stream` + `agentDefaultModel` 的端口适配器，并用伪模型端口做单测；没有声称已在真实模型下跑过压缩/提取质量评测。
 - **Provider/工具输出**：本轮不硬搬旧工程的大块管线；它们需要先确定宿主级能力边界，再按同样的小切片迁移。
+
+## 桌面端功能验收（2026-12-26）
+
+- 沙盒 1280px：`/context-suite/api/overview` 返回 `ok: true`、5/5 服务就绪、4/4 功能启用且可用、0 冲突、0 missing，四类能力 detail 均有数据。
+- `/context-suite/api/session` 返回 usage、compression、memory、provider、toolOutput 五段；测试会话无用量记录（`usage: null`），记忆 `claimCount: 3`、`algorithmCount: 10`，压缩 `window-digest`、`runs: 0`，工具输出 `hookEnabled: true`、`stats` 为 0。
+- 桌面 1280px 设置详情、侧边栏四卡、会话 tab 五卡与独立详情页均可加载；配置写入/恢复：`compression.triggerRatio 0.35→0.36→0.35`、`memory.recallPriority 20→21→20`、`provider.idleMs 300000→300001→300000`、`toolOutput.truncateMode head-tail→tail→head-tail`。
+- 移动端 UI 专项按用户要求后置；未做移动端新增适配。
