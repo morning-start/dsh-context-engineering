@@ -1,0 +1,360 @@
+window.__ModuleLoader__.load({
+  id: `@morning-start/dsh-context-suite`,
+  factory: (require) => {
+    var module = { exports: {} }
+    var exports = module.exports
+    const React = require('react')
+    const h = React.createElement
+    const { useCallback, useEffect, useRef, useState } = React
+
+    const NS = 'contextSuite'
+    const inject = ['slots', 'locale']
+
+    const zh = {
+      title: 'Context Suite',
+      subtitle: '压缩、记忆、Provider 与工具输出的统一状态与设置入口',
+      refresh: '刷新',
+      refreshing: '刷新中…',
+      updated: '更新于',
+      loading: '正在读取状态…',
+      loadError: '读取状态失败',
+      retry: '重试',
+      conflicts: '检测到写入冲突',
+      conflictHint: '以下插件与本套件争夺同一类写入器，建议只保留一侧启用。',
+      noConflicts: '未检测到冲突插件。',
+      services: '服务',
+      present: '已就绪',
+      missing: '缺失',
+      required: '必需',
+      phases: 'Phase 顺序',
+      writers: 'Writer 占用',
+      noWriters: '当前没有 writer 占用',
+      details: '生效配置与运行状态',
+      compression: '压缩',
+      algorithm: '算法',
+      policy: '策略',
+      runs: '最近压缩次数',
+      memory: '记忆',
+      claims: 'Claim 数量',
+      algorithms: '算法数量',
+      provider: 'Provider',
+      idle: '空闲回收',
+      providers: '已配置 Provider',
+      noProviders: '未配置 Provider。可在插件配置的 providers 中启用内置清单。',
+      toolOutput: '工具输出',
+      interceptors: '拦截器',
+      stats: '统计',
+      hookEnabled: 'Hook 启用',
+      contextModeEnabled: 'Context Mode 外置',
+      activePlugins: '活动插件',
+      configHint: '此页显示当前生效配置；修改值请编辑对应 Host row 的配置并保存/重启。',
+      none: '无',
+      yes: '是',
+      no: '否',
+      raw: '原始状态',
+    }
+    const en = {
+      title: 'Context Suite',
+      subtitle: 'Unified status and settings entry for compression, memory, providers and tool output',
+      refresh: 'Refresh',
+      refreshing: 'Refreshing…',
+      updated: 'Updated',
+      loading: 'Reading status…',
+      loadError: 'Could not read status',
+      retry: 'Retry',
+      conflicts: 'Writer conflicts detected',
+      conflictHint: 'These plugins compete with this suite for the same writer. Keep only one side enabled.',
+      noConflicts: 'No conflicting plugins detected.',
+      services: 'Services',
+      present: 'ready',
+      missing: 'missing',
+      required: 'required',
+      phases: 'Phase order',
+      writers: 'Writer claims',
+      noWriters: 'No writer claims',
+      details: 'Effective configuration and runtime status',
+      compression: 'Compression',
+      algorithm: 'Algorithm',
+      policy: 'Policy',
+      runs: 'Recent runs',
+      memory: 'Memory',
+      claims: 'Claims',
+      algorithms: 'Algorithms',
+      provider: 'Provider',
+      idle: 'Idle recycle',
+      providers: 'Configured providers',
+      noProviders: 'No providers configured. Add built-in ids to the row providers list.',
+      toolOutput: 'Tool output',
+      interceptors: 'Interceptors',
+      stats: 'Stats',
+      hookEnabled: 'Hook enabled',
+      contextModeEnabled: 'Context Mode externalization',
+      activePlugins: 'Active plugins',
+      configHint: 'This page shows the effective values; edit the Host row configuration to change them.',
+      none: 'none',
+      yes: 'yes',
+      no: 'no',
+      raw: 'Raw status',
+    }
+
+    const styles = {
+      root: { display: 'flex', flexDirection: 'column', gap: '14px', maxWidth: '960px', padding: '4px 4px 28px', color: 'var(--dsw-alias-label-primary, inherit)', fontSize: '13px', lineHeight: 1.5 },
+      header: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '16px' },
+      titleRow: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' },
+      title: { margin: 0, fontSize: '20px', fontWeight: 600 },
+      version: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary, #777)', border: '1px solid var(--dsw-alias-border-l2, #ccc)', borderRadius: '999px', padding: '1px 8px' },
+      subtitle: { margin: '3px 0 0', color: 'var(--dsw-alias-label-secondary, #777)', fontSize: '12px' },
+      card: { border: '1px solid var(--dsw-alias-settings-card-stroke, var(--dsw-alias-border-l2, #d5d5d5))', background: 'var(--dsw-alias-settings-card-fill, transparent)', borderRadius: 'var(--dsw-radius-md, 10px)', padding: '14px 16px' },
+      sectionTitle: { margin: '0 0 10px', fontSize: '13px', fontWeight: 600 },
+      muted: { color: 'var(--dsw-alias-label-secondary, #777)', fontSize: '12px' },
+      grid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '10px' },
+      service: { border: '1px solid var(--dsw-alias-border-l2, #d5d5d5)', borderRadius: 'var(--dsw-radius-sm, 8px)', padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: '4px' },
+      row: { display: 'flex', alignItems: 'center', gap: '8px' },
+      dot: { width: '8px', height: '8px', borderRadius: '50%', flex: '0 0 auto' },
+      ok: { color: 'var(--dsw-alias-state-success-primary, #1a7f37)' },
+      bad: { color: 'var(--dsw-alias-state-error-primary, #c0392b)' },
+      warn: { border: '1px solid var(--dsw-alias-state-error-primary, #c0392b)', background: 'color-mix(in srgb, var(--dsw-alias-state-error-primary, #c0392b) 8%, transparent)', borderRadius: 'var(--dsw-radius-md, 10px)', padding: '12px 14px' },
+      warningLine: { color: 'var(--dsw-alias-state-error-primary, #c0392b)', fontSize: '12px', marginTop: '4px' },
+      chip: { display: 'inline-block', padding: '2px 8px', margin: '0 6px 6px 0', borderRadius: '999px', border: '1px solid var(--dsw-alias-border-l2, #ccc)', fontSize: '11px' },
+      button: { padding: '5px 12px', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l2, #ccc)', background: 'transparent', color: 'inherit', cursor: 'pointer', fontSize: '12px' },
+      table: { width: '100%', borderCollapse: 'collapse', fontSize: '12px' },
+      td: { padding: '4px 8px 4px 0', verticalAlign: 'top' },
+      tdValue: { padding: '4px 0', verticalAlign: 'top', wordBreak: 'break-word' },
+      pre: { margin: '6px 0 0', padding: '10px', borderRadius: '8px', background: 'var(--dsw-alias-bg-layer-1, rgba(127,127,127,0.08))', fontFamily: 'var(--dsw-font-mono, ui-monospace, monospace)', fontSize: '11px', overflow: 'auto', maxHeight: '260px', whiteSpace: 'pre-wrap', wordBreak: 'break-word' },
+      details: { marginTop: '6px' },
+      summary: { cursor: 'pointer', fontSize: '12px', color: 'var(--dsw-alias-label-secondary, #777)' },
+      providerRow: { padding: '5px 0', borderTop: '1px solid var(--dsw-alias-border-l2, #e2e2e2)' },
+    }
+
+    function json(value, fallback) {
+      try {
+        return JSON.stringify(value ?? fallback, null, 2)
+      } catch {
+        return String(value)
+      }
+    }
+
+    function errorText(error) {
+      return error && typeof error.message === 'string' ? error.message : String(error)
+    }
+
+    function Dot({ tone }) {
+      return h('span', { style: { ...styles.dot, background: tone === 'ok' ? styles.ok.color : tone === 'bad' ? styles.bad.color : 'var(--dsw-alias-label-tertiary, #999)' } })
+    }
+
+    function ServiceCard({ service, t }) {
+      const present = service.present === true
+      return h('div', { style: styles.service },
+        h('div', { style: styles.row },
+          h(Dot, { tone: present ? 'ok' : 'bad' }),
+          h('strong', null, service.id),
+          h('span', { style: { ...styles.muted, marginLeft: 'auto' } }, service.version ? `v${service.version}` : ''),
+        ),
+        h('div', { style: styles.muted }, present ? t('present') : t('missing')),
+        service.required ? h('div', { style: styles.muted }, t('required')) : null,
+      )
+    }
+
+    function KV({ label, children }) {
+      return h('tr', null,
+        h('td', { style: { ...styles.td, color: 'var(--dsw-alias-label-secondary, #777)', width: '150px' } }, label),
+        h('td', { style: styles.tdValue }, children),
+      )
+    }
+
+    function DetailSection({ title, children, raw, t }) {
+      return h('div', { style: { ...styles.card, padding: '12px 14px' } },
+        h('div', { style: styles.sectionTitle }, title),
+        children,
+        raw !== undefined ? h('details', { style: styles.details },
+          h('summary', { style: styles.summary }, t('raw')),
+          h('pre', { style: styles.pre }, json(raw, null)),
+        ) : null,
+      )
+    }
+
+    function SuiteSettings({ t }) {
+      const [data, setData] = useState(null)
+      const [error, setError] = useState(null)
+      const [loading, setLoading] = useState(true)
+      const [at, setAt] = useState(null)
+      const alive = useRef(true)
+
+      const load = useCallback(async () => {
+        setLoading(true)
+        try {
+          const response = await fetch('/context-suite/api', {
+            method: 'GET',
+            credentials: 'same-origin',
+            headers: { accept: 'application/json' },
+          })
+          if (!response.ok) throw new Error(`HTTP ${response.status}`)
+          const jsonBody = await response.json()
+          if (!alive.current) return
+          setData(jsonBody)
+          setError(null)
+          setAt(new Date())
+        } catch (failure) {
+          if (!alive.current) return
+          setError(errorText(failure))
+        } finally {
+          if (alive.current) setLoading(false)
+        }
+      }, [])
+
+      useEffect(() => {
+        alive.current = true
+        void load()
+        const timer = setInterval(() => { void load() }, 15000)
+        return () => {
+          alive.current = false
+          clearInterval(timer)
+        }
+      }, [load])
+
+      if (data === null && error !== null) {
+        return h('div', { style: styles.root },
+          h('div', { style: styles.warningLine }, `${t('loadError')}: ${error}`),
+          h('button', { type: 'button', style: styles.button, onClick: () => { void load() } }, t('retry')),
+        )
+      }
+      if (data === null) {
+        return h('div', { style: styles.root }, h('div', { style: styles.muted }, t('loading')))
+      }
+
+      const services = Array.isArray(data.services) ? data.services : []
+      const conflicts = Array.isArray(data.conflicts) ? data.conflicts : []
+      const writers = Array.isArray(data.writers) ? data.writers : []
+      const details = data.details && typeof data.details === 'object' ? data.details : {}
+      const phases = Array.isArray(details.phases) ? details.phases : []
+      const compression = details.compression && typeof details.compression === 'object' ? details.compression : null
+      const memory = details.memory && typeof details.memory === 'object' ? details.memory : null
+      const provider = details.provider && typeof details.provider === 'object' ? details.provider : null
+      const toolOutput = details.toolOutput && typeof details.toolOutput === 'object' ? details.toolOutput : null
+      const activePlugins = Array.isArray(data.activePlugins) ? data.activePlugins : []
+      const providerRows = provider && Array.isArray(provider.providers) ? provider.providers : []
+      const interceptors = toolOutput && Array.isArray(toolOutput.interceptors) ? toolOutput.interceptors : []
+      const stats = toolOutput && toolOutput.stats && typeof toolOutput.stats === 'object' ? toolOutput.stats : null
+      const toolConfig = toolOutput && toolOutput.config && typeof toolOutput.config === 'object' ? toolOutput.config : null
+
+      return h('div', { style: styles.root },
+        h('div', { style: styles.header },
+          h('div', null,
+            h('div', { style: styles.titleRow },
+              h('h1', { style: styles.title }, t('title')),
+              h('span', { style: styles.version }, `v${data.version ?? '?'}`),
+            ),
+            h('p', { style: styles.subtitle }, t('subtitle')),
+          ),
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 } },
+            at !== null ? h('span', { style: styles.muted }, `${t('updated')} ${at.toLocaleTimeString()}`) : null,
+            h('button', { type: 'button', style: styles.button, disabled: loading, onClick: () => { void load() } }, loading ? t('refreshing') : t('refresh')),
+          ),
+        ),
+
+        error !== null ? h('div', { style: styles.warningLine }, `${t('loadError')}: ${error}`) : null,
+
+        conflicts.length > 0
+          ? h('div', { style: styles.warn },
+              h('div', { style: { fontWeight: 600, color: styles.bad.color } }, t('conflicts')),
+              h('div', { style: styles.muted }, t('conflictHint')),
+              conflicts.map((hit, index) => h('div', { key: `${hit.active}-${index}`, style: styles.warningLine },
+                h('strong', null, hit.active), ` → ${hit.known}`, hit.reason ? ` — ${hit.reason}` : '',
+              )),
+            )
+          : h('div', { style: { ...styles.card, padding: '10px 14px' } }, h('span', { style: styles.ok }, `✓ ${t('noConflicts')}`)),
+
+        h('section', { style: styles.card },
+          h('h2', { style: styles.sectionTitle }, t('services')),
+          h('div', { style: styles.grid }, services.map((service) => h(ServiceCard, { key: service.id, service, t }))),
+          h('div', { style: { marginTop: '10px' } },
+            h('span', { style: styles.muted }, `${t('phases')}: `),
+            phases.length > 0
+              ? phases.map((phase) => h('span', { key: phase.id, style: styles.chip }, `${phase.id}@${phase.order}`))
+              : h('span', { style: styles.muted }, t('none')),
+          ),
+          h('div', { style: { marginTop: '4px' } },
+            h('span', { style: styles.muted }, `${t('activePlugins')}: ${activePlugins.length}`),
+          ),
+        ),
+
+        h('section', { style: styles.card },
+          h('h2', { style: styles.sectionTitle }, t('writers')),
+          writers.length > 0
+            ? h('table', { style: styles.table }, h('tbody', null,
+                writers.map((claim, index) => h('tr', { key: `${claim.kind}-${claim.sessionId}-${index}` },
+                  h('td', { style: styles.td }, claim.kind),
+                  h('td', { style: styles.td }, claim.owner),
+                  h('td', { style: styles.tdValue }, claim.sessionId),
+                )),
+              ))
+            : h('div', { style: styles.muted }, t('noWriters')),
+        ),
+
+        h('section', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } },
+          h('h2', { style: { ...styles.sectionTitle, margin: '4px 0 0' } }, t('details')),
+
+          details.compression === null ? null : h(DetailSection, { title: t('compression'), t, raw: compression },
+            h('table', { style: styles.table }, h('tbody', null,
+              h(KV, { label: t('algorithm') }, compression.algorithmId ?? t('none')),
+              h(KV, { label: t('runs') }, String(Array.isArray(compression.runs) ? compression.runs.length : 0)),
+              h(KV, { label: t('policy') }, h('span', { style: styles.muted }, compression.policy ? 'JSON' : t('none'))),
+            )),
+            compression.policy ? h('pre', { style: styles.pre }, json(compression.policy, null)) : null,
+          ),
+
+          details.memory === null ? null : h(DetailSection, { title: t('memory'), t, raw: memory },
+            h('table', { style: styles.table }, h('tbody', null,
+              h(KV, { label: t('claims') }, String(memory.claimCount ?? 0)),
+              h(KV, { label: t('algorithms') }, String(Array.isArray(memory.algorithms) ? memory.algorithms.length : 0)),
+            )),
+          ),
+
+          details.provider === null ? null : h(DetailSection, { title: t('provider'), t, raw: provider },
+            h('table', { style: styles.table }, h('tbody', null,
+              h(KV, { label: t('idle') }, `${Math.round((Number(provider.idleMs) || 0) / 1000)}s`),
+              h(KV, { label: t('providers') }, providerRows.length === 0 ? t('none') : `${providerRows.length}`),
+            )),
+            providerRows.length === 0
+              ? h('div', { style: styles.muted }, t('noProviders'))
+              : h('div', null, providerRows.map((entry) => h('div', { key: entry.id, style: styles.providerRow },
+                  h('div', { style: styles.row },
+                    h(Dot, { tone: entry.state === 'ready' ? 'ok' : entry.state === 'failed' ? 'bad' : 'none' }),
+                    h('strong', null, entry.id),
+                    h('span', { style: { ...styles.muted } }, `${entry.scope} · ${entry.state}`),
+                  ),
+                  entry.lastError ? h('div', { style: styles.warningLine }, entry.lastError) : null,
+                ))),
+          ),
+
+          details.toolOutput === null ? null : h(DetailSection, { title: t('toolOutput'), t, raw: toolOutput },
+            h('table', { style: styles.table }, h('tbody', null,
+              h(KV, { label: t('interceptors') }, interceptors.length > 0 ? interceptors.map((entry) => `${entry.id}@${entry.order}`).join(', ') : t('none')),
+              h(KV, { label: t('hookEnabled') }, toolConfig && toolConfig.hook && toolConfig.hook.enabled === true ? t('yes') : t('no')),
+              h(KV, { label: t('contextModeEnabled') }, toolConfig && toolConfig.contextMode && toolConfig.contextMode.enabled === true ? t('yes') : t('no')),
+              h(KV, { label: t('stats') }, stats ? `processed ${stats.processed} · changed ${stats.changed} · errors ${stats.errors} · saved ${stats.savedChars} chars` : t('none')),
+            )),
+          ),
+        ),
+
+        h('div', { style: styles.muted }, t('configHint')),
+      )
+    }
+
+    function apply(ctx) {
+      const t = ctx.locale.bind(NS)
+      ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'context-suite: dictionaries')
+      ctx.slots.inject('settings.section', () => ctx.slots.register({
+        name: 'settings.section',
+        id: 'context-suite',
+        order: 40,
+        label: () => t('title'),
+        locale: NS,
+      }, SuiteSettings))
+    }
+
+    exports.apply = apply
+    exports.inject = inject
+    return module.exports
+  },
+})

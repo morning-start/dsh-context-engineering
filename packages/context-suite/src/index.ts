@@ -66,6 +66,39 @@ export interface ContextSuiteService {
   status(activePluginIds?: readonly string[]): SuiteStatus
 }
 
+interface LoaderEntryLike {
+  readonly options?: { readonly name?: unknown; readonly disabled?: unknown }
+  readonly fiber?: unknown
+}
+
+interface LoaderLike {
+  entries?(): Iterable<LoaderEntryLike>
+}
+
+/**
+ * Active plugin specifiers from the host Loader. A row counts when it has a
+ * live fiber and is not disabled; group rows without a name are ignored. The
+ * loader is optional so status still works in tests and non-web hosts.
+ */
+export function readActivePluginIds(ctx: DshPluginContext): readonly string[] {
+  const loader = getService<LoaderLike>(ctx, 'loader')
+  if (loader === undefined || typeof loader.entries !== 'function') return []
+  const ids = new Set<string>()
+  try {
+    for (const entry of loader.entries()) {
+      if (entry === null || typeof entry !== 'object') continue
+      const options = entry.options
+      if (options === undefined || options === null || typeof options !== 'object') continue
+      if (options.disabled === true) continue
+      if (entry.fiber === undefined || entry.fiber === null) continue
+      if (typeof options.name === 'string' && options.name.trim() !== '') ids.add(options.name)
+    }
+  } catch {
+    /* a loader that is tearing down must not break the status endpoint */
+  }
+  return [...ids]
+}
+
 export function createContextSuiteService(getContext: () => DshPluginContext): ContextSuiteService {
   const readServices = (): readonly SuiteServiceState[] =>
     SERVICE_PROBES.map((probe) => {
@@ -162,8 +195,9 @@ export function createSuiteStatusHandler(service: ContextSuiteService, ctx: DshP
       return
     }
     try {
-      const status = service.status([])
-      sendJson(res, 200, { ...status, details: collectDetails(ctx) })
+      const activePlugins = readActivePluginIds(ctx)
+      const status = service.status(activePlugins)
+      sendJson(res, 200, { ...status, activePlugins, details: collectDetails(ctx) })
     } catch (error) {
       sendJson(res, 500, { ok: false, error: { code: 'suite/internal', message: error instanceof Error ? error.message : String(error) } })
     }

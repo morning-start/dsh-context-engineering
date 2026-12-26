@@ -110,3 +110,23 @@ test('status handler returns the row summary, phases and details; non-GET is 405
   assert.equal(rejected.statusCode, 405)
   assert.equal(JSON.parse(rejected.body).error.code, 'suite/method-not-allowed')
 })
+
+test('status handler reads active plugins from the loader and reports conflicts', () => {
+  const host = createHost()
+  applyCore(host.ctx)
+  applySuite(host.ctx)
+  host.services.set('loader', {
+    entries: () => [
+      { options: { id: 'old-headroom', name: '@acme/dsh-headroom' }, fiber: {} },
+      { options: { id: 'old-forge', name: 'dsh-context-forge' }, fiber: {} },
+      { options: { id: 'disabled-enhance', name: 'dsh-context-enhance', disabled: true }, fiber: {} },
+      { options: { id: 'not-running', name: 'dsh-gokifu-compact' } },
+    ],
+  })
+  const handler = createSuiteStatusHandler(host.services.get(CONTEXT_SUITE_SERVICE), host.ctx)
+  const res = { statusCode: 0, headers: {}, body: '', setHeader(name, value) { this.headers[name] = value }, end(body) { this.body = body } }
+  handler({ method: 'GET', url: SUITE_API_PATH }, res)
+  const payload = JSON.parse(res.body)
+  assert.deepEqual(payload.activePlugins, ['@acme/dsh-headroom', 'dsh-context-forge'])
+  assert.deepEqual(payload.conflicts.map((hit) => hit.known), ['dsh-headroom', 'dsh-context-forge'])
+})
