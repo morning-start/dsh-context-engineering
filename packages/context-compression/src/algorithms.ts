@@ -249,6 +249,259 @@ export const failureFirstExtractiveAlgorithm: CompressionAlgorithm = defineCompr
   },
 })
 
+const TOOL_ROLES = new Set(['tool', 'toolResult', 'tool-result', 'tool_result'])
+const TOOL_BOILERPLATE_RE = /^\+?\s*(CategoryInfo|FullyQualifiedErrorId|~+)/
+const TOOL_EXIT_RE = /\[?exit code\s*[:=]?\s*\d+\]?/i
+const TOOL_SUMMARY_RE = /(\bpassed\b|\bfailed\b|\btests?\b|\bpassing\b|\bfailing\b|suites?|total|通过|失败|测试|错误数|warning)/i
+const TOOL_ERROR_RE = /(error|cannot|can't|could not|failed|failure|not found|no such|denied|refused|invalid|unexpected|traceback|timeout|timed out|already exists|missing|exception|错误|失败|异常)/i
+
+function isToolMessage(message: CompressionRequest['messages'][number]): boolean {
+  return TOOL_ROLES.has(message.role)
+}
+
+interface KeyLine {
+  seq: number
+  role: 'failure' | 'tool'
+  reason: string
+  text: string
+}
+
+function keyLinesForMessage(message: CompressionRequest['messages'][number], quoteChars: number, maxLines: number): KeyLine[] {
+  const raw = String(message.text ?? '')
+  const lines = raw
+    .split(/\r?\n/)
+    .map((line) => normalizeQuoteText(line))
+    .filter((line) => line !== '' && !TOOL_BOILERPLATE_RE.test(line) && !/^\+?\s*~+$/.test(line))
+  if (lines.length === 0) return []
+  const picked: KeyLine[] = []
+  const seen = new Set<string>()
+  const add = (line: string | undefined, reason: string, role: 'failure' | 'tool'): void => {
+    if (line === undefined || picked.length >= maxLines) return
+    const text = clipChars(line, quoteChars).trim()
+    if (text === '' || seen.has(text)) return
+    seen.add(text)
+    picked.push({ seq: message.seq, role, reason, text })
+  }
+  const errorLine = lines.find((line) => TOOL_ERROR_RE.test(line))
+  add(errorLine, 'tool-error', 'failure')
+  const exitLine = lines.find((line) => TOOL_EXIT_RE.test(line))
+  add(exitLine, 'tool-exit', 'tool')
+  const summaryLine = lines.find((line) => TOOL_SUMMARY_RE.test(line) && line !== errorLine && line !== exitLine)
+  add(summaryLine, 'tool-summary', 'tool')
+  add(lines[0], 'tool-head', 'tool')
+  add(lines[lines.length - 1], 'tool-tail', 'tool')
+  return picked
+}
+
+function renderKeyLines(items: readonly KeyLine[]): string {
+  return items.map((item) => `[seq ${item.seq} · ${item.role}] ${item.text}`).join('\n')
+}
+
+const TOC_SCHEMA = {
+  fields: {
+    maxQuoteChars: { type: 'number' as const, default: 200, min: 20, max: 2000, description: 'Maximum characters kept from each selected line.' },
+    minEventChars: { type: 'number' as const, default: 120, min: 0, max: 10000, description: 'Only tool outputs at least this long are candidates.' },
+    maxLinesPerEvent: { type: 'number' as const, default: 4, min: 1, max: 10, description: 'Maximum selected lines per tool output.' },
+    budgetTokens: { type: 'number' as const, default: 500, min: 40, max: 40000, description: 'Token budget for selected tool-output lines.' },
+  },
+}
+
+/**
+ * Port of forge's tool-output-compact (TOC). The suite SDK carries messages, so
+ * tool-role messages are the candidates and their normalized text supplies the
+ * literal selected lines. Non-tool messages are folded when this algorithm runs.
+ */
+export const toolOutputCompactAlgorithm: CompressionAlgorithm = defineCompressionAlgorithm({
+  id: 'tool-output-compact',
+  version: 1,
+  title: 'Tool-output compact',
+  description: 'Extracts a few literal key lines (failure, exit, summary, head, tail) from long tool-role messages. Best for tool-heavy windows.',
+  deterministic: true,
+  usesModel: false,
+  settings: TOC_SCHEMA,
+  run(request: CompressionRequest): CompressionResult {
+    const settings = normalizeSettings(TOC_SCHEMA, request.settings)
+    const quoteChars = Number(settings['maxQuoteChars'] ?? 200)
+    const minEventChars = Number(settings['minEventChars'] ?? 120)
+    const maxLines = Number(settings['maxLinesPerEvent'] ?? 4)
+    const budgetTokens = Number(settings['budgetTokens'] ?? 500)
+    const messages = [...request.messages].sort((a, b) => a.seq - b.seq)
+    const toolMessages = messages.filter(isToolMessage)
+    const perEvent: { seq: number; lines: KeyLine[] }[] = []
+    for (const message of toolMessages) {
+      if (normalizeQuoteText(message.text).length < minEventChars) continue
+      const lines = keyLinesForMessage(message, quoteChars, maxLines)
+      if (lines.length > 0) perEvent.push({ seq: message.seq, lines })
+    }
+    const failures: KeyLine[] = []
+    const others: KeyLine[] = []
+    for (const entry of [...perEvent].sort((a, b) => b.seq - a.seq)) {
+      for (const line of entry.lines) (line.role === 'failure' ? failures : others).push(line)
+    }
+    const kept: KeyLine[] = []
+    const droppedFailures: number[] = []
+    const droppedOthers: number[] = []
+    const tryAdd = (item: KeyLine, dropped: number[]): void => {
+      const next = [...kept, item].sort((a, b) => a.seq - b.seq || a.reason.localeCompare(b.reason))
+      if (estimateTokens(renderKeyLines(next)) <= budgetTokens) kept.push(item)
+      else dropped.push(item.seq)
+    }
+    for (const item of failures) tryAdd(item, droppedFailures)
+    for (const item of others) tryAdd(item, droppedOthers)
+    if (kept.length === 0) {
+      return { digest: '', replacedSeqs: [], meta: { eventsScanned: toolMessages.length, eventsKept: 0, kept: 0 } }
+    }
+    kept.sort((a, b) => a.seq - b.seq || a.reason.localeCompare(b.reason))
+    const digest = [
+      `[context-compression · tool-output-compact] kept ${kept.length} line(s) from ${new Set(kept.map((item) => item.seq)).size} tool output(s); dropped ${droppedFailures.length + droppedOthers.length} line(s).`,
+      renderKeyLines(kept),
+    ].join('\n')
+    return {
+      digest,
+      replacedSeqs: messages.map((message) => message.seq),
+      meta: {
+        eventsScanned: toolMessages.length,
+        eventsKept: new Set(kept.map((item) => item.seq)).size,
+        kept: kept.length,
+        droppedFailures,
+        droppedNonFailure: droppedOthers.length,
+      },
+    }
+  },
+})
+
+const OM_SCHEMA = {
+  fields: {
+    keepRecentToolEvents: { type: 'number' as const, default: 2, min: 0, max: 20, description: 'Keep key lines from the newest N tool messages.' },
+    maxQuoteChars: { type: 'number' as const, default: 200, min: 20, max: 2000, description: 'Maximum characters per selected line.' },
+    maxLinesPerRecentEvent: { type: 'number' as const, default: 3, min: 1, max: 10, description: 'Maximum lines per recent tool message.' },
+    minEventChars: { type: 'number' as const, default: 80, min: 0, max: 10000, description: 'Only tool messages at least this long are candidates.' },
+    preserveOldFailures: { type: 'boolean' as const, default: false, description: 'Keep one failure anchor from masked older tool output.' },
+    maxOldFailureAnchors: { type: 'number' as const, default: 4, min: 0, max: 20, description: 'Maximum old failure anchors when preserveOldFailures is on.' },
+    dedupeRepeated: { type: 'boolean' as const, default: false, description: 'Keep only the newest copy of identical tool output.' },
+    budgetTokens: { type: 'number' as const, default: 500, min: 40, max: 40000, description: 'Token budget for anchors and recent tool lines.' },
+  },
+}
+
+/**
+ * Port of forge's observation-masking (OM). Tool-role messages older than the
+ * newest N are masked; the initial goal, latest user message, latest assistant
+ * conclusion and optionally old failure anchors are retained.
+ */
+export const observationMaskingAlgorithm: CompressionAlgorithm = defineCompressionAlgorithm({
+  id: 'observation-masking',
+  version: 2,
+  title: 'Observation masking',
+  description: 'Masks older tool outputs and keeps anchors plus key lines from the newest tool outputs. Deterministic and offline.',
+  deterministic: true,
+  usesModel: false,
+  settings: OM_SCHEMA,
+  run(request: CompressionRequest): CompressionResult {
+    const settings = normalizeSettings(OM_SCHEMA, request.settings)
+    const keepRecent = Number(settings['keepRecentToolEvents'] ?? 2)
+    const quoteChars = Number(settings['maxQuoteChars'] ?? 200)
+    const maxLines = Number(settings['maxLinesPerRecentEvent'] ?? 3)
+    const minEventChars = Number(settings['minEventChars'] ?? 80)
+    const preserveOldFailures = settings['preserveOldFailures'] === true
+    const maxOldFailureAnchors = Number(settings['maxOldFailureAnchors'] ?? 4)
+    const dedupeRepeated = settings['dedupeRepeated'] === true
+    const budgetTokens = Number(settings['budgetTokens'] ?? 500)
+    const messages = [...request.messages].sort((a, b) => a.seq - b.seq)
+    if (messages.length === 0) return { digest: '', replacedSeqs: [], meta: { kept: 0 } }
+    const toolAll = messages
+      .filter(isToolMessage)
+      .filter((message) => normalizeQuoteText(message.text).length >= minEventChars)
+      .sort((a, b) => a.seq - b.seq)
+    let toolEvents = toolAll
+    let duplicateSeqs: number[] = []
+    if (dedupeRepeated) {
+      const latestByText = new Map<string, CompressionRequest['messages'][number]>()
+      for (const message of toolAll) latestByText.set(normalizeQuoteText(message.text), message)
+      const keep = new Set([...latestByText.values()].map((message) => message.seq))
+      toolEvents = toolAll.filter((message) => keep.has(message.seq))
+      duplicateSeqs = toolAll.filter((message) => !keep.has(message.seq)).map((message) => message.seq)
+    }
+    const recent = keepRecent <= 0 ? [] : toolEvents.slice(-keepRecent)
+    const recentSeq = new Set(recent.map((message) => message.seq))
+    const masked = toolEvents.filter((message) => !recentSeq.has(message.seq))
+    const maskedFailures = masked
+      .filter((message) => TOOL_ERROR_RE.test(normalizeQuoteText(message.text)))
+      .map((message) => message.seq)
+    const oldFailureItems: KeyLine[] = []
+    if (preserveOldFailures && maxOldFailureAnchors > 0) {
+      for (const message of [...masked]
+        .filter((candidate) => TOOL_ERROR_RE.test(normalizeQuoteText(candidate.text)))
+        .sort((a, b) => b.seq - a.seq)
+        .slice(0, maxOldFailureAnchors)) {
+        const line = keyLinesForMessage(message, quoteChars, 1)[0]
+        if (line !== undefined) oldFailureItems.push({ ...line, role: 'failure', reason: 'old-failure' })
+      }
+    }
+    const users = messages.filter((message) => message.role === 'user')
+    const assistants = messages.filter((message) => message.role === 'assistant')
+    const anchors: KeyLine[] = []
+    const firstUser = users[0]
+    if (firstUser !== undefined) {
+      const text = quoteLineOf(firstUser.text, quoteChars)
+      if (text !== '') anchors.push({ seq: firstUser.seq, role: 'tool', reason: 'initial-goal', text })
+    }
+    const lastUser = users.length > 1 ? users[users.length - 1] : undefined
+    if (lastUser !== undefined) {
+      const text = quoteLineOf(lastUser.text, quoteChars)
+      if (text !== '') anchors.push({ seq: lastUser.seq, role: 'tool', reason: 'recent-user', text })
+    }
+    const lastAssistant = assistants.length > 0 ? assistants[assistants.length - 1] : undefined
+    if (lastAssistant !== undefined) {
+      const text = quoteLineOf(lastAssistant.text, quoteChars)
+      if (text !== '') anchors.push({ seq: lastAssistant.seq, role: 'tool', reason: 'recent-decision', text })
+    }
+    anchors.push(...oldFailureItems)
+    const toolItems: KeyLine[] = []
+    for (const message of [...recent].sort((a, b) => b.seq - a.seq)) {
+      for (const line of keyLinesForMessage(message, quoteChars, maxLines)) toolItems.push(line)
+    }
+    toolItems.sort((a, b) => (a.role === 'failure' ? 0 : 1) - (b.role === 'failure' ? 0 : 1) || b.seq - a.seq)
+    const kept: KeyLine[] = []
+    const droppedFailures: number[] = []
+    const droppedUsers: number[] = []
+    const tryAdd = (item: KeyLine): void => {
+      const next = [...kept, item]
+      if (estimateTokens(renderKeyLines(next)) <= budgetTokens) kept.push(item)
+      else if (item.reason === 'recent-user') droppedUsers.push(item.seq)
+      else droppedFailures.push(item.seq)
+    }
+    for (const item of anchors) tryAdd(item)
+    for (const item of toolItems) tryAdd(item)
+    kept.sort((a, b) => a.seq - b.seq || a.reason.localeCompare(b.reason))
+    if (kept.length === 0) {
+      return { digest: '', replacedSeqs: [], meta: { toolCandidates: toolAll.length, recentToolEvents: recent.length, maskedToolEvents: masked.length, kept: 0 } }
+    }
+    const keptFailureSeqs = new Set(kept.filter((item) => item.role === 'failure').map((item) => item.seq))
+    const droppedFailuresOut = [...new Set([...maskedFailures, ...droppedFailures])].filter((seq) => !keptFailureSeqs.has(seq)).sort((a, b) => a - b)
+    const droppedUsersOut = [...new Set(droppedUsers)].sort((a, b) => a - b)
+    const droppedDuplicates = [...new Set(duplicateSeqs)].sort((a, b) => a - b)
+    return {
+      digest: [
+        `[context-compression · observation-masking] kept ${kept.length} item(s); masked ${masked.length} old tool output(s), dropped ${droppedFailuresOut.length} failure anchor(s) and ${droppedUsersOut.length} user anchor(s).`,
+        renderKeyLines(kept),
+      ].join('\n'),
+      replacedSeqs: messages.map((message) => message.seq),
+      meta: {
+        toolCandidates: toolAll.length,
+        uniqueToolCandidates: toolEvents.length,
+        recentToolEvents: recent.length,
+        maskedToolEvents: masked.length,
+        oldFailureAnchors: oldFailureItems.length,
+        duplicatesRemoved: droppedDuplicates.length,
+        kept: kept.length,
+        droppedFailures: droppedFailuresOut,
+        droppedUsers: droppedUsersOut,
+        droppedDuplicates,
+      },
+    }
+  },
+})
+
 function transcriptOf(messages: CompressionRequest['messages'], maxChars: number): string {
   const lines = messages.map((message) => `[seq ${message.seq} · ${message.role}] ${clipChars(normalizeQuoteText(message.text), 800)}`)
   const joined = lines.join('\n')
@@ -320,5 +573,7 @@ export const BUILTIN_COMPRESSION_ALGORITHMS: readonly CompressionAlgorithm[] = O
   windowDigestAlgorithm,
   userConstraintFirstAlgorithm,
   failureFirstExtractiveAlgorithm,
+  toolOutputCompactAlgorithm,
+  observationMaskingAlgorithm,
   modelSummaryAlgorithm,
 ])

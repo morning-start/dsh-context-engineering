@@ -11,10 +11,12 @@ import {
   evaluateCompressionPolicy,
   failureFirstExtractiveAlgorithm,
   modelSummaryAlgorithm,
+  observationMaskingAlgorithm,
   planSurfaceReplacement,
   readCompressionPolicy,
   userConstraintFirstAlgorithm,
   windowDigestAlgorithm,
+  toolOutputCompactAlgorithm,
 } from '../dist/index.js'
 
 const messages = Array.from({ length: 8 }, (_, index) => ({
@@ -191,7 +193,7 @@ test('engine: success, empty digest, unknown seqs and the automatic plan', async
 test('service registers built-ins, claims the compression writer, and the plugin row provides the service', () => {
   const core = createContextCore()
   const service = createCompressionService({ core })
-  assert.deepEqual(service.listAlgorithms().map((a) => a.id), ['window-digest', 'user-constraint-first', 'failure-first-extractive', 'model-summary'])
+  assert.deepEqual(service.listAlgorithms().map((a) => a.id), ['window-digest', 'user-constraint-first', 'failure-first-extractive', 'tool-output-compact', 'observation-masking', 'model-summary'])
   const claim = service.claimWriter('s1')
   assert.equal(claim.ok, true)
   const conflict = core.writers.acquire('compression', 'another-plugin', { sessionId: 's1' })
@@ -331,4 +333,43 @@ test('compression service dispose releases its phase so a replacement row can re
   assert.deepEqual(core.listPhases().map((phase) => phase.id), ['compression:auto'])
   second.dispose()
   assert.deepEqual(core.listPhases(), [])
+})
+
+test('tool-output-compact keeps error, summary and head lines from long tool-role messages', async () => {
+  const toolText = ['starting build', 'Error: build failed', 'Tests: 1 failed', 'x'.repeat(120)].join('\n')
+  const input = [
+    { seq: 1, role: 'user', text: 'fix the build' },
+    { seq: 2, role: 'tool', text: toolText },
+  ]
+  const result = await toolOutputCompactAlgorithm.run({
+    sessionId: 's',
+    messages: input,
+    settings: { minEventChars: 80, maxLinesPerEvent: 3, budgetTokens: 1000 },
+  })
+  assert.deepEqual(result.replacedSeqs, [1, 2])
+  assert.match(result.digest, /\[seq 2 · failure\] Error: build failed/)
+  assert.doesNotMatch(result.digest, /fix the build/)
+  assert.equal(result.meta.eventsScanned, 1)
+  assert.equal(result.meta.eventsKept, 1)
+})
+
+test('observation-masking masks old tool output but keeps anchors and recent failure lines', async () => {
+  const input = [
+    { seq: 1, role: 'user', text: 'Initial goal: fix the failing build and keep pnpm.' },
+    { seq: 2, role: 'tool', text: ['old output body', 'Error: old failure', 'z'.repeat(120)].join('\n') },
+    { seq: 3, role: 'assistant', text: 'Decision: keep the latest failure line as the anchor.' },
+    { seq: 4, role: 'tool', text: ['recent output', 'Error: recent failure', 'y'.repeat(120)].join('\n') },
+  ]
+  const result = await observationMaskingAlgorithm.run({
+    sessionId: 's',
+    messages: input,
+    settings: { keepRecentToolEvents: 1, preserveOldFailures: true, maxOldFailureAnchors: 1, minEventChars: 80, budgetTokens: 2000 },
+  })
+  assert.deepEqual(result.replacedSeqs, [1, 2, 3, 4])
+  assert.match(result.digest, /\[seq 1 · tool\] Initial goal: fix the failing build and keep pnpm\./)
+  assert.match(result.digest, /\[seq 2 · failure\] Error: old failure/)
+  assert.match(result.digest, /\[seq 4 · failure\] Error: recent failure/)
+  assert.doesNotMatch(result.digest, /old output body/)
+  assert.equal(result.meta.maskedToolEvents, 1)
+  assert.equal(result.meta.oldFailureAnchors, 1)
 })

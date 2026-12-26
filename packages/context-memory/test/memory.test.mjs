@@ -8,6 +8,7 @@ import {
   apply,
   createInMemoryClaimStore,
   createMemoryService,
+  evidenceConsensusRecaller,
   lexicalRecaller,
   ruleRecencyRecaller,
   ruledExtractor,
@@ -304,4 +305,20 @@ test('rule-recency recall excludes antipatterns and ranks newer claims first whe
   const ids = result.hits.map((hit) => hit.claim.id)
   assert.ok(ids.indexOf('new') < ids.indexOf('old'))
   assert.ok(ids.includes('pref'))
+})
+
+test('evidence-consensus recall ranks extra support and semantic state higher', async () => {
+  const support = (seq) => ({ episode: 'ep', seq, quote: 'pnpm 规则' })
+  const claims = [
+    { id: 'single', text: '必须使用 pnpm 跑测试', kind: 'rule', state: 'observed', scopeKey: '*', support: [support(1)] },
+    { id: 'multi', text: '必须使用 pnpm 跑测试', kind: 'rule', state: 'observed', scopeKey: '*', support: [support(1), support(2), support(3)] },
+    { id: 'semantic', text: '必须使用 pnpm 跑测试', kind: 'rule', state: 'semantic', scopeKey: '*', support: [support(1)] },
+  ]
+  const result = await evidenceConsensusRecaller.run(
+    { query: 'pnpm', scopeKey: '*', limit: 10, budgetTokens: 10000 },
+    { list: () => claims },
+  )
+  const ids = result.hits.map((hit) => hit.claim.id)
+  assert.ok(ids.indexOf('multi') < ids.indexOf('single'))
+  assert.ok(ids.indexOf('semantic') < ids.indexOf('single'))
 })

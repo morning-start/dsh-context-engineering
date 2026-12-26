@@ -236,6 +236,78 @@ export const ruleRecencyRecaller: MemoryRecaller = defineMemoryRecaller({
   },
 })
 
+const ECR_SCHEMA = {
+  fields: {
+    supportBoost: { type: 'number' as const, default: 0.25, min: 0, max: 2, description: 'Boost per extra support beyond the first.' },
+  },
+}
+
+const ECR_KIND_WEIGHT: Readonly<Record<string, number>> = { antipattern: 1.25, rule: 1.15, preference: 1.0, fact: 1.0, pattern: 1.0 }
+
+/**
+ * Port of forge's multi-evidence recall (ECR). Lexical hit is required; extra
+ * support entries and promotion to semantic increase the score. The suite
+ * claim store keeps support references, so no extra port is needed.
+ */
+export const evidenceConsensusRecaller: MemoryRecaller = defineMemoryRecaller({
+  id: 'evidence-consensus-recall',
+  version: 1,
+  title: 'Evidence-consensus recall',
+  description: 'IDF recall weighted by kind, extra support count, and semantic state. Requires a lexical match.',
+  deterministic: true,
+  usesModel: false,
+  settings: ECR_SCHEMA,
+  run(request: RecallRequest, store: ClaimStorePort): RecallResult {
+    const settings = normalizeSettings(ECR_SCHEMA, request.settings)
+    const supportBoost = Number(settings['supportBoost'] ?? 0.25)
+    const queryTokens = [...new Set(tokenize(request.query))]
+    const claims = store
+      .list({ scopeKey: request.scopeKey, states: ACTIVE_CLAIM_STATES })
+      .filter((claim) => isClaimVisible(claim, request.scopeKey))
+    if (queryTokens.length === 0 || claims.length === 0) {
+      return { hits: [], meta: { candidates: claims.length, queryTokens: queryTokens.length, supportBoost } }
+    }
+    const docTokens = new Map<Claim, Set<string>>()
+    const df = new Map<string, number>()
+    for (const claim of claims) {
+      const tokens = new Set([
+        ...tokenize(claim.text),
+        ...(Array.isArray(claim.support) ? claim.support.flatMap((support) => tokenize(support.quote ?? '')) : []),
+      ])
+      docTokens.set(claim, tokens)
+      for (const token of tokens) df.set(token, (df.get(token) ?? 0) + 1)
+    }
+    const total = Math.max(1, claims.length)
+    const idf = (token: string): number => Math.log(1 + total / (1 + (df.get(token) ?? 0)))
+    const scored: { claim: Claim; score: number }[] = []
+    for (const claim of claims) {
+      const tokens = docTokens.get(claim)
+      if (tokens === undefined) continue
+      let lexical = 0
+      for (const token of queryTokens) if (tokens.has(token)) lexical += idf(token)
+      if (lexical <= 0) continue
+      const supportCount = Array.isArray(claim.support) ? claim.support.length : 0
+      const extraSupport = Math.max(0, supportCount - 1)
+      const semanticBoost = claim.state === 'semantic' ? 1.15 : 1.0
+      const score = lexical * (ECR_KIND_WEIGHT[claim.kind] ?? 1.0) * (1 + supportBoost * extraSupport) * semanticBoost
+      scored.push({ claim, score: Math.round(score * 1000) / 1000 })
+    }
+    scored.sort((a, b) => b.score - a.score || a.claim.id.localeCompare(b.claim.id))
+    const limit = Math.max(1, Math.floor(request.limit ?? 5))
+    const budget = typeof request.budgetTokens === 'number' && Number.isFinite(request.budgetTokens) ? request.budgetTokens : null
+    const hits: RecallHit[] = []
+    let used = 0
+    for (const hit of scored) {
+      if (hits.length >= limit) break
+      const cost = estimateTokens(renderClaimLine(hit.claim))
+      if (budget !== null && used + cost > budget) continue
+      used += cost
+      hits.push(hit)
+    }
+    return { hits, meta: { candidates: claims.length, queryTokens: queryTokens.length, supportBoost } }
+  },
+})
+
 const UCE_SCHEMA = {
   fields: {
     maxClaims: { type: 'number' as const, default: 12, min: 1, max: 200, description: 'Maximum constraints extracted from one request.' },
@@ -435,4 +507,4 @@ export const BUILTIN_MEMORY_EXTRACTORS: readonly MemoryExtractor[] = Object.free
   userConstraintExtractor,
   modelEvidenceExtractor,
 ])
-export const BUILTIN_MEMORY_RECALLERS: readonly MemoryRecaller[] = Object.freeze([lexicalRecaller, ruleRecencyRecaller])
+export const BUILTIN_MEMORY_RECALLERS: readonly MemoryRecaller[] = Object.freeze([lexicalRecaller, ruleRecencyRecaller, evidenceConsensusRecaller])
