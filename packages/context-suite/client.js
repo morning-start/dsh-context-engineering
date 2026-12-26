@@ -114,6 +114,8 @@ window.__ModuleLoader__.load({
       recallBudgetTokens: '召回预算 (tokens)',
       truncateMaxChars: '截断字符上限',
       truncateMaxLines: '截断行数上限',
+      idleMs: '空闲回收 (ms)',
+      algorithmSetting: '默认压缩算法',
     }
     const en = {
       title: 'Context Suite',
@@ -219,6 +221,8 @@ window.__ModuleLoader__.load({
       recallBudgetTokens: 'Recall budget (tokens)',
       truncateMaxChars: 'Max chars',
       truncateMaxLines: 'Max lines',
+      idleMs: 'Idle recycle (ms)',
+      algorithmSetting: 'Default compression algorithm',
     }
 
     const styles = {
@@ -360,6 +364,31 @@ window.__ModuleLoader__.load({
             style: styles.smallButton,
             disabled: disabled || busy || !valid,
             onClick: () => onSave(parsed),
+          }, busy ? t('saving') : t('save')),
+        ),
+      )
+    }
+
+    function SelectSetting({ label, value, options, busy, disabled, onSave, t }) {
+      const [draft, setDraft] = useState(value ?? '')
+      useEffect(() => {
+        setDraft(value ?? '')
+      }, [value])
+      return h('div', { style: styles.settingRow },
+        h('div', { style: { minWidth: 0 } }, h('div', null, label)),
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 } },
+          h('select', {
+            value: draft,
+            disabled: disabled || busy,
+            style: { ...styles.input, width: '190px', maxWidth: '50vw' },
+            'aria-label': label,
+            onChange: (event) => setDraft(event.target.value),
+          }, options.map((option) => h('option', { key: option.value, value: option.value }, option.label))),
+          h('button', {
+            type: 'button',
+            style: styles.smallButton,
+            disabled: disabled || busy || draft === '',
+            onClick: () => onSave(draft),
           }, busy ? t('saving') : t('save')),
         ),
       )
@@ -938,10 +967,31 @@ window.__ModuleLoader__.load({
       }
       const compressionPolicy = compression && asRecord(compression.policy)
       const toolTruncate = toolConfig && asRecord(toolConfig.truncate)
+      const compressionAlgorithms = compression && Array.isArray(compression.algorithms)
+        ? compression.algorithms.map((entry) => {
+            const record = asRecord(entry)
+            if (!record || typeof record.id !== 'string') return null
+            return {
+              value: record.id,
+              label: typeof record.title === 'string' && record.title !== '' ? `${record.id} · ${record.title}` : record.id,
+            }
+          }).filter(Boolean)
+        : []
       const detailSettings = {
         compression: compression === null
           ? null
           : h(React.Fragment, null,
+              compressionAlgorithms.length > 0
+                ? h(SelectSetting, {
+                    label: t('algorithmSetting'),
+                    value: compressionAlgorithmOf(compression) ?? '',
+                    options: compressionAlgorithms,
+                    busy: busy === 'config:compression.algorithmId',
+                    disabled: busy !== null,
+                    onSave: (value) => saveConfig('compression.algorithmId', value),
+                    t,
+                  })
+                : null,
               h(NumberSetting, {
                 label: t('triggerRatio'),
                 value: Number(compressionPolicy && compressionPolicy.triggerRatio !== undefined ? compressionPolicy.triggerRatio : 0.35),
@@ -1005,6 +1055,20 @@ window.__ModuleLoader__.load({
                 t,
               }),
             ),
+        provider: provider === null
+          ? null
+          : h(NumberSetting, {
+              label: t('idleMs'),
+              value: Number(provider.idleMs !== undefined ? provider.idleMs : 300000),
+              min: 0,
+              max: 86400000,
+              step: 1000,
+              integer: true,
+              busy: busy === 'config:provider.idleMs',
+              disabled: busy !== null,
+              onSave: (value) => saveConfig('provider.idleMs', value),
+              t,
+            }),
         toolOutput: toolOutput === null
           ? null
           : h(React.Fragment, null,

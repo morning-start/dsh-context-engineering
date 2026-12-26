@@ -243,6 +243,14 @@ test('settings write and conflict disable update row config/disabled through the
         options: { id: 'dsh-context-tool-output', name: '@morning-start/dsh-context-tool-output', config: {} },
         fiber: {},
       },
+      {
+        options: { id: 'dsh-context-provider', name: '@morning-start/dsh-context-provider', config: {} },
+        fiber: {},
+      },
+      {
+        options: { id: 'dsh-context-compression', name: '@morning-start/dsh-context-compression', config: {} },
+        fiber: {},
+      },
       { options: { id: 'old-headroom', name: '@acme/dsh-headroom' }, fiber: {} },
     ],
   })
@@ -250,6 +258,14 @@ test('settings write and conflict disable update row config/disabled through the
     editRow: async (entry, change) => {
       updates.push({ entryId: entry.options.id, config: change(entry.options.config ?? {}, {}) })
     },
+  })
+  host.services.set('contextCompression', {
+    status: () => ({
+      algorithmId: 'window-digest',
+      algorithms: [{ id: 'window-digest', title: 'Window digest' }, { id: 'model-summary', title: 'Model summary' }],
+      policy: { enabled: true },
+      runs: [],
+    }),
   })
   host.services.set('pluginManager', {
     listPlugins: async () => [{ entryId: 'headroom-entry', moduleName: '@acme/dsh-headroom', enabled: true }],
@@ -288,6 +304,18 @@ test('settings write and conflict disable update row config/disabled through the
   const maxChars = await call('POST', `${SUITE_API_PATH}/config?setting=toolOutput.maxChars&value=12345`)
   assert.equal(maxChars.statusCode, 200)
   assert.deepEqual(updates[3], { entryId: 'dsh-context-tool-output', config: { truncate: { maxChars: 12345 } } })
+
+  const idle = await call('POST', `${SUITE_API_PATH}/config?setting=provider.idleMs&value=45000`)
+  assert.equal(idle.statusCode, 200)
+  assert.deepEqual(updates[4], { entryId: 'dsh-context-provider', config: { idleMs: 45000 } })
+
+  const badAlgorithm = await call('POST', `${SUITE_API_PATH}/config?setting=compression.algorithmId&value=not-real`)
+  assert.equal(badAlgorithm.statusCode, 400)
+  assert.equal(JSON.parse(badAlgorithm.body).error.code, 'suite/invalid-value')
+
+  const algorithm = await call('POST', `${SUITE_API_PATH}/config?setting=compression.algorithmId&value=model-summary`)
+  assert.equal(algorithm.statusCode, 200)
+  assert.deepEqual(updates[5], { entryId: 'dsh-context-compression', config: { algorithmId: 'model-summary' } })
 
   const unknownConfig = await call('POST', `${SUITE_API_PATH}/config?setting=memory.unknown&value=1`)
   assert.equal(unknownConfig.statusCode, 400)

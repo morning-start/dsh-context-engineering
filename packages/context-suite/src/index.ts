@@ -138,6 +138,12 @@ interface SuiteConfigPatch {
   readonly apply: (config: ConfigObject, value: number) => void
 }
 
+interface SuiteStringPatch {
+  readonly rowId: string
+  readonly rowName: string
+  readonly apply: (config: ConfigObject, value: string) => void
+}
+
 function isPlainObject(value: unknown): value is ConfigObject {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
@@ -270,6 +276,26 @@ const CONFIG_PATCHES: Readonly<Record<string, SuiteConfigPatch>> = Object.freeze
       section(config, 'truncate')['maxLines'] = value
     },
   },
+  'provider.idleMs': {
+    rowId: 'dsh-context-provider',
+    rowName: '@morning-start/dsh-context-provider',
+    min: 0,
+    max: 86_400_000,
+    integer: true,
+    apply: (config, value) => {
+      config['idleMs'] = value
+    },
+  },
+})
+
+const STRING_PATCHES: Readonly<Record<string, SuiteStringPatch>> = Object.freeze({
+  'compression.algorithmId': {
+    rowId: 'dsh-context-compression',
+    rowName: '@morning-start/dsh-context-compression',
+    apply: (config, value) => {
+      config['algorithmId'] = value
+    },
+  },
 })
 
 function findRowEntry(loader: LoaderLike, rowId: string, rowName: string): LoaderEntryLike | undefined {
@@ -332,11 +358,48 @@ async function handleWriteRequest(
 
   if (subpath === '/config') {
     const setting = url.searchParams.get('setting') ?? ''
-    const patch = CONFIG_PATCHES[setting]
-    if (patch === undefined) {
-      sendJson(res, 400, { ok: false, error: { code: 'suite/unknown-config', message: `unknown configuration: ${setting}` } })
+    const numberPatch = CONFIG_PATCHES[setting]
+    if (numberPatch === undefined) {
+      const textPatch = STRING_PATCHES[setting]
+      if (textPatch === undefined) {
+        sendJson(res, 400, { ok: false, error: { code: 'suite/unknown-config', message: `unknown configuration: ${setting}` } })
+        return
+      }
+      const rawText = url.searchParams.get('value')
+      const value = rawText !== null ? rawText.trim() : ''
+      if (value === '' || value.length > 80 || !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(value)) {
+        sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: 'value must be a kebab-case algorithm id' } })
+        return
+      }
+      if (setting === 'compression.algorithmId') {
+        const details = collectDetails(ctx)
+        const compression = recordOf(details['compression'])
+        const algorithms = Array.isArray(compression['algorithms']) ? compression['algorithms'] : []
+        const allowed = algorithms.map((entry) => recordOf(entry)['id']).filter((id): id is string => typeof id === 'string')
+        if (allowed.length > 0 && !allowed.includes(value)) {
+          sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: `unknown compression algorithm: ${value}` } })
+          return
+        }
+      }
+      const textEntry = findRowEntry(loader, textPatch.rowId, textPatch.rowName)
+      if (textEntry === undefined || textEntry.options === undefined) {
+        sendJson(res, 404, { ok: false, error: { code: 'suite/row-not-found', message: `row not found: ${textPatch.rowId}` } })
+        return
+      }
+      const textEditor = getService<ConfigEditorLike>(ctx, 'configEditor')
+      if (textEditor === undefined || typeof textEditor.editRow !== 'function') {
+        sendJson(res, 503, { ok: false, error: { code: 'suite/config-editor-unavailable', message: 'host config editor is unavailable' } })
+        return
+      }
+      await textEditor.editRow(textEntry, (current) => {
+        const merged = configObject(current)
+        textPatch.apply(merged, value)
+        return merged
+      })
+      sendJson(res, 200, { ok: true, setting, value, rowId: textPatch.rowId })
       return
     }
+    const patch = numberPatch
     const rawValue = url.searchParams.get('value')
     const value = rawValue !== null && rawValue.trim() !== '' ? Number(rawValue) : NaN
     if (!Number.isFinite(value) || value < patch.min || value > patch.max || (patch.integer === true && !Number.isInteger(value))) {
