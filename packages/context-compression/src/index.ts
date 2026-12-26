@@ -39,6 +39,17 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
   try {
     const service = createCompressionService({ core, ...(config !== undefined ? { config } : {}), logger: ctx.logger })
     provideService(ctx, CONTEXT_COMPRESSION_SERVICE, service)
+    if (typeof ctx.effect === 'function') {
+      try {
+        ctx.effect(() => () => service.dispose(), 'context-compression: phase')
+      } catch (error) {
+        try {
+          ctx.logger?.warn?.(`[dsh-context-compression] could not bind phase cleanup: ${errorMessage(error)}`)
+        } catch {
+          /* ignore */
+        }
+      }
+    }
     const tools = getService<ToolRegistryLike>(ctx, 'tools')
     const mount = (target: DshPluginContext): void => {
       const registry = getService<ToolRegistryLike>(target, 'tools') ?? tools

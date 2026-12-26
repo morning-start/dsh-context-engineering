@@ -74,6 +74,17 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
     }
     const service = createMemoryService({ core, ...(config !== undefined ? { config } : {}), ...(store !== undefined ? { store } : {}) })
     provideService(ctx, CONTEXT_MEMORY_SERVICE, service)
+    if (typeof ctx.effect === 'function') {
+      try {
+        ctx.effect(() => () => service.dispose(), 'context-memory: phase')
+      } catch (error) {
+        try {
+          ctx.logger?.warn?.(`[dsh-context-memory] could not bind phase cleanup: ${errorMessage(error)}`)
+        } catch {
+          /* ignore */
+        }
+      }
+    }
 
     if (service.config.extractOnTurnEnd && typeof ctx.on === 'function') {
       try {

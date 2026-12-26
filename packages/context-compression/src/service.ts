@@ -91,6 +91,8 @@ export interface CompressionService {
     readonly writers: readonly WriterClaim[]
     readonly runs: readonly CompressionRunRecord[]
   }
+  /** Release the phase registration owned by this service instance. */
+  dispose(): void
 }
 
 export interface CreateCompressionServiceOptions {
@@ -115,6 +117,7 @@ export function createCompressionService(options: CreateCompressionServiceOption
     ...(options.now !== undefined ? { now: options.now } : {}),
   })
   const core = options.core
+  let disposePhase: (() => void) | undefined
   const controller: SessionCompressionController = createSessionCompressionController({
     core,
     engine,
@@ -148,10 +151,14 @@ export function createCompressionService(options: CreateCompressionServiceOption
       writers: core.writers.snapshot().filter((claim) => claim.kind === 'compression'),
       runs: controller.recentRuns(),
     }),
+    dispose: () => {
+      disposePhase?.()
+      disposePhase = undefined
+    },
   }
 
   if (options.registerPhase !== false) {
-    core.registerPhase({
+    disposePhase = core.registerPhase({
       id: COMPRESSION_PHASE_ID,
       order: 10,
       async run(context) {

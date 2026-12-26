@@ -200,3 +200,13 @@ test('memory tools wait for a tools service that activates after the row', () =>
   for (const callback of deferred) callback({ get: (name) => services.get(name), provide: (name, value) => services.set(name, value) })
   assert.deepEqual(tools.map((tool) => tool.name), ['memory_search', 'memory_mark', 'memory_extract_now'])
 })
+
+test('memory service dispose releases its phase so a replacement row can register', () => {
+  const core = createContextCore()
+  const first = createMemoryService({ core })
+  first.dispose()
+  const second = createMemoryService({ core })
+  assert.deepEqual(core.listPhases().map((phase) => phase.id), ['memory:recall'])
+  second.dispose()
+  assert.deepEqual(core.listPhases(), [])
+})

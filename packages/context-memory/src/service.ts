@@ -131,6 +131,8 @@ export interface MemoryService {
     readonly config: MemoryServiceConfig
     readonly writers: readonly WriterClaim[]
   }
+  /** Release the phase registration owned by this service instance. */
+  dispose(): void
 }
 
 export interface CreateMemoryServiceOptions {
@@ -151,6 +153,7 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
   if (registry.listRecallers().length === 0) for (const recaller of BUILTIN_MEMORY_RECALLERS) registry.registerRecaller(recaller)
   const core = options.core
   const now = options.now ?? (() => Date.now())
+  let disposePhase: (() => void) | undefined
 
   const service: MemoryService = {
     version: MEMORY_VERSION,
@@ -304,10 +307,14 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
       config,
       writers: core.writers.snapshot().filter((claim) => claim.kind === 'memory'),
     }),
+    dispose: () => {
+      disposePhase?.()
+      disposePhase = undefined
+    },
   }
 
   if (options.registerPhase !== false) {
-    core.registerPhase({
+    disposePhase = core.registerPhase({
       id: 'memory:recall',
       order: 20,
       async run(context) {

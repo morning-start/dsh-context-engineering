@@ -224,3 +224,13 @@ test('compress tool waits for a tools service that activates after the row', () 
   for (const callback of deferred) callback({ get: (name) => services.get(name), provide: (name, value) => services.set(name, value) })
   assert.deepEqual(tools.map((tool) => tool.name), ['context_compress_now'])
 })
+
+test('compression service dispose releases its phase so a replacement row can register', () => {
+  const core = createContextCore()
+  const first = createCompressionService({ core })
+  first.dispose()
+  const second = createCompressionService({ core })
+  assert.deepEqual(core.listPhases().map((phase) => phase.id), ['compression:auto'])
+  second.dispose()
+  assert.deepEqual(core.listPhases(), [])
+})
