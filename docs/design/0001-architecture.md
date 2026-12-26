@@ -8,7 +8,7 @@
 
 1. **一个代码库**：所有包放在一个 monorepo；不把实现塞进一个 `index.js`。
 2. **一个安装入口**：对外发布一个 bundle `@morning-start/dsh-context-suite`；内部通过多个 row 挂载小插件。
-3. **多个 SDK**：按扩展者拆，不按模块拆；先保留 engine / provider 两个公开 SDK，后续按需求拆 compression / memory SDK。
+3. **多个 SDK**：按扩展者拆：`compression-sdk`、`memory-sdk`、`provider-sdk`；SDK 不依赖宿主、不依赖引擎、互不依赖。
 4. **第一阶段只用 TypeScript**：插件壳、UI、配置、生命周期、SDK、算法编排全部用 TS；不引入 Rust / MoonBit 构建链。
 5. **为多语言保留边界**：纯计算内核写成不依赖宿主的函数，输入输出可序列化；未来可在 `ContextKernel` 接口后替换实现。
 
