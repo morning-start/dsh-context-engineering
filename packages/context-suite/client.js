@@ -105,6 +105,15 @@ window.__ModuleLoader__.load({
       introSystem: '查看服务、阶段、写入器和活动插件的全局诊断信息。',
       introUsage: '当前会话的上下文占用与最近一次计量。',
       providerConfigHint: 'Provider 清单在对应 Host row 的 providers 配置中维护。',
+      configuration: '配置',
+      save: '保存',
+      triggerRatio: '触发阈值',
+      targetRatio: '目标上下文比例',
+      cooldownMs: '冷却时间 (ms)',
+      recallLimit: '召回条数',
+      recallBudgetTokens: '召回预算 (tokens)',
+      truncateMaxChars: '截断字符上限',
+      truncateMaxLines: '截断行数上限',
     }
     const en = {
       title: 'Context Suite',
@@ -201,6 +210,15 @@ window.__ModuleLoader__.load({
       introSystem: 'Inspect services, phases, writers and active plugins for global diagnostics.',
       introUsage: 'Context occupancy and the latest measurement for this session.',
       providerConfigHint: 'Provider entries live in the providers config of the related Host row.',
+      configuration: 'Configuration',
+      save: 'Save',
+      triggerRatio: 'Trigger ratio',
+      targetRatio: 'Target ratio',
+      cooldownMs: 'Cooldown (ms)',
+      recallLimit: 'Recall limit',
+      recallBudgetTokens: 'Recall budget (tokens)',
+      truncateMaxChars: 'Max chars',
+      truncateMaxLines: 'Max lines',
     }
 
     const styles = {
@@ -250,6 +268,7 @@ window.__ModuleLoader__.load({
       detailView: { display: 'flex', flexDirection: 'column', gap: '12px' },
       detailNav: { display: 'flex', alignItems: 'center', gap: '8px' },
       detailIntro: { fontSize: '13px', color: 'var(--dsw-alias-label-secondary, #777)', lineHeight: 1.55, marginTop: '8px' },
+      input: { width: '92px', padding: '4px 8px', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l2, #ccc)', background: 'transparent', color: 'inherit', fontSize: '12px', fontFamily: 'inherit' },
     }
 
     function json(value, fallback) {
@@ -305,6 +324,44 @@ window.__ModuleLoader__.load({
           'aria-pressed': value,
           'aria-label': `${label}: ${busy ? t('saving') : value ? t('enabled') : t('disabled')}`,
         }, busy ? t('saving') : value ? t('enabled') : t('disabled')),
+      )
+    }
+
+    function NumberSetting({ label, value, min, max, step, integer, busy, disabled, onSave, t }) {
+      const [draft, setDraft] = useState(value === undefined || value === null ? '' : String(value))
+      useEffect(() => {
+        setDraft(value === undefined || value === null ? '' : String(value))
+      }, [value])
+      const parsed = Number(draft)
+      const valid = draft.trim() !== '' &&
+        Number.isFinite(parsed) &&
+        parsed >= min &&
+        parsed <= max &&
+        (!integer || Number.isInteger(parsed))
+      return h('div', { style: styles.settingRow },
+        h('div', { style: { minWidth: 0 } },
+          h('div', null, label),
+          h('div', { style: styles.muted }, `${min}–${max}`),
+        ),
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 } },
+          h('input', {
+            type: 'number',
+            value: draft,
+            min,
+            max,
+            step: step ?? 1,
+            disabled: disabled || busy,
+            style: styles.input,
+            'aria-label': label,
+            onChange: (event) => setDraft(event.target.value),
+          }),
+          h('button', {
+            type: 'button',
+            style: styles.smallButton,
+            disabled: disabled || busy || !valid,
+            onClick: () => onSave(parsed),
+          }, busy ? t('saving') : t('save')),
+        ),
       )
     }
 
@@ -396,6 +453,10 @@ window.__ModuleLoader__.load({
             ? h('div', { style: { ...styles.cardSummary, marginTop: '8px' } }, model.summary.map((line, index) => h('div', { key: index }, line)))
             : null,
         ),
+        model.settings ? h('section', { style: styles.card },
+          h('h2', { style: styles.sectionTitle }, t('configuration')),
+          model.settings,
+        ) : null,
         model.detail ? h('section', { style: styles.card },
           h('h2', { style: styles.sectionTitle }, t('runtimeDetails')),
           model.detail,
@@ -872,7 +933,109 @@ window.__ModuleLoader__.load({
           t,
         }),
       }
-      const { models } = buildOverviewModels(data, t, { configs, includeSystem: true })
+      const saveConfig = (setting, value) => {
+        void mutate(`config:${setting}`, `/context-suite/api/config?setting=${encodeURIComponent(setting)}&value=${encodeURIComponent(String(value))}`)
+      }
+      const compressionPolicy = compression && asRecord(compression.policy)
+      const toolTruncate = toolConfig && asRecord(toolConfig.truncate)
+      const detailSettings = {
+        compression: compression === null
+          ? null
+          : h(React.Fragment, null,
+              h(NumberSetting, {
+                label: t('triggerRatio'),
+                value: Number(compressionPolicy && compressionPolicy.triggerRatio !== undefined ? compressionPolicy.triggerRatio : 0.35),
+                min: 0.05,
+                max: 0.95,
+                step: 0.05,
+                busy: busy === 'config:compression.triggerRatio',
+                disabled: busy !== null,
+                onSave: (value) => saveConfig('compression.triggerRatio', value),
+                t,
+              }),
+              h(NumberSetting, {
+                label: t('targetRatio'),
+                value: Number(compressionPolicy && compressionPolicy.targetRatio !== undefined ? compressionPolicy.targetRatio : 0.5),
+                min: 0.05,
+                max: 0.95,
+                step: 0.05,
+                busy: busy === 'config:compression.targetRatio',
+                disabled: busy !== null,
+                onSave: (value) => saveConfig('compression.targetRatio', value),
+                t,
+              }),
+              h(NumberSetting, {
+                label: t('cooldownMs'),
+                value: Number(compressionPolicy && compressionPolicy.cooldownMs !== undefined ? compressionPolicy.cooldownMs : 60000),
+                min: 0,
+                max: 86400000,
+                step: 1000,
+                integer: true,
+                busy: busy === 'config:compression.cooldownMs',
+                disabled: busy !== null,
+                onSave: (value) => saveConfig('compression.cooldownMs', value),
+                t,
+              }),
+            ),
+        memory: memory === null
+          ? null
+          : h(React.Fragment, null,
+              h(NumberSetting, {
+                label: t('recallLimit'),
+                value: Number(memoryConfig && memoryConfig.recallLimit !== undefined ? memoryConfig.recallLimit : 5),
+                min: 1,
+                max: 50,
+                step: 1,
+                integer: true,
+                busy: busy === 'config:memory.recallLimit',
+                disabled: busy !== null,
+                onSave: (value) => saveConfig('memory.recallLimit', value),
+                t,
+              }),
+              h(NumberSetting, {
+                label: t('recallBudgetTokens'),
+                value: Number(memoryConfig && memoryConfig.recallBudgetTokens !== undefined ? memoryConfig.recallBudgetTokens : 800),
+                min: 1,
+                max: 100000,
+                step: 100,
+                integer: true,
+                busy: busy === 'config:memory.recallBudgetTokens',
+                disabled: busy !== null,
+                onSave: (value) => saveConfig('memory.recallBudgetTokens', value),
+                t,
+              }),
+            ),
+        toolOutput: toolOutput === null
+          ? null
+          : h(React.Fragment, null,
+              h(NumberSetting, {
+                label: t('truncateMaxChars'),
+                value: Number(toolTruncate && toolTruncate.maxChars !== undefined ? toolTruncate.maxChars : 40000),
+                min: 1,
+                max: 1000000,
+                step: 1000,
+                integer: true,
+                busy: busy === 'config:toolOutput.maxChars',
+                disabled: busy !== null,
+                onSave: (value) => saveConfig('toolOutput.maxChars', value),
+                t,
+              }),
+              h(NumberSetting, {
+                label: t('truncateMaxLines'),
+                value: Number(toolTruncate && toolTruncate.maxLines !== undefined ? toolTruncate.maxLines : 2000),
+                min: 1,
+                max: 100000,
+                step: 100,
+                integer: true,
+                busy: busy === 'config:toolOutput.maxLines',
+                disabled: busy !== null,
+                onSave: (value) => saveConfig('toolOutput.maxLines', value),
+                t,
+              }),
+            ),
+      }
+      const { models: baseModels } = buildOverviewModels(data, t, { configs, includeSystem: true })
+      const models = baseModels.map((model) => detailSettings[model.id] ? { ...model, settings: detailSettings[model.id] } : model)
       const selectedModel = selected !== null ? models.find((model) => model.id === selected) : null
 
       const header = h(SurfaceHeader, {

@@ -277,6 +277,26 @@ test('settings write and conflict disable update row config/disabled through the
   assert.equal(hook.statusCode, 200)
   assert.deepEqual(updates[1], { entryId: 'dsh-context-tool-output', config: { hook: { enabled: false } } })
 
+  const recallLimit = await call('POST', `${SUITE_API_PATH}/config?setting=memory.recallLimit&value=12`)
+  assert.equal(recallLimit.statusCode, 200)
+  assert.equal(JSON.parse(recallLimit.body).value, 12)
+  assert.deepEqual(updates[2], {
+    entryId: 'dsh-context-memory',
+    config: { recall: { limit: 12 }, extractOnTurnEnd: true },
+  })
+
+  const maxChars = await call('POST', `${SUITE_API_PATH}/config?setting=toolOutput.maxChars&value=12345`)
+  assert.equal(maxChars.statusCode, 200)
+  assert.deepEqual(updates[3], { entryId: 'dsh-context-tool-output', config: { truncate: { maxChars: 12345 } } })
+
+  const unknownConfig = await call('POST', `${SUITE_API_PATH}/config?setting=memory.unknown&value=1`)
+  assert.equal(unknownConfig.statusCode, 400)
+  assert.equal(JSON.parse(unknownConfig.body).error.code, 'suite/unknown-config')
+
+  const fractional = await call('POST', `${SUITE_API_PATH}/config?setting=toolOutput.maxLines&value=1.5`)
+  assert.equal(fractional.statusCode, 400)
+  assert.equal(JSON.parse(fractional.body).error.code, 'suite/invalid-value')
+
   const unknown = await call('POST', `${SUITE_API_PATH}/settings?setting=memory.unknown&value=false`)
   assert.equal(unknown.statusCode, 400)
   assert.equal(JSON.parse(unknown.body).error.code, 'suite/unknown-setting')

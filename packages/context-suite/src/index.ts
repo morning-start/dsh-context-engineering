@@ -129,6 +129,15 @@ interface SuiteSettingPatch {
   readonly apply: (config: ConfigObject, value: boolean) => void
 }
 
+interface SuiteConfigPatch {
+  readonly rowId: string
+  readonly rowName: string
+  readonly min: number
+  readonly max: number
+  readonly integer?: boolean
+  readonly apply: (config: ConfigObject, value: number) => void
+}
+
 function isPlainObject(value: unknown): value is ConfigObject {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
@@ -191,6 +200,78 @@ const SETTING_PATCHES: Readonly<Record<string, SuiteSettingPatch>> = Object.free
   },
 })
 
+/** Whitelisted numeric row settings; values are range-checked before editRow. */
+const CONFIG_PATCHES: Readonly<Record<string, SuiteConfigPatch>> = Object.freeze({
+  'compression.triggerRatio': {
+    rowId: 'dsh-context-compression',
+    rowName: '@morning-start/dsh-context-compression',
+    min: 0.05,
+    max: 0.95,
+    apply: (config, value) => {
+      section(config, 'policy')['triggerRatio'] = value
+    },
+  },
+  'compression.targetRatio': {
+    rowId: 'dsh-context-compression',
+    rowName: '@morning-start/dsh-context-compression',
+    min: 0.05,
+    max: 0.95,
+    apply: (config, value) => {
+      section(config, 'policy')['targetRatio'] = value
+    },
+  },
+  'compression.cooldownMs': {
+    rowId: 'dsh-context-compression',
+    rowName: '@morning-start/dsh-context-compression',
+    min: 0,
+    max: 86_400_000,
+    integer: true,
+    apply: (config, value) => {
+      section(config, 'policy')['cooldownMs'] = value
+    },
+  },
+  'memory.recallLimit': {
+    rowId: 'dsh-context-memory',
+    rowName: '@morning-start/dsh-context-memory',
+    min: 1,
+    max: 50,
+    integer: true,
+    apply: (config, value) => {
+      section(config, 'recall')['limit'] = value
+    },
+  },
+  'memory.recallBudgetTokens': {
+    rowId: 'dsh-context-memory',
+    rowName: '@morning-start/dsh-context-memory',
+    min: 1,
+    max: 100_000,
+    integer: true,
+    apply: (config, value) => {
+      section(config, 'recall')['budgetTokens'] = value
+    },
+  },
+  'toolOutput.maxChars': {
+    rowId: 'dsh-context-tool-output',
+    rowName: '@morning-start/dsh-context-tool-output',
+    min: 1,
+    max: 1_000_000,
+    integer: true,
+    apply: (config, value) => {
+      section(config, 'truncate')['maxChars'] = value
+    },
+  },
+  'toolOutput.maxLines': {
+    rowId: 'dsh-context-tool-output',
+    rowName: '@morning-start/dsh-context-tool-output',
+    min: 1,
+    max: 100_000,
+    integer: true,
+    apply: (config, value) => {
+      section(config, 'truncate')['maxLines'] = value
+    },
+  },
+})
+
 function findRowEntry(loader: LoaderLike, rowId: string, rowName: string): LoaderEntryLike | undefined {
   if (typeof loader.entries !== 'function') return undefined
   for (const entry of loader.entries()) {
@@ -230,6 +311,38 @@ async function handleWriteRequest(
       return
     }
     const value = rawValue === 'true'
+    const entry = findRowEntry(loader, patch.rowId, patch.rowName)
+    if (entry === undefined || entry.options === undefined) {
+      sendJson(res, 404, { ok: false, error: { code: 'suite/row-not-found', message: `row not found: ${patch.rowId}` } })
+      return
+    }
+    const editor = getService<ConfigEditorLike>(ctx, 'configEditor')
+    if (editor === undefined || typeof editor.editRow !== 'function') {
+      sendJson(res, 503, { ok: false, error: { code: 'suite/config-editor-unavailable', message: 'host config editor is unavailable' } })
+      return
+    }
+    await editor.editRow(entry, (current) => {
+      const merged = configObject(current)
+      patch.apply(merged, value)
+      return merged
+    })
+    sendJson(res, 200, { ok: true, setting, value, rowId: patch.rowId })
+    return
+  }
+
+  if (subpath === '/config') {
+    const setting = url.searchParams.get('setting') ?? ''
+    const patch = CONFIG_PATCHES[setting]
+    if (patch === undefined) {
+      sendJson(res, 400, { ok: false, error: { code: 'suite/unknown-config', message: `unknown configuration: ${setting}` } })
+      return
+    }
+    const rawValue = url.searchParams.get('value')
+    const value = rawValue !== null && rawValue.trim() !== '' ? Number(rawValue) : NaN
+    if (!Number.isFinite(value) || value < patch.min || value > patch.max || (patch.integer === true && !Number.isInteger(value))) {
+      sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: `value must be ${patch.integer === true ? 'an integer' : 'a number'} between ${patch.min} and ${patch.max}` } })
+      return
+    }
     const entry = findRowEntry(loader, patch.rowId, patch.rowName)
     if (entry === undefined || entry.options === undefined) {
       sendJson(res, 404, { ok: false, error: { code: 'suite/row-not-found', message: `row not found: ${patch.rowId}` } })
@@ -530,6 +643,7 @@ export function buildSuiteSessionSnapshot(ctx: DshPluginContext, sessionId: stri
  * GET  /context-suite/api/overview             unified global snapshot
  * GET  /context-suite/api/session?sessionId=   unified session snapshot
  * POST /context-suite/api/settings            whitelisted row config switch
+ * POST /context-suite/api/config               whitelisted numeric row config
  * POST /context-suite/api/conflicts/disable   disable one active competing plugin
  */
 export function createSuiteStatusHandler(service: ContextSuiteService, ctx: DshPluginContext) {
@@ -550,7 +664,7 @@ export function createSuiteStatusHandler(service: ContextSuiteService, ctx: DshP
       return
     }
 
-    if (method === 'POST' && (subpath === '/settings' || subpath === '/conflicts/disable')) {
+    if (method === 'POST' && (subpath === '/settings' || subpath === '/config' || subpath === '/conflicts/disable')) {
       return handleWriteRequest(res, url, subpath, service, ctx).catch((error) => {
         sendJson(res, 500, { ok: false, error: { code: 'suite/write-failed', message: error instanceof Error ? error.message : String(error) } })
       })
