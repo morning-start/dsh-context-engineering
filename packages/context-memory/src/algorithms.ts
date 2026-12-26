@@ -308,6 +308,127 @@ export const evidenceConsensusRecaller: MemoryRecaller = defineMemoryRecaller({
   },
 })
 
+/** Extract paths, scoped packages, dotted/snake identifiers and backticked code. */
+export function extractEntities(text: string): Set<string> {
+  const out = new Set<string>()
+  const patterns = [
+    /@[a-z0-9_.-]+\/[a-z0-9_.-]+/gi,
+    /[a-z]:[\\/][^\s`"'()[\]{}<>]+/gi,
+    /(?:[a-z0-9_.-]+[\\/])+[a-z0-9_.-]+/gi,
+    /[a-z0-9][a-z0-9_.-]*[._-][a-z0-9_.-]+/gi,
+    /`([^`]{2,80})`/g,
+  ]
+  for (const pattern of patterns) {
+    for (const match of text.matchAll(pattern)) {
+      const raw = String(match[1] ?? match[0] ?? '').trim().replace(/^[\\/]+|[.,;:]+$/g, '').toLowerCase()
+      if (raw.length >= 2 && raw.length <= 160) out.add(raw)
+    }
+  }
+  return out
+}
+
+const HYBRID_SCHEMA = {
+  fields: {
+    evidenceWeight: { type: 'number' as const, default: 0.3, min: 0, max: 2, description: 'Weight of extra support and semantic state.' },
+    recencyWeight: { type: 'number' as const, default: 0.3, min: 0, max: 2, description: 'Weight of the recency factor (0.5-1).' },
+    halfLifeDays: { type: 'number' as const, default: 14, min: 1, max: 365, description: 'Recency half-life in days.' },
+    entityWeight: { type: 'number' as const, default: 0.2, min: 0, max: 2, description: 'Weight of shared path/package/identifier entities.' },
+  },
+}
+
+const HYBRID_KIND_WEIGHT: Readonly<Record<string, number>> = { antipattern: 1.3, rule: 1.15, preference: 1.0, fact: 1.0, pattern: 1.0 }
+const HYBRID_DAY_MS = 24 * 60 * 60 * 1000
+
+/**
+ * Port of forge's semantic-hybrid-recall v2 with the signals the suite has:
+ * lexical IDF x kind, support/evidence, recency and shared entities. Embedding,
+ * graph anchoring, link propagation, importance, and rerank ports are not
+ * present in the suite SDK yet, so they are omitted (the remaining signals are
+ * still deterministic). If no lexical or entity signal exists, the claim is
+ * not a candidate.
+ */
+export const hybridRecaller: MemoryRecaller = defineMemoryRecaller({
+  id: 'hybrid-recall',
+  version: 1,
+  title: 'Hybrid recall',
+  description: 'Normalized lexical + evidence + recency + entity scoring. Deterministic when the host supplies a clock.',
+  deterministic: true,
+  usesModel: false,
+  settings: HYBRID_SCHEMA,
+  run(request: RecallRequest, store: ClaimStorePort, ports?: MemoryPorts): RecallResult {
+    const settings = normalizeSettings(HYBRID_SCHEMA, request.settings)
+    const evidenceWeight = Number(settings['evidenceWeight'] ?? 0.3)
+    const recencyWeight = Number(settings['recencyWeight'] ?? 0.3)
+    const halfLifeDays = Number(settings['halfLifeDays'] ?? 14)
+    const entityWeight = Number(settings['entityWeight'] ?? 0.2)
+    const now = typeof ports?.now === 'function' ? ports.now() : null
+    const queryTokens = [...new Set(tokenize(request.query))]
+    const queryEntities = extractEntities(request.query)
+    const claims = store
+      .list({ scopeKey: request.scopeKey, states: ACTIVE_CLAIM_STATES })
+      .filter((claim) => isClaimVisible(claim, request.scopeKey))
+    if (claims.length === 0) return { hits: [], meta: { candidates: 0, queryTokens: queryTokens.length, queryEntities: queryEntities.size } }
+    const docTokens = new Map<Claim, Set<string>>()
+    const df = new Map<string, number>()
+    for (const claim of claims) {
+      const tokens = new Set([
+        ...tokenize(claim.text),
+        ...(Array.isArray(claim.support) ? claim.support.flatMap((support) => tokenize(support.quote ?? '')) : []),
+      ])
+      docTokens.set(claim, tokens)
+      for (const token of tokens) df.set(token, (df.get(token) ?? 0) + 1)
+    }
+    const total = Math.max(1, claims.length)
+    const idf = (token: string): number => Math.log(1 + total / (1 + (df.get(token) ?? 0)))
+    interface Signals { lexical: number; evidence: number; recency: number; entity: number }
+    const signals = new Map<Claim, Signals>()
+    let maxLexical = 0
+    for (const claim of claims) {
+      const tokens = docTokens.get(claim) ?? new Set<string>()
+      let lexical = 0
+      for (const token of queryTokens) if (tokens.has(token)) lexical += idf(token)
+      lexical *= HYBRID_KIND_WEIGHT[claim.kind] ?? 1.0
+      const supportCount = Array.isArray(claim.support) ? claim.support.length : 0
+      const evidence = Math.max(0, supportCount - 1) * 0.15 + (claim.state === 'semantic' ? 0.2 : 0)
+      const timestamp = claimTimestamp(claim)
+      let recency = 1
+      if (typeof now === 'number' && Number.isFinite(now) && timestamp !== null) {
+        const ageDays = Math.max(0, (now - timestamp) / HYBRID_DAY_MS)
+        recency = 0.5 + 0.5 * Math.exp(-ageDays / halfLifeDays)
+      }
+      const claimText = [claim.text ?? '', ...(Array.isArray(claim.support) ? claim.support.map((support) => support.quote ?? '') : [])].join('\n')
+      const claimEntities = extractEntities(claimText)
+      let matchedEntities = 0
+      for (const entity of queryEntities) if (claimEntities.has(entity)) matchedEntities += 1
+      const entity = queryEntities.size > 0 ? matchedEntities / queryEntities.size : 0
+      signals.set(claim, { lexical, evidence, recency, entity })
+      if (lexical > maxLexical) maxLexical = lexical
+    }
+    const scored: { claim: Claim; score: number }[] = []
+    for (const claim of claims) {
+      const signal = signals.get(claim)
+      if (signal === undefined) continue
+      if (signal.lexical <= 0 && signal.entity <= 0) continue
+      const lexicalNorm = maxLexical > 0 ? signal.lexical / maxLexical : 0
+      const rawScore = lexicalNorm + evidenceWeight * signal.evidence + recencyWeight * signal.recency + entityWeight * signal.entity
+      scored.push({ claim, score: Math.max(1e-6, Math.round(rawScore * 1000) / 1000 || 0.001) })
+    }
+    scored.sort((a, b) => b.score - a.score || a.claim.id.localeCompare(b.claim.id))
+    const limit = Math.max(1, Math.floor(request.limit ?? 5))
+    const budget = typeof request.budgetTokens === 'number' && Number.isFinite(request.budgetTokens) ? request.budgetTokens : null
+    const hits: RecallHit[] = []
+    let used = 0
+    for (const hit of scored) {
+      if (hits.length >= limit) break
+      const cost = estimateTokens(renderClaimLine(hit.claim))
+      if (budget !== null && used + cost > budget) continue
+      used += cost
+      hits.push(hit)
+    }
+    return { hits, meta: { candidates: claims.length, queryTokens: queryTokens.length, queryEntities: queryEntities.size } }
+  },
+})
+
 const UCE_SCHEMA = {
   fields: {
     maxClaims: { type: 'number' as const, default: 12, min: 1, max: 200, description: 'Maximum constraints extracted from one request.' },
@@ -507,4 +628,4 @@ export const BUILTIN_MEMORY_EXTRACTORS: readonly MemoryExtractor[] = Object.free
   userConstraintExtractor,
   modelEvidenceExtractor,
 ])
-export const BUILTIN_MEMORY_RECALLERS: readonly MemoryRecaller[] = Object.freeze([lexicalRecaller, ruleRecencyRecaller, evidenceConsensusRecaller])
+export const BUILTIN_MEMORY_RECALLERS: readonly MemoryRecaller[] = Object.freeze([lexicalRecaller, ruleRecencyRecaller, evidenceConsensusRecaller, hybridRecaller])

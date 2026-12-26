@@ -9,6 +9,7 @@ import {
   createInMemoryClaimStore,
   createMemoryService,
   evidenceConsensusRecaller,
+  hybridRecaller,
   lexicalRecaller,
   ruleRecencyRecaller,
   ruledExtractor,
@@ -321,4 +322,18 @@ test('evidence-consensus recall ranks extra support and semantic state higher', 
   const ids = result.hits.map((hit) => hit.claim.id)
   assert.ok(ids.indexOf('multi') < ids.indexOf('single'))
   assert.ok(ids.indexOf('semantic') < ids.indexOf('single'))
+})
+
+test('hybrid recall admits a claim through a shared path entity without lexical overlap', async () => {
+  const claims = [
+    { id: 'entity', text: '请查看路径 src/app.ts 的实现', kind: 'fact', state: 'observed', scopeKey: '*', support: [{ episode: 'ep', seq: 1, quote: 'src/app.ts' }] },
+    { id: 'other', text: '完全无关的内容', kind: 'fact', state: 'observed', scopeKey: '*', support: [{ episode: 'ep', seq: 2, quote: '无关' }] },
+  ]
+  const result = await hybridRecaller.run(
+    { query: 'src/app.ts', scopeKey: '*', limit: 10, budgetTokens: 10000 },
+    { list: () => claims },
+  )
+  const ids = result.hits.map((hit) => hit.claim.id)
+  assert.ok(ids.includes('entity'))
+  assert.ok(!ids.includes('other'))
 })
