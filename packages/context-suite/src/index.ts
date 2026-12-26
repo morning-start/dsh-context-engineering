@@ -27,6 +27,7 @@ export const inject: readonly string[] = ['contextCore']
 export const CONTEXT_SUITE_SERVICE = 'contextSuite'
 export const SUITE_VERSION = '0.1.0'
 export const SUITE_API_PATH = '/context-suite/api'
+export const SUITE_DETAIL_PATH = '/context-suite/detail'
 
 interface ServiceProbe {
   readonly id: string
@@ -623,6 +624,242 @@ function sendJson(res: HttpResponseLike, status: number, body: unknown): void {
   }
 }
 
+function sendHtml(res: HttpResponseLike, status: number, body: string): void {
+  try {
+    res.statusCode = status
+    res.setHeader?.('content-type', 'text/html; charset=utf-8')
+    res.setHeader?.('cache-control', 'no-store')
+    res.end?.(body)
+  } catch {
+    /* the response may already be closed */
+  }
+}
+
+const SUITE_DETAIL_HTML = `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Context Suite 详情</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--dsw-alias-bg-base, #f7f8fa);
+    color: var(--dsw-alias-label-primary, #1f2328);
+    font-family: var(--dsw-font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+    font-size: 14px;
+    line-height: 1.55;
+  }
+  .page { max-width: 1040px; margin: 0 auto; padding: 28px 20px 48px; }
+  .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  .eyebrow { font-size: 12px; color: var(--dsw-alias-label-tertiary, #8a8f98); margin-bottom: 4px; }
+  h1 { margin: 0; font-size: 22px; line-height: 1.3; }
+  .subtitle { margin-top: 5px; font-size: 12px; color: var(--dsw-alias-label-secondary, #666); word-break: break-word; }
+  .actions { display: flex; gap: 8px; flex-shrink: 0; }
+  .button {
+    min-height: 32px;
+    padding: 5px 12px;
+    border: 1px solid var(--dsw-alias-border-l2, #d5d5d5);
+    border-radius: var(--dsw-radius-md, 8px);
+    background: var(--dsw-alias-bg-layer-1, transparent);
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+  .button:disabled { opacity: 0.55; cursor: default; }
+  .status { margin: 14px 0 0; font-size: 12px; color: var(--dsw-alias-label-secondary, #666); }
+  .error {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--dsw-alias-state-error-primary, #c0392b);
+    border-radius: var(--dsw-radius-md, 10px);
+    color: var(--dsw-alias-state-error-primary, #c0392b);
+    background: color-mix(in srgb, var(--dsw-alias-state-error-primary, #c0392b) 8%, transparent);
+  }
+  .error[hidden] { display: none; }
+  .card {
+    margin-top: 14px;
+    padding: 16px 18px;
+    border: 1px solid var(--dsw-alias-settings-card-stroke, var(--dsw-alias-border-l2, #d5d5d5));
+    border-radius: var(--dsw-radius-md, 12px);
+    background: var(--dsw-alias-settings-card-fill, #fff);
+  }
+  h2 { margin: 0 0 10px; font-size: 14px; font-weight: 600; }
+  .kv { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  .kv th { width: 34%; padding: 6px 12px 6px 0; text-align: left; vertical-align: top; font-weight: 400; color: var(--dsw-alias-label-secondary, #666); word-break: break-word; }
+  .kv td { padding: 6px 0; vertical-align: top; word-break: break-word; }
+  details { min-width: 0; }
+  summary { cursor: pointer; color: var(--dsw-alias-label-secondary, #666); font-size: 12px; }
+  pre {
+    margin: 6px 0 0;
+    padding: 10px;
+    border-radius: 8px;
+    background: var(--dsw-alias-bg-layer-1, rgba(127,127,127,0.08));
+    font-family: var(--dsw-font-mono, ui-monospace, SFMono-Regular, Consolas, monospace);
+    font-size: 11px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 360px;
+    overflow: auto;
+  }
+  .muted { color: var(--dsw-alias-label-secondary, #777); }
+  @media (max-width: 560px) {
+    .page { padding: 18px 14px 36px; }
+    .kv th { width: 40%; }
+  }
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="head">
+    <div>
+      <div class="eyebrow">Context Suite · 独立详情</div>
+      <h1 id="title">Context Suite 详情</h1>
+      <div id="subtitle" class="subtitle"></div>
+    </div>
+    <div class="actions">
+      <button id="refresh" class="button" type="button">刷新</button>
+      <button id="back" class="button" type="button">返回</button>
+    </div>
+  </header>
+  <div id="status" class="status">读取中…</div>
+  <div id="error" class="error" hidden></div>
+  <section class="card">
+    <h2>运行详情</h2>
+    <div id="summary"></div>
+  </section>
+  <section class="card">
+    <h2>原始状态</h2>
+    <pre id="raw"></pre>
+  </section>
+</main>
+<script>
+(function () {
+  var params = new URLSearchParams(window.location.search);
+  var view = params.get('view') === 'session' ? 'session' : 'overview';
+  var capability = params.get('capability') || '';
+  var sessionId = params.get('sessionId') || '';
+  var names = { usage: '上下文用量', compression: '压缩', memory: '记忆', provider: 'Provider', toolOutput: '工具输出', system: '系统' };
+  var el = function (id) { return document.getElementById(id); };
+  var errorBox = el('error');
+  var refreshing = false;
+  function label() { return names[capability] || capability || '未指定能力'; }
+  function setError(message) {
+    errorBox.hidden = !message;
+    errorBox.textContent = message || '';
+  }
+  function valueText(value) {
+    if (value === null || value === undefined) return '无';
+    if (typeof value === 'boolean') return value ? '是' : '否';
+    if (Array.isArray(value)) return value.length + ' 项';
+    if (typeof value === 'object') return '对象';
+    return String(value);
+  }
+  function valueNode(value) {
+    if (value === null || typeof value !== 'object') {
+      var span = document.createElement('span');
+      span.textContent = valueText(value);
+      return span;
+    }
+    var details = document.createElement('details');
+    var summary = document.createElement('summary');
+    summary.textContent = Array.isArray(value) ? (value.length + ' 项') : '展开';
+    var pre = document.createElement('pre');
+    pre.textContent = JSON.stringify(value, null, 2);
+    details.appendChild(summary);
+    details.appendChild(pre);
+    return details;
+  }
+  function renderPayload(payload) {
+    var host = el('summary');
+    host.textContent = '';
+    if (payload === null || payload === undefined) {
+      var empty = document.createElement('div');
+      empty.className = 'muted';
+      empty.textContent = '该能力当前不可用。';
+      host.appendChild(empty);
+      return;
+    }
+    if (typeof payload !== 'object' || Array.isArray(payload)) {
+      host.appendChild(valueNode(payload));
+      return;
+    }
+    var table = document.createElement('table');
+    table.className = 'kv';
+    Object.keys(payload).forEach(function (key) {
+      var row = document.createElement('tr');
+      var th = document.createElement('th');
+      th.textContent = key;
+      var td = document.createElement('td');
+      td.appendChild(valueNode(payload[key]));
+      row.appendChild(th);
+      row.appendChild(td);
+      table.appendChild(row);
+    });
+    host.appendChild(table);
+  }
+  async function load() {
+    if (refreshing) return;
+    refreshing = true;
+    el('refresh').disabled = true;
+    setError('');
+    el('status').textContent = '读取中…';
+    try {
+      if (view === 'session' && sessionId === '') throw new Error('缺少 sessionId 参数');
+      var url = view === 'session'
+        ? '/context-suite/api/session?sessionId=' + encodeURIComponent(sessionId)
+        : '/context-suite/api/overview';
+      var response = await fetch(url, { credentials: 'same-origin', headers: { accept: 'application/json' } });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      var data = await response.json();
+      var payload;
+      if (view === 'session') {
+        payload = data[capability];
+      } else if (capability === 'system') {
+        payload = { services: data.services, conflicts: data.conflicts, missing: data.missing, features: data.features };
+      } else {
+        payload = data.details ? data.details[capability] : null;
+      }
+      document.title = 'Context Suite · ' + label();
+      el('title').textContent = label();
+      el('subtitle').textContent = view === 'session' ? '会话 ' + sessionId : '设置总览';
+      renderPayload(payload);
+      el('raw').textContent = JSON.stringify(payload === undefined ? null : payload, null, 2);
+      el('status').textContent = '更新于 ' + new Date().toLocaleTimeString('zh-CN', { hour12: false });
+    } catch (failure) {
+      setError('读取失败：' + (failure && failure.message ? failure.message : String(failure)));
+      el('status').textContent = '读取失败';
+    } finally {
+      refreshing = false;
+      el('refresh').disabled = false;
+    }
+  }
+  el('refresh').addEventListener('click', function () { load(); });
+  el('back').addEventListener('click', function () {
+    if (window.history.length > 1) window.history.back();
+    else window.location.href = '/';
+  });
+  load();
+})();
+</script>
+</body>
+</html>`
+
+function createSuiteDetailPageHandler(): (req: HttpRequestLike, res: HttpResponseLike) => void {
+  return (req, res) => {
+    if (req.method !== undefined && req.method !== 'GET' && req.method !== 'HEAD') {
+      res.statusCode = 405
+      res.setHeader?.('allow', 'GET, HEAD')
+      res.end?.()
+      return
+    }
+    sendHtml(res, 200, SUITE_DETAIL_HTML)
+  }
+}
+
 /** Optional per-service detail. A missing row contributes null, never an error. */
 function collectDetails(ctx: DshPluginContext): Record<string, unknown> {
   const core = getService<ContextCore>(ctx, CONTEXT_CORE_SERVICE)
@@ -879,6 +1116,12 @@ function registerStatusRoute(ctx: DshPluginContext, service: ContextSuiteService
         path: SUITE_API_PATH,
         auth: 'required',
         handler: createSuiteStatusHandler(service, ctx),
+      })
+      webServer.register({
+        kind: 'exact',
+        path: SUITE_DETAIL_PATH,
+        auth: 'required',
+        handler: createSuiteDetailPageHandler(),
       })
     }
     try {

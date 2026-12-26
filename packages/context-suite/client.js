@@ -86,6 +86,7 @@ window.__ModuleLoader__.load({
       enabled: '已启用',
       disabled: '已停用',
       saving: '保存中…',
+      openInNewPage: '在新页面打开',
       disablePlugin: '禁用该插件',
       disabling: '正在禁用…',
       actionFailed: '操作失败',
@@ -204,6 +205,7 @@ window.__ModuleLoader__.load({
       enabled: 'Enabled',
       disabled: 'Disabled',
       saving: 'Saving…',
+      openInNewPage: 'Open in new page',
       disablePlugin: 'Disable plugin',
       disabling: 'Disabling…',
       actionFailed: 'Action failed',
@@ -519,10 +521,20 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function CapabilityDetail({ model, t, onBack }) {
+    function CapabilityDetail({ model, t, onBack, detailHref }) {
       return h('div', { style: styles.detailView },
         h('div', { style: styles.detailNav },
-          h('button', { type: 'button', style: styles.smallButton, onClick: onBack }, `← ${t('back')}`),
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
+            h('button', { type: 'button', style: styles.smallButton, onClick: onBack }, `← ${t('back')}`),
+            detailHref
+              ? h('a', {
+                  href: detailHref,
+                  target: '_blank',
+                  rel: 'noreferrer',
+                  style: { ...styles.smallButton, textDecoration: 'none', color: 'inherit', display: 'inline-flex', alignItems: 'center' },
+                }, t('openInNewPage'))
+              : null,
+          ),
         ),
         h('section', { style: styles.card },
           h('div', { style: styles.cardHeader },
@@ -1273,7 +1285,14 @@ window.__ModuleLoader__.load({
           header,
           error !== null ? h(ErrorBanner, { error, t, onRetry: () => { void load() } }) : null,
           actionError !== null ? h('div', { style: styles.warningLine }, `${t('actionFailed')}: ${actionError}`) : null,
-          h(CapabilityDetail, { model: selectedModel, t, onBack: () => setSelected(null) }),
+          h(CapabilityDetail, {
+            model: selectedModel,
+            t,
+            onBack: () => setSelected(null),
+            detailHref: selected !== null
+              ? `/context-suite/detail?view=overview&capability=${encodeURIComponent(selected)}`
+              : undefined,
+          }),
         )
       }
 
@@ -1483,7 +1502,14 @@ window.__ModuleLoader__.load({
         return h('div', { style: styles.root },
           header,
           error !== null ? h(ErrorBanner, { error, t, onRetry: () => { void load() } }) : null,
-          h(CapabilityDetail, { model: selectedModel, t, onBack: () => setSelected(null) }),
+          h(CapabilityDetail, {
+            model: selectedModel,
+            t,
+            onBack: () => setSelected(null),
+            detailHref: selected !== null
+              ? `/context-suite/detail?view=overview&capability=${encodeURIComponent(selected)}`
+              : undefined,
+          }),
         )
       }
       return h('div', { style: styles.root },
@@ -1549,7 +1575,14 @@ window.__ModuleLoader__.load({
         header,
         error !== null ? h(ErrorBanner, { error, t, onRetry: () => { void load() } }) : null,
         selectedModel
-          ? h(CapabilityDetail, { model: selectedModel, t, onBack: () => setSelected(null) })
+          ? h(CapabilityDetail, {
+              model: selectedModel,
+              t,
+              onBack: () => setSelected(null),
+              detailHref: selected !== null
+                ? `/context-suite/detail?view=session&sessionId=${encodeURIComponent(sessionId)}&capability=${encodeURIComponent(selected)}`
+                : undefined,
+            })
           : h('div', { style: styles.cardGrid },
               models.map((model) => h(ContextCard, { key: model.id, model, t, onOpen: () => setSelected(model.id) })),
             ),
