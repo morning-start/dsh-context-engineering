@@ -19,7 +19,7 @@ DeepSeek Harness（DSH）的上下文工程套件。
 
 | 包 | 路径 | 角色 | v0 状态 |
 |---|---|---|---|
-| `@morning-start/dsh-context-suite` | `packages/context-suite` | 唯一安装入口 bundle（6 个 Host row）+ `contextSuite` 状态/冲突检测 | 已接线；统一快照 + 设置页、侧边栏只读总览、会话 `Context` View tab |
+| `@morning-start/dsh-context-suite` | `packages/context-suite` | 唯一安装入口 bundle（6 个 Host row）+ `contextSuite` 状态/冲突检测 | 已接线；统一快照 + 设置页、侧边栏只读总览、会话 `Context` View tab；三处入口已统一为卡片 + 详情视图 |
 | `@morning-start/dsh-context-core` | `packages/context-core` | 注入协议/仲裁、single-writer、冲突清单、统一 `agent/pre-step` 管线 | 已实现并接线；含 Host model port（`llm` + `agentDefaultModel`） |
 | `@morning-start/dsh-context-compression` | `packages/context-compression` | 压缩算法注册表、压力策略、内置 `window-digest` / `user-constraint-first` / `failure-first-extractive` / `tool-output-compact` / `observation-masking` / `goal-and-recent-decisions` / `goal-failure-constraint` / `model-summary`、引擎 | 已接线：`compression:auto` phase、`context_compress_now`、surface replace；已做沙盒验证；新算法为样例迁移，单测覆盖 |
 | `@morning-start/dsh-context-memory` | `packages/context-memory` | claim store（JSON 持久化）、提取/召回注册表、内置 `ruled-extractor` / `user-constraint-extractive` / `user-model-evidence-extraction` / `lexical-recall` / `rule-recency-recall` / `evidence-consensus-recall` / `hybrid-recall` / `intent-aware-recall` / `tiered-verified-recall` / `graph-anchored-recall`、召回注入 phase | 已接线：`agent/turn-stopping` 提取、`memory_search` / `memory_mark` / `memory_extract_now`；已做沙盒验证；新算法为样例迁移，单测覆盖 |
