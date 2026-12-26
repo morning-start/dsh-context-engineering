@@ -390,6 +390,7 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         setDraft(value ?? '')
       }, [value])
+      const allowEmpty = options.some((option) => option.value === '')
       return h('div', { style: styles.settingRow },
         h('div', { style: { minWidth: 0 } }, h('div', null, label)),
         h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 } },
@@ -403,7 +404,7 @@ window.__ModuleLoader__.load({
           h('button', {
             type: 'button',
             style: styles.smallButton,
-            disabled: disabled || busy || draft === '',
+            disabled: disabled || busy || (!allowEmpty && draft === ''),
             onClick: () => onSave(draft),
           }, busy ? t('saving') : t('save')),
         ),
