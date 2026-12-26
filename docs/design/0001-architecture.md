@@ -75,6 +75,7 @@ SDK 不依赖 engine，也不互相硬依赖。
 - **压缩**：`context-compression` 注册 `compression:auto`（order 10）与 `context_compress_now`；通过 `contextCore` 的 phase 运行时拿 usage/session，按 surface 安全区间做 `surfaceOp: replace`。冷却状态当前仅在进程内。
 - **记忆**：`context-memory` 注册 `memory:recall`（order 20），JSON 持久化 claim；`agent/turn-stopping` 自动提取并按 scope+文本去重；提供 `memory_search` / `memory_mark` / `memory_extract_now`。召回与 digest 注入的 user 消息必须带 `id`（持久化 session 校验要求）。
 - **工具输出**：`context-tool-output` 注册 `tools/post-execute`，对 `kind: 'accept'` 的文本结果跑拦截器管线（默认 40k 字符 / 2000 行截断），保留非文本块；`hook.enabled=false` 可关闭，`hook.excludeTools` 排除工具名。Context Mode 的 `ctx_index` 外置尚未迁移。
+- **Provider**：`context-provider` 通过宿主 `mcpClientHost.validate/mount` 挂载 MCP provider，提供内置 manifest 清单（opt-in）、激活/agent-created/pre-step 启动与定时 `idleSweep`；skills-only provider 尚未接 host 驱动。
 - **suite**：`GET /context-suite/api` 返回各 service 就绪情况、phase 列表、writer 与压缩/记忆详情；`webServer` 不存在时不注册该路由。
 - **打包**：三个 SDK 与所有内部实现包暂不单独发版（`private: true`）；对外目标是 `@morning-start/dsh-context-suite`。未来发布 bundle 前必须决定如何携带这些私有依赖（bundle 依赖内联或打包进产物）。
-- **未接**：provider 的内置清单与 MCP/skills 驱动、tool-output 的 Context Mode 索引拦截器、suite 设置页/冲突提示 UI。
+- **未接**：provider 的 skills 驱动、tool-output 的 Context Mode 索引拦截器、suite 设置页/冲突提示 UI。
