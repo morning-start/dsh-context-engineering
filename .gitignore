@@ -4,6 +4,7 @@ tmp/
 *.tsbuildinfo
 *.log
 .DS_Store
+.dsh-sandbox.json
 .env
 .env.*
 !.env.example
