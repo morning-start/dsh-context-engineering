@@ -160,6 +160,95 @@ const MODEL_SUMMARY_SCHEMA = {
   },
 }
 
+const FFE_SCHEMA = {
+  fields: {
+    maxQuoteChars: { type: 'number' as const, default: 200, min: 20, max: 2000, description: 'Maximum characters kept from each quoted line.' },
+    recentUserMessages: { type: 'number' as const, default: 2, min: 0, max: 10, description: 'Number of recent user messages to keep as fallback context.' },
+    budgetTokens: { type: 'number' as const, default: 500, min: 40, max: 40000, description: 'Token budget for the quoted lines.' },
+  },
+}
+
+const FFE_ERROR_LINE_RE = /(error|cannot|can't|could not|failed|failure|not found|no such|denied|refused|invalid|unexpected|traceback|timeout|timed out|already exists|missing|错误|失败|异常)/i
+const FFE_BOILERPLATE_RE = /^\+?\s*(CategoryInfo|FullyQualifiedErrorId|~+)/
+
+function quoteLineOf(text: string, maxChars: number): string {
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== '' && !FFE_BOILERPLATE_RE.test(line) && !/^\+?\s*~+$/.test(line))
+  const chosen = lines.find((line) => FFE_ERROR_LINE_RE.test(line)) ?? normalizeQuoteText(text)
+  return clipChars(chosen, maxChars)
+}
+
+/**
+ * Port of forge's failure-first-extractive (FFE). The legacy algorithm read
+ * graph failure edges; the suite SDK carries only messages, so a message with
+ * an error-like line is the failure candidate and the newest user messages are
+ * kept as fallback context. Quotes remain verbatim prefixes.
+ */
+export const failureFirstExtractiveAlgorithm: CompressionAlgorithm = defineCompressionAlgorithm({
+  id: 'failure-first-extractive',
+  version: 1,
+  title: 'Failure-first extractive',
+  description: 'Keeps error-like lines first and recent user messages second, then folds the rest. Deterministic and offline.',
+  deterministic: true,
+  usesModel: false,
+  settings: FFE_SCHEMA,
+  run(request: CompressionRequest): CompressionResult {
+    const settings = normalizeSettings(FFE_SCHEMA, request.settings)
+    const maxQuoteChars = Number(settings['maxQuoteChars'] ?? 200)
+    const recentUserMessages = Number(settings['recentUserMessages'] ?? 2)
+    const budgetTokens = Number(settings['budgetTokens'] ?? 500)
+    const messages = [...request.messages].sort((a, b) => a.seq - b.seq)
+    if (messages.length === 0) return { digest: '', replacedSeqs: [], keptSeqs: [], meta: { foldedCount: 0 } }
+
+    const failures: { seq: number; role: 'failure'; reason: string; text: string }[] = []
+    for (const message of messages) {
+      const normalized = normalizeQuoteText(message.text)
+      if (normalized === '') continue
+      const lines = message.text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+      if (!lines.some((line) => FFE_ERROR_LINE_RE.test(line))) continue
+      const text = quoteLineOf(message.text, maxQuoteChars)
+      if (text !== '') failures.push({ seq: message.seq, role: 'failure', reason: 'failure-line', text })
+    }
+    const users = (recentUserMessages <= 0 ? [] : messages.filter((message) => message.role === 'user').slice(-recentUserMessages))
+      .map((message) => ({ seq: message.seq, role: 'user' as const, reason: 'recent-user', text: quoteLineOf(message.text, maxQuoteChars) }))
+      .filter((item) => item.text !== '')
+    const render = (items: readonly { seq: number; role: string; text: string }[]): string =>
+      items.map((item) => `[seq ${item.seq} · ${item.role}] ${item.text}`).join('\n')
+    const kept: { seq: number; role: 'failure' | 'user'; reason: string; text: string }[] = []
+    const droppedFailures: number[] = []
+    const droppedUsers: number[] = []
+    const tryAdd = (item: { seq: number; role: 'failure' | 'user'; reason: string; text: string }, dropped: number[]): void => {
+      const next = [...kept, item].sort((a, b) => a.seq - b.seq)
+      if (estimateTokens(render(next)) <= budgetTokens) kept.push(item)
+      else dropped.push(item.seq)
+    }
+    for (const item of [...failures].reverse()) tryAdd(item, droppedFailures)
+    for (const item of [...users].reverse()) tryAdd(item, droppedUsers)
+    kept.sort((a, b) => a.seq - b.seq)
+    if (kept.length === 0) {
+      return { digest: '', replacedSeqs: [], meta: { failureCandidates: failures.length, userCandidates: users.length, kept: 0 } }
+    }
+    const digest = [
+      `[context-compression · failure-first-extractive] kept ${kept.filter((item) => item.role === 'failure').length} failure line(s) and ${kept.filter((item) => item.role === 'user').length} user message(s); dropped ${droppedFailures.length + droppedUsers.length}. Use the history if a detail is missing.`,
+      render(kept),
+    ].join('\n')
+    return {
+      digest,
+      replacedSeqs: messages.map((message) => message.seq),
+      meta: {
+        failureCandidates: failures.length,
+        userCandidates: users.length,
+        kept: kept.length,
+        droppedFailures,
+        droppedUsers,
+        foldedCount: messages.length,
+      },
+    }
+  },
+})
+
 function transcriptOf(messages: CompressionRequest['messages'], maxChars: number): string {
   const lines = messages.map((message) => `[seq ${message.seq} · ${message.role}] ${clipChars(normalizeQuoteText(message.text), 800)}`)
   const joined = lines.join('\n')
@@ -230,5 +319,6 @@ export const modelSummaryAlgorithm: CompressionAlgorithm = defineCompressionAlgo
 export const BUILTIN_COMPRESSION_ALGORITHMS: readonly CompressionAlgorithm[] = Object.freeze([
   windowDigestAlgorithm,
   userConstraintFirstAlgorithm,
+  failureFirstExtractiveAlgorithm,
   modelSummaryAlgorithm,
 ])

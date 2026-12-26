@@ -4,6 +4,7 @@ import {
   defineMemoryExtractor,
   defineMemoryRecaller,
   estimateTokens,
+  isClaimVisible,
   normalizeSettings,
   type Claim,
   type ClaimStorePort,
@@ -147,6 +148,91 @@ export const lexicalRecaller: MemoryRecaller = defineMemoryRecaller({
       hits.push(hit)
     }
     return { hits, meta: { candidates: candidates.length, queryTokens: queryTokens.length } }
+  },
+})
+
+const RPR_SCHEMA = {
+  fields: {
+    halfLifeDays: { type: 'number' as const, default: 14, min: 1, max: 365, description: 'Recency half-life in days; higher values decay slower.' },
+  },
+}
+
+const RPR_ALLOWED_KINDS = new Set(['rule', 'preference', 'fact', 'pattern'])
+const RPR_KIND_WEIGHT: Readonly<Record<string, number>> = { rule: 1.3, preference: 1.2, fact: 1.0, pattern: 1.0 }
+const RPR_DAY_MS = 24 * 60 * 60 * 1000
+
+function claimTimestamp(claim: Claim): number | null {
+  const at = claim.updatedAt ?? claim.createdAt
+  return typeof at === 'number' && Number.isFinite(at) ? at : null
+}
+
+/**
+ * Port of forge's rule-recency recall (RPR). It recalls only rule / preference /
+ * fact / pattern claims, weights kind and token IDF, and applies a half-life
+ * decay when the host supplies a clock. The suite claim schema has createdAt /
+ * updatedAt instead of occurredAt, so recency uses the latest claim timestamp.
+ */
+export const ruleRecencyRecaller: MemoryRecaller = defineMemoryRecaller({
+  id: 'rule-recency-recall',
+  version: 1,
+  title: 'Rule-recency recall',
+  description: 'IDF + kind-weighted recall over rule/preference/fact/pattern claims with optional half-life recency decay. Antipatterns are left to lexical recall.',
+  deterministic: true,
+  usesModel: false,
+  settings: RPR_SCHEMA,
+  run(request: RecallRequest, store: ClaimStorePort, ports?: MemoryPorts): RecallResult {
+    const settings = normalizeSettings(RPR_SCHEMA, request.settings)
+    const halfLifeDays = Number(settings['halfLifeDays'] ?? 14)
+    const now = typeof ports?.now === 'function' ? ports.now() : null
+    const queryTokens = [...new Set(tokenize(request.query))]
+    const claims = store
+      .list({ scopeKey: request.scopeKey, states: ACTIVE_CLAIM_STATES })
+      .filter((claim) => isClaimVisible(claim, request.scopeKey) && RPR_ALLOWED_KINDS.has(claim.kind))
+    if (queryTokens.length === 0 || claims.length === 0) {
+      return { hits: [], meta: { candidates: claims.length, queryTokens: queryTokens.length, halfLifeDays } }
+    }
+    const docTokens = new Map<Claim, Set<string>>()
+    const df = new Map<string, number>()
+    for (const claim of claims) {
+      const tokens = new Set([
+        ...tokenize(claim.text),
+        ...(Array.isArray(claim.support) ? claim.support.flatMap((support) => tokenize(support.quote ?? '')) : []),
+      ])
+      docTokens.set(claim, tokens)
+      for (const token of tokens) df.set(token, (df.get(token) ?? 0) + 1)
+    }
+    const total = Math.max(1, claims.length)
+    const idf = (token: string): number => Math.log(1 + total / (1 + (df.get(token) ?? 0)))
+    const recency = (claim: Claim): number => {
+      if (typeof now !== 'number' || !Number.isFinite(now)) return 1
+      const at = claimTimestamp(claim)
+      if (at === null) return 1
+      const ageDays = Math.max(0, (now - at) / RPR_DAY_MS)
+      return 0.5 + 0.5 * Math.exp(-ageDays / halfLifeDays)
+    }
+    const scored: { claim: Claim; score: number }[] = []
+    for (const claim of claims) {
+      const tokens = docTokens.get(claim)
+      if (tokens === undefined) continue
+      let score = 0
+      for (const token of queryTokens) if (tokens.has(token)) score += idf(token)
+      if (score <= 0) continue
+      score *= (RPR_KIND_WEIGHT[claim.kind] ?? 1) * recency(claim)
+      scored.push({ claim, score })
+    }
+    scored.sort((a, b) => b.score - a.score || a.claim.id.localeCompare(b.claim.id))
+    const limit = Math.max(1, Math.floor(request.limit ?? 5))
+    const budget = typeof request.budgetTokens === 'number' && Number.isFinite(request.budgetTokens) ? request.budgetTokens : null
+    const hits: RecallHit[] = []
+    let used = 0
+    for (const hit of scored) {
+      if (hits.length >= limit) break
+      const cost = estimateTokens(renderClaimLine(hit.claim))
+      if (budget !== null && used + cost > budget) continue
+      used += cost
+      hits.push(hit)
+    }
+    return { hits, meta: { candidates: claims.length, queryTokens: queryTokens.length, halfLifeDays } }
   },
 })
 
@@ -349,4 +435,4 @@ export const BUILTIN_MEMORY_EXTRACTORS: readonly MemoryExtractor[] = Object.free
   userConstraintExtractor,
   modelEvidenceExtractor,
 ])
-export const BUILTIN_MEMORY_RECALLERS: readonly MemoryRecaller[] = Object.freeze([lexicalRecaller])
+export const BUILTIN_MEMORY_RECALLERS: readonly MemoryRecaller[] = Object.freeze([lexicalRecaller, ruleRecencyRecaller])

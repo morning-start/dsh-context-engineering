@@ -180,6 +180,10 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
   const core = options.core
   const now = options.now ?? (() => Date.now())
   let disposePhase: (() => void) | undefined
+  const algorithmPorts: MemoryPorts | undefined =
+    options.ports !== undefined || options.now !== undefined
+      ? { ...(options.ports ?? {}), now: options.ports?.now ?? now }
+      : undefined
   const lastRecalls = new Map<string, MemoryLastRecall>()
   const lastExtracts = new Map<string, MemoryLastExtract>()
   const rememberSession = <T>(map: Map<string, T>, sessionId: string, record: T): void => {
@@ -230,7 +234,7 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
           messages: input.messages,
           ...(input.settings !== undefined ? { settings: input.settings } : {}),
         },
-        options.ports,
+        algorithmPorts,
       )
       const extractRecord: MemoryLastExtract = outcome.ok
         ? {
@@ -314,7 +318,7 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
           ...(input.settings !== undefined ? { settings: input.settings } : {}),
         },
         store,
-        options.ports,
+        algorithmPorts,
       )
       const hits = outcome.ok ? outcome.result.hits : []
       if (input.sessionId !== undefined && input.sessionId !== '') {

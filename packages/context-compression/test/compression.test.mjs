@@ -9,6 +9,7 @@ import {
   createCompressionService,
   DEFAULT_COMPRESSION_POLICY,
   evaluateCompressionPolicy,
+  failureFirstExtractiveAlgorithm,
   modelSummaryAlgorithm,
   planSurfaceReplacement,
   readCompressionPolicy,
@@ -61,6 +62,25 @@ test('user-constraint-first keeps the newest constraint when the budget is tight
   assert.match(result.digest, /seq 3 · user/)
   assert.doesNotMatch(result.digest, /seq 1 · user/)
   assert.deepEqual(result.meta.droppedUsers, [1])
+})
+
+test('failure-first-extractive keeps error lines and the latest user messages, skipping boilerplate', async () => {
+  const input = [
+    { seq: 1, role: 'user', text: 'Build the project carefully.' },
+    { seq: 2, role: 'assistant', text: 'Running build...\n+ CategoryInfo : RemoteException\nError: ENOENT not found\nDone.' },
+    { seq: 3, role: 'assistant', text: 'Everything looks fine.' },
+    { seq: 4, role: 'user', text: 'Please fix it.' },
+  ]
+  const result = await failureFirstExtractiveAlgorithm.run({
+    sessionId: 's',
+    messages: input,
+    settings: { recentUserMessages: 1, budgetTokens: 1000 },
+  })
+  assert.deepEqual(result.replacedSeqs, [1, 2, 3, 4])
+  assert.match(result.digest, /\[seq 2 · failure\] Error: ENOENT not found/)
+  assert.match(result.digest, /\[seq 4 · user\] Please fix it\./)
+  assert.doesNotMatch(result.digest, /Everything looks fine|CategoryInfo/)
+  assert.equal(result.meta.failureCandidates, 1)
 })
 
 test('model-summary uses the model port and falls back deterministically when unavailable or failing', async () => {
@@ -171,7 +191,7 @@ test('engine: success, empty digest, unknown seqs and the automatic plan', async
 test('service registers built-ins, claims the compression writer, and the plugin row provides the service', () => {
   const core = createContextCore()
   const service = createCompressionService({ core })
-  assert.deepEqual(service.listAlgorithms().map((a) => a.id), ['window-digest', 'user-constraint-first', 'model-summary'])
+  assert.deepEqual(service.listAlgorithms().map((a) => a.id), ['window-digest', 'user-constraint-first', 'failure-first-extractive', 'model-summary'])
   const claim = service.claimWriter('s1')
   assert.equal(claim.ok, true)
   const conflict = core.writers.acquire('compression', 'another-plugin', { sessionId: 's1' })

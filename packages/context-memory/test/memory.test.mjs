@@ -9,6 +9,7 @@ import {
   createInMemoryClaimStore,
   createMemoryService,
   lexicalRecaller,
+  ruleRecencyRecaller,
   ruledExtractor,
   tokenize,
   userConstraintExtractor,
@@ -283,4 +284,24 @@ test('memory service records last extract and recall per session', async () => {
   assert.ok((activity.lastRecall?.hits ?? 0) >= 1)
   assert.deepEqual(service.sessionActivity('other'), { lastRecall: null, lastExtract: null })
   service.dispose()
+})
+
+test('rule-recency recall excludes antipatterns and ranks newer claims first when a clock is supplied', async () => {
+  const day = 24 * 60 * 60 * 1000
+  const now = 100 * day
+  const claims = [
+    { id: 'old', text: '必须使用 pnpm 跑测试', kind: 'rule', state: 'observed', scopeKey: '*', createdAt: now - 30 * day, updatedAt: now - 30 * day },
+    { id: 'new', text: '必须使用 pnpm 跑测试', kind: 'rule', state: 'observed', scopeKey: '*', createdAt: now - day, updatedAt: now - day },
+    { id: 'anti', text: '必须使用 pnpm 跑测试', kind: 'antipattern', state: 'observed', scopeKey: '*', createdAt: now, updatedAt: now },
+    { id: 'pref', text: 'pnpm 偏好', kind: 'preference', state: 'observed', scopeKey: '*', createdAt: now, updatedAt: now },
+  ]
+  const result = await ruleRecencyRecaller.run(
+    { query: 'pnpm', scopeKey: '*', limit: 10, budgetTokens: 10000 },
+    { list: () => claims },
+    { now: () => now },
+  )
+  assert.ok(!result.hits.some((hit) => hit.claim.id === 'anti'))
+  const ids = result.hits.map((hit) => hit.claim.id)
+  assert.ok(ids.indexOf('new') < ids.indexOf('old'))
+  assert.ok(ids.includes('pref'))
 })
