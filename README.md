@@ -11,7 +11,7 @@ DeepSeek Harness（DSH）的上下文工程套件。
 - 对外只有一个安装入口：`dsh-context-suite` bundle；
 - bundle 内部按 row 拆成 context-core、压缩、记忆、Provider、工具输出等小插件；
 - 插件壳、UI、配置、生命周期和 SDK 用 TypeScript；
-- 压缩/记忆/提取算法通过 SDK 扩展；第三方作者优先使用 TS；
+- 压缩/记忆/Provider/工具输出分别通过对应 SDK 扩展；第三方作者优先使用 TS；
 - 未来高性能内核只替换纯计算层，不改变插件/SDK 契约；
 - 保留 single-writer、`context-enhance` / `context-forge` 的职责边界。
 
@@ -24,12 +24,13 @@ DeepSeek Harness（DSH）的上下文工程套件。
 | `@morning-start/dsh-context-compression` | `packages/context-compression` | 压缩算法注册表、压力策略、内置 `window-digest` / `user-constraint-first` / `failure-first-extractive` / `tool-output-compact` / `observation-masking` / `model-summary`、引擎 | 已接线：`compression:auto` phase、`context_compress_now`、surface replace；已做沙盒验证；新算法为样例迁移，单测覆盖 |
 | `@morning-start/dsh-context-memory` | `packages/context-memory` | claim store（JSON 持久化）、提取/召回注册表、内置 `ruled-extractor` / `user-constraint-extractive` / `user-model-evidence-extraction` / `lexical-recall` / `rule-recency-recall` / `evidence-consensus-recall` / `hybrid-recall` / `intent-aware-recall` / `tiered-verified-recall` / `graph-anchored-recall`、召回注入 phase | 已接线：`agent/turn-stopping` 提取、`memory_search` / `memory_mark` / `memory_extract_now`；已做沙盒验证；新算法为样例迁移，单测覆盖 |
 | `@morning-start/dsh-context-provider` | `packages/context-provider` | Provider 注册表 + 懒启动/空闲回收生命周期 | 已接线：MCP via `mcpClientHost`、skills（SKILL.md 目录/已存在技能名）via `skills`、内置 manifest 清单（opt-in）、自动启动与定时回收 |
-| `@morning-start/dsh-context-tool-output` | `packages/context-tool-output` | 工具输出拦截器管线 + 截断 | 已接线：`tools/post-execute` 钩子、截断 + 非文本块保留、Context Mode `ctx_index`/`ctx_search` 外置（可选） |
+| `@morning-start/dsh-context-tool-output` | `packages/context-tool-output` | 工具输出拦截器管线 + 截断 | 已接线：`tools/post-execute` 钩子、截断 + 非文本块保留、Context Mode `ctx_index`/`ctx_search` 外置（可选）；运行时管线复用 tool-output SDK 契约 |
 | `@morning-start/dsh-context-compression-sdk` | `sdk/compression-sdk` | 压缩算法契约 + `defineCompressionAlgorithm` + 校验 | 已完成（`private`，暂不单独发版） |
 | `@morning-start/dsh-context-memory-sdk` | `sdk/memory-sdk` | Claim / store 端口 / 提取器 / 召回器契约 | 已完成（`private`，暂不单独发版） |
 | `@morning-start/dsh-context-provider-sdk` | `sdk/provider-sdk` | Provider manifest / scope×transport 规则 | 已完成（`private`，暂不单独发版） |
+| `@morning-start/dsh-context-tool-output-sdk` | `sdk/tool-output-sdk` | 工具输出拦截器单结果契约 + 校验 + 失败隔离运行包装 | 已完成（`private`，暂不单独发版） |
 
-详细决策见 [docs/design/0001-architecture.md](docs/design/0001-architecture.md)；三处 UI 管理设计见 [docs/design/0002-ui-management.md](docs/design/0002-ui-management.md)；样例迁移进度见 [docs/migration-status.md](docs/migration-status.md)。
+详细决策见 [docs/design/0001-architecture.md](docs/design/0001-architecture.md)；SDK 边界见 [docs/design/0003-sdk-boundaries.md](docs/design/0003-sdk-boundaries.md)；三处 UI 管理设计见 [docs/design/0002-ui-management.md](docs/design/0002-ui-management.md)；样例迁移进度见 [docs/migration-status.md](docs/migration-status.md)。
 
 ## 命令
 
