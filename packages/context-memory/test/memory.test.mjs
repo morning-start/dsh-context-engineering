@@ -9,6 +9,7 @@ import {
   createInMemoryClaimStore,
   createMemoryService,
   createGraphIndex,
+  conversationMessagesFromEvents,
   evidenceConsensusRecaller,
   hybridRecaller,
   graphAnchoredRecaller,
@@ -148,6 +149,7 @@ test('claims persist to disk, reload on a new host, and turn-stopping extraction
             { type: 'user/message', seq: 1, data: { role: 'user', content: [{ type: 'text', text: '必须使用 pnpm 跑测试' }], source: { kind: 'user' } } },
             { type: 'user/message', seq: 2, data: { role: 'user', content: [{ type: 'text', text: '普通聊天' }], source: { kind: 'user' } } },
             { type: 'user/message', seq: 3, data: { role: 'user', content: [{ type: 'text', text: 'runtime context' }], source: { kind: 'runtime-context' } } },
+            { type: 'assistant/message', seq: 4, data: { message: { role: 'assistant', content: [{ type: 'text', text: '必须使用 npm 跑测试' }] } } },
           ],
         },
       },
@@ -292,6 +294,87 @@ test('memory service records last extract and recall per session', async () => {
   assert.ok((activity.lastRecall?.hits ?? 0) >= 1)
   assert.deepEqual(service.sessionActivity('other'), { lastRecall: null, lastExtract: null })
   service.dispose()
+})
+
+test('conversation events include assistant and tool evidence but skip injected user and digest messages', () => {
+  const messages = conversationMessagesFromEvents([
+    { type: 'user/message', seq: 1, data: { role: 'user', content: [{ type: 'text', text: '真实用户消息' }], source: { kind: 'user' } } },
+    { type: 'user/message', seq: 2, data: { role: 'user', content: [{ type: 'text', text: '注入上下文' }], source: { kind: 'runtime-context' } } },
+    {
+      type: 'assistant/message',
+      seq: 3,
+      data: {
+        message: {
+          role: 'assistant',
+          content: [
+            { type: 'text', text: '结论：pnpm 测试通过' },
+            { type: 'tool-call', id: 'c1', name: 'shell', arguments: '{"command":"pnpm test"}' },
+          ],
+        },
+      },
+    },
+    { type: 'tool/result', seq: 4, data: { message: { role: 'tool', content: [{ type: 'text', text: 'Error: failed' }] } } },
+    { type: 'tool/call', seq: 5, data: { arguments: '{"command":"ls -la"}' } },
+    { type: 'system/message', seq: 6, data: { role: 'system', content: '系统提示' } },
+    { type: 'assistant/message', seq: 7, data: { message: { role: 'assistant', source: { form: 'digest' }, content: [{ type: 'text', text: '压缩摘要' }] } } },
+  ])
+  assert.deepEqual(messages, [
+    { seq: 1, role: 'user', text: '真实用户消息' },
+    { seq: 3, role: 'assistant', text: '结论：pnpm 测试通过\n{"command":"pnpm test"} pnpm test' },
+    { seq: 4, role: 'tool', text: 'Error: failed' },
+    { seq: 5, role: 'tool', text: '{"command":"ls -la"} ls -la' },
+  ])
+})
+
+test('turn-stopping MEE extraction receives assistant and tool messages', async () => {
+  const services = new Map()
+  const listeners = new Map()
+  services.set('contextCore', createContextCore())
+  let seenPrompt = ''
+  services.set('llm', {
+    stream: async function* (request) {
+      seenPrompt = request?.messages?.[0]?.content?.[0]?.text ?? ''
+      yield {
+        type: 'text-delta',
+        text: JSON.stringify([
+          { kind: 'antipattern', text: '构建失败与 pnpm 未安装有关', seq: 4, quote: 'pnpm 未安装' },
+        ]),
+      }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    },
+  })
+  services.set('agentDefaultModel', { currentSelection: () => ({ provider: 'fake', model: 'fake' }) })
+  const ctx = {
+    get: (name) => services.get(name),
+    provide: (name, value) => services.set(name, value),
+    on: (event, listener) => listeners.set(event, listener),
+  }
+  apply(ctx, { persist: false, extractorId: 'user-model-evidence-extraction' })
+  const service = services.get('contextMemory')
+  try {
+    await listeners.get('agent/turn-stopping')({
+      agent: {
+        id: 's1',
+        session: {
+          snapshotEvents: () => [
+            { type: 'user/message', seq: 1, data: { role: 'user', content: [{ type: 'text', text: '请帮我整理今天的构建日志并保留失败线索' }], source: { kind: 'user' } } },
+            { type: 'assistant/message', seq: 3, data: { message: { role: 'assistant', content: [{ type: 'text', text: '结论：需要保留失败线索，并且记录每次构建的错误原因' }] } } },
+            { type: 'tool/result', seq: 4, data: { message: { role: 'tool', content: [{ type: 'text', text: 'Error: 构建失败，原因是 pnpm 未安装' }] } } },
+          ],
+        },
+      },
+    })
+    assert.match(seenPrompt, /\[seq 3 \| assistant\]/)
+    assert.match(seenPrompt, /\[seq 4 \| tool\]/)
+    const claims = service.listClaims()
+    assert.equal(claims.length, 1)
+    assert.equal(claims[0].text, '构建失败与 pnpm 未安装有关')
+    assert.equal(claims[0].kind, 'antipattern')
+    assert.equal(claims[0].support[0].seq, 4)
+    assert.equal(claims[0].support[0].quote, 'pnpm 未安装')
+  } finally {
+    service.dispose()
+  }
 })
 
 test('rule-recency recall excludes antipatterns and ranks newer claims first when a clock is supplied', async () => {

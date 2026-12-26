@@ -5,7 +5,7 @@
 | 领域 | 之前已迁移 | 本轮新增（样例） | 验证 | 仍未迁移 |
 |---|---|---|---|---|
 | 压缩 | `window-digest` 确定性折叠 | `user-constraint-first`（forge UCF 的 SDK 适配）；`failure-first-extractive`（forge FFE 的消息级适配）；`tool-output-compact`（forge TOC 的消息级适配）；`observation-masking`（forge OM 的消息级适配）；`goal-and-recent-decisions`（forge GRD）；`goal-failure-constraint`（forge GFC 的消息级适配）；`model-summary`（forge structured/hierarchical model-summary 族的简化模型摘要 + 确定性回退） | 压缩包测试 20 项；UCF 预算/角色过滤；FFE/GFC 错误行优先/最近用户消息/样板行过滤；TOC 长工具输出关键行；OM 旧工具输出掩码/锚点；GRD 初始目标/最近助手决定；模型端口成功/缺失/失败回退 | self-governing-context、structured-handoff、hierarchical tree、recoverable-cascade 等 |
-| 记忆 | `ruled-extractor`、`lexical-recall` | `user-constraint-extractive`（forge UCE）；`user-model-evidence-extraction`（forge MEE）；`rule-recency-recall`（forge RPR 的 claim 时间戳适配）；`evidence-consensus-recall`（forge ECR）；`hybrid-recall`（forge HR 的可用信号子集）；`intent-aware-recall`（forge IAR）；`tiered-verified-recall`（forge TVR 的验证标记）；`graph-anchored-recall`（forge GAR）；Host model port 与 service ports 接线 | 记忆包测试 21 项；问句/引用过滤；quote 必须来自引用消息；模型输出校验；RPR 排除 antipattern、新近优先；ECR 多出处/语义状态加权；HR 路径实体召回；IAR 意图重排；TVR 缺失实体/candidate 标记；GAR 图锚定与无图回退；`RecallHit.signals/intentSignals/verification` 与 `RecallRequest.graph` 契约 | Hybrid 的 embedding/rerank/链接传播信号；TVR 的宿主原文证据取回；reconcile/consolidate 等写侧流程 |
+| 记忆 | `ruled-extractor`、`lexical-recall` | `user-constraint-extractive`（forge UCE）；`user-model-evidence-extraction`（forge MEE）；`rule-recency-recall`（forge RPR 的 claim 时间戳适配）；`evidence-consensus-recall`（forge ECR）；`hybrid-recall`（forge HR 的可用信号子集）；`intent-aware-recall`（forge IAR）；`tiered-verified-recall`（forge TVR 的验证标记）；`graph-anchored-recall`（forge GAR）；Host model port 与 service ports 接线；MEE 自动提取输入加入 assistant 与 tool call/result | 记忆包测试 23 项；问句/引用过滤；quote 必须来自引用消息；模型输出校验；RPR 排除 antipattern、新近优先；ECR 多出处/语义状态加权；HR 路径实体召回；IAR 意图重排；TVR 缺失实体/candidate 标记；GAR 图锚定与无图回退；`RecallHit.signals/intentSignals/verification` 与 `RecallRequest.graph` 契约；MEE turn-stopping 事件输入测试 | Hybrid 的 embedding/rerank/链接传播信号；TVR 的宿主原文证据取回；reconcile/consolidate 等写侧流程 |
 | Provider | MCP 驱动、内置清单、空闲回收；上一轮的 skills 驱动（SKILL.md / 已存在技能名） | 本轮不新增（上一轮已打通 MCP 与 skills 两类） | provider 测试 11 项；沙盒 headless skills E2E 已通过 | 旧工程的 tools.deny / 会话级工具管线、bootstrap、direct runtime 等细节 |
 | 工具输出 | Hook 截断、Context Mode 外置 | 新增 `tool-output-sdk`：单结果 interceptor 契约/校验/失败隔离包装；运行时管线改为复用 SDK 类型与运行包装 | tool-output-sdk 测试 4 项；tool-output 测试 11 项 | lighten context-mode 的会话级工具管线与其余 hook 行为 |
 | SDK 边界 | compression / memory / provider 三个独立 SDK | 设计 `0003-sdk-boundaries.md`：按执行生命周期划分；不合并为一个大 SDK；`context-core`、suite UI 不单独发 SDK | 依赖方向与生命周期决策落地；新 SDK 构建/测试通过 | 未来若开放第三方 phase/context 注入，再评估 `runtime-sdk`；Provider 运行生命周期仍归引擎 |
@@ -14,7 +14,7 @@
 ## 本轮适配判断
 
 - **压缩**：算法层不需要改 SDK 契约即可接入；`model-summary` 走已有 `CompressionPorts.model`，服务层新增 ports 透传，插件层用 Host model port。旧算法直接读事件对象的部分（如 `source.kind`、provider state、restore slot）需要宿主适配，不能原样复制。
-- **记忆**：`ExtractionRequest` 只带 seq/role/text，UCE/MEE 的说法与校验可完整保留；MEE 的自动触发当前只拿得到真实用户消息，助手结论/工具报错还没有进入自动提取输入，这是下一步需要补的事件适配。
+- **记忆**：`ExtractionRequest` 只带 seq/role/text，UCE/MEE 的说法与校验可完整保留；MEE 的自动触发现已通过 `conversationMessagesFromEvents` 纳入真实用户、助手消息与工具调用/结果，并跳过注入 user 与 digest；默认 ruled extractor 仍只从用户消息提取。
 - **模型调用**：本轮用 Host `llm.stream` + `agentDefaultModel` 的端口适配器，并用伪模型端口做单测；没有声称已在真实模型下跑过压缩/提取质量评测。
 - **Provider/工具输出**：本轮不硬搬旧工程的大块管线；它们需要先确定宿主级能力边界，再按同样的小切片迁移。
 

@@ -21,7 +21,7 @@ import {
   type ContextCore,
   type DshPluginContext,
 } from '@morning-start/dsh-context-core'
-import { sessionEventsOf, userMessagesFromEvents } from './events.js'
+import { conversationMessagesFromEvents, sessionEventsOf } from './events.js'
 import { loadClaimsFromFile, saveClaimsToFile } from './persistence.js'
 import { createMemoryService, CONTEXT_MEMORY_SERVICE } from './service.js'
 import { InMemoryClaimStore } from './store.js'
@@ -97,7 +97,7 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
       try {
         ctx.on('agent/turn-stopping', async (payload: unknown) => {
           try {
-            const messages = userMessagesFromEvents(sessionEventsOf(payload))
+            const messages = conversationMessagesFromEvents(sessionEventsOf(payload))
             if (messages.length === 0) return
             const sessionId = sessionIdOf(payload)
             await service.ingestUnique({ sessionId: sessionId === '' ? 'unknown' : sessionId, messages })
