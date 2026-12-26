@@ -26,6 +26,7 @@ export const inject: readonly string[] = ['contextCore']
 
 export const CONTEXT_SUITE_SERVICE = 'contextSuite'
 export const SUITE_VERSION = '0.1.0'
+export const SUITE_API_PATH = '/context-suite/api'
 
 interface ServiceProbe {
   readonly id: string
@@ -102,4 +103,108 @@ export function createContextSuiteService(getContext: () => DshPluginContext): C
 export function apply(ctx: DshPluginContext): void {
   const service = createContextSuiteService(() => ctx)
   provideService(ctx, CONTEXT_SUITE_SERVICE, service)
+  registerStatusRoute(ctx, service)
+}
+
+interface HttpRequestLike {
+  readonly method?: string
+  readonly url?: string
+  readonly headers?: Readonly<Record<string, unknown>>
+}
+
+interface HttpResponseLike {
+  statusCode?: number
+  setHeader?(name: string, value: string): unknown
+  end?(body?: string): unknown
+}
+
+interface WebServerLike {
+  register?(route: unknown): unknown
+}
+
+function sendJson(res: HttpResponseLike, status: number, body: unknown): void {
+  try {
+    res.statusCode = status
+    res.setHeader?.('content-type', 'application/json; charset=utf-8')
+    res.setHeader?.('cache-control', 'no-store')
+    res.end?.(JSON.stringify(body))
+  } catch {
+    /* the response may already be closed */
+  }
+}
+
+/** Optional per-service detail. A missing row contributes null, never an error. */
+function collectDetails(ctx: DshPluginContext): Record<string, unknown> {
+  const core = getService<ContextCore>(ctx, CONTEXT_CORE_SERVICE)
+  const readStatus = (name: string): unknown => {
+    const target = getService<{ status?: () => unknown }>(ctx, name)
+    try {
+      return target !== undefined && typeof target.status === 'function' ? target.status() : null
+    } catch {
+      return null
+    }
+  }
+  return {
+    phases: core !== undefined ? core.listPhases().map((phase) => ({ id: phase.id, order: phase.order })) : [],
+    compression: readStatus(CONTEXT_COMPRESSION_SERVICE),
+    memory: readStatus(CONTEXT_MEMORY_SERVICE),
+    provider: readStatus(CONTEXT_PROVIDER_SERVICE),
+    toolOutput: readStatus(CONTEXT_TOOL_OUTPUT_SERVICE),
+  }
+}
+
+/** The read-only status endpoint: GET /context-suite/api. Everything else is 405. */
+export function createSuiteStatusHandler(service: ContextSuiteService, ctx: DshPluginContext) {
+  return (req: HttpRequestLike, res: HttpResponseLike): void => {
+    const method = String(req.method ?? 'GET').toUpperCase()
+    if (method !== 'GET') {
+      sendJson(res, 405, { ok: false, error: { code: 'suite/method-not-allowed', message: 'GET only' } })
+      return
+    }
+    try {
+      const status = service.status([])
+      sendJson(res, 200, { ...status, details: collectDetails(ctx) })
+    } catch (error) {
+      sendJson(res, 500, { ok: false, error: { code: 'suite/internal', message: error instanceof Error ? error.message : String(error) } })
+    }
+  }
+}
+
+function registerStatusRoute(ctx: DshPluginContext, service: ContextSuiteService): void {
+  const mount = (webCtx: DshPluginContext): void => {
+    const webServer = getService<WebServerLike>(webCtx, 'webServer') ?? getService<WebServerLike>(ctx, 'webServer')
+    if (webServer === undefined || typeof webServer.register !== 'function') return
+    const register = (): void => {
+      if (typeof webServer.register !== 'function') return
+      webServer.register({
+        kind: 'prefix',
+        path: SUITE_API_PATH,
+        auth: 'required',
+        handler: createSuiteStatusHandler(service, ctx),
+      })
+    }
+    try {
+      if (typeof webCtx.effect === 'function') webCtx.effect(register, 'context-suite: api route')
+      else register()
+    } catch (error) {
+      try {
+        ctx.logger?.warn?.(`[dsh-context-suite] could not register ${SUITE_API_PATH}: ${error instanceof Error ? error.message : String(error)}`)
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+  if (typeof ctx.inject === 'function') {
+    try {
+      ctx.inject(['webServer'], (webCtx) => mount(webCtx))
+    } catch (error) {
+      try {
+        ctx.logger?.warn?.(`[dsh-context-suite] could not wait for webServer: ${error instanceof Error ? error.message : String(error)}`)
+      } catch {
+        /* ignore */
+      }
+    }
+  } else {
+    mount(ctx)
+  }
 }

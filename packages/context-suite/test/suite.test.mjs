@@ -5,7 +5,7 @@ import { apply as applyCompression } from '@morning-start/dsh-context-compressio
 import { apply as applyMemory } from '@morning-start/dsh-context-memory'
 import { apply as applyProvider } from '@morning-start/dsh-context-provider'
 import { apply as applyToolOutput } from '@morning-start/dsh-context-tool-output'
-import { apply as applySuite, CONTEXT_SUITE_SERVICE } from '../dist/index.js'
+import { apply as applySuite, CONTEXT_SUITE_SERVICE, createSuiteStatusHandler, SUITE_API_PATH } from '../dist/index.js'
 
 function createHost() {
   const services = new Map()
@@ -25,7 +25,7 @@ test('all six rows load and the suite reports a complete, healthy set', () => {
   const host = createHost()
   applyCore(host.ctx, { injectionBudgetTokens: 300 })
   applyCompression(host.ctx, {})
-  applyMemory(host.ctx, {})
+  applyMemory(host.ctx, { persist: false })
   applyProvider(host.ctx, {})
   applyToolOutput(host.ctx, {})
   applySuite(host.ctx)
@@ -65,7 +65,7 @@ test('suite reports competing plugins and a missing optional row is not fatal', 
 test('memory recall flows end to end through the unified pre-step pipeline', async () => {
   const host = createHost()
   applyCore(host.ctx)
-  applyMemory(host.ctx, {})
+  applyMemory(host.ctx, { persist: false })
   applySuite(host.ctx)
   const memory = host.services.get('contextMemory')
   memory.remember({ text: '必须用 pnpm 跑测试', kind: 'rule', pinned: true })
@@ -77,7 +77,36 @@ test('memory recall flows end to end through the unified pre-step pipeline', asy
   const out = await host.listeners.get('agent/pre-step')(payload, async () => decision)
   assert.equal(out.messages.length, 2)
   assert.equal(out.messages[1].source.kind, 'dsh-context-memory')
+  assert.equal(typeof out.messages[1].id, 'string')
+  assert.notEqual(out.messages[1].id, '')
 
   const suite = host.services.get(CONTEXT_SUITE_SERVICE)
   assert.equal(suite.status([]).ok, true)
+})
+
+test('status handler returns the row summary, phases and details; non-GET is 405', async () => {
+  const host = createHost()
+  applyCore(host.ctx)
+  applyMemory(host.ctx, { persist: false })
+  applySuite(host.ctx)
+  const handler = createSuiteStatusHandler(host.services.get(CONTEXT_SUITE_SERVICE), host.ctx)
+
+  const call = (method) => {
+    const res = { statusCode: 0, headers: {}, body: '' }
+    res.setHeader = (name, value) => { res.headers[name] = value }
+    res.end = (body) => { res.body = body }
+    handler({ method, url: SUITE_API_PATH }, res)
+    return res
+  }
+  const ok = call('GET')
+  assert.equal(ok.statusCode, 200)
+  const payload = JSON.parse(ok.body)
+  assert.equal(payload.ok, true)
+  assert.deepEqual(payload.details.phases, [{ id: 'memory:recall', order: 20 }])
+  assert.equal(payload.details.memory.version, '0.1.0')
+  assert.equal(payload.details.compression, null)
+
+  const rejected = call('POST')
+  assert.equal(rejected.statusCode, 405)
+  assert.equal(JSON.parse(rejected.body).error.code, 'suite/method-not-allowed')
 })
