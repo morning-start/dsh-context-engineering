@@ -41,10 +41,10 @@
 - **GlobalSnapshot**：`services`（ready/missing）、`features`（开关状态）、`conflicts`、`writers`、`compression`（算法、最近运行数、最近错误）、`memory`（claim 数、算法数、提取/召回是否启用）、`provider`（已配置 provider 与运行状态）、`toolOutput`（hook、contextMode、统计）。
 - **SessionSnapshot**：`sessionId`、`usage`（promptTokens / windowTokens，若有）、`compression`（最近一次运行的 removed/digest tokens、算法、错误）、`memory`（scopeKey、该 scope 的 claim 数、最近召回/提取结果，有能力时提供）、`providers`（本会话相关的 provider 名称与状态）、`toolOutput`（会话级节省量，若暂不可得则标「全局」）。
 
-当前能力缺口要在 UI 上明说，不能用全局统计冒充当会话统计：
+要在 UI 上区分会话级与全局统计，不能用全局数字冒充当会话统计：
 
-- 已有：compression 的 `recentRuns`（含 sessionId）、memory 的 claim/算法状态、provider 的 status、tool-output 的全局统计。
-- 待补：会话级 token 用量、最近一次 recall 的命中数、会话级工具输出节省量。拿不到时显示「暂无数据 / 全局统计」并附说明。
+- 已有会话级：compression 的 `recentRuns`（含 sessionId）、core 最近一次 pre-step 的 tokenMeter usage（按 session 记录）、memory 最近一次 recall/extract（按 session 记录）、tool-output 按 agent/session 统计的输出处理量。
+- 仍为全局：Provider 状态列表；会话 tab 明确标「全局统计」。某会话尚未发生 recall/extract 时显示「暂无记录」，不伪造数据。
 
 ### 写路径
 
@@ -138,7 +138,7 @@
 - 注册一个 View Definition（建议 id `context-suite`，标签 `Context`），并通过会话的 View 渲染入口显示；不直接改 header DOM。
 - DSH 负责 View tab 的排布、选中、持久化与空会话隐藏；本套件不维护第二份 tab 顺序/选中状态，不注册多个功能 Tab。
 - 只对已有会话显示；空白会话沿用 DSH 的「不渲染 View tabs」行为。选中这个 Tab 时主区域显示会话上下文面板，不覆盖 Chat 的输入与滚动逻辑，不把设置表单搬进来。
-- 实现备注：会话 `usage` 目前暂无服务端数据，页面显示空态；Provider 与工具输出在服务端标记 `sessionScoped: false` 时，卡片明确标「全局统计」。侧边栏「打开设置」在没有公开客户端 API 的情况下触发 DSH 设置快捷键（Ctrl+Alt+,），按钮同样带该快捷键提示。
+- 实现备注：会话 `usage` 来自 Host pre-step 的 tokenMeter，未发生过 pre-step 时显示空态；Provider 与尚未产生会话统计的工具输出在服务端标记 `sessionScoped: false` 时，卡片明确标「全局统计」。侧边栏「打开设置」在没有公开客户端 API 的情况下触发 DSH 设置快捷键（Ctrl+Alt+,），按钮同样带该快捷键提示。
 - 不默认同时加一套 Session panel 区块：会话级责任只放在这一处，避免同一信息出现两次；如果以后发现用户更需要「不离开 Chat」的旁栏，再把同一快照接到 Session panel，同时从 Tab 移除，不能两边并存。
 
 ### 会话快照面板内容

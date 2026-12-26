@@ -8,7 +8,7 @@
 | 记忆 | `ruled-extractor`、`lexical-recall` | `user-constraint-extractive`（forge UCE）；`user-model-evidence-extraction`（forge MEE）；Host model port 与 service ports 接线 | 记忆包测试 12 项；问句/引用过滤；quote 必须来自引用消息；模型输出校验 | hybrid/tiered/intent/rule-recency/evidence-consensus/graph-anchored 召回；reconcile/consolidate 等写侧流程 |
 | Provider | MCP 驱动、内置清单、空闲回收；上一轮的 skills 驱动（SKILL.md / 已存在技能名） | 本轮不新增（上一轮已打通 MCP 与 skills 两类） | provider 测试 11 项；沙盒 headless skills E2E 已通过 | 旧工程的 tools.deny / 会话级工具管线、bootstrap、direct runtime 等细节 |
 | 工具输出 | Hook 截断、Context Mode 外置 | 本轮不新增 | tool-output 测试 10 项 | lighten context-mode 的会话级工具管线与其余 hook 行为 |
-| Suite / UI | 设置页、4 个开关写入、冲突禁用、README/检查门禁 | `/api/overview` 与 `/api/session` 统一读模型；设置页收口；左侧边栏只读总览；会话 `Context` View tab | suite 测试 7 项；沙盒三处入口实测通过（设置页、侧边栏面板、会话 tab），空会话/切换会话已验 | 窄屏/键盘视觉验收；会话级 usage、最近召回/提取、会话级工具输出数据源 |
+| Suite / UI | 设置页、4 个开关写入、冲突禁用、README/检查门禁 | `/api/overview` 与 `/api/session` 统一读模型；设置页收口；左侧边栏只读总览；会话 `Context` View tab；会话 usage/最近召回提取/工具输出统计 | suite 测试 8 项；沙盒三处入口实测通过；390px 窄屏无横向溢出 | 键盘操作与加载/错误态视觉验收；Provider 仍为全局列表 |
 
 ## 本轮适配判断
 
