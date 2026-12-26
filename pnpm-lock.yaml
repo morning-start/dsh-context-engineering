@@ -248,6 +248,9 @@ importers:
         specifier: workspace:^
         version: link:../context-core
     devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
       typescript:
         specifier: ^7.1.2
         version: 7.1.2
