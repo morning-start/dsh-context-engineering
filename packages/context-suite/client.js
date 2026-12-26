@@ -277,7 +277,7 @@ window.__ModuleLoader__.load({
       pre: { margin: '6px 0 0', padding: '10px', borderRadius: '8px', background: 'var(--dsw-alias-bg-layer-1, rgba(127,127,127,0.08))', fontFamily: 'var(--dsw-font-mono, ui-monospace, monospace)', fontSize: '11px', overflow: 'auto', maxHeight: '260px', whiteSpace: 'pre-wrap', wordBreak: 'break-word' },
       summary: { cursor: 'pointer', fontSize: '12px', color: 'var(--dsw-alias-label-secondary, #777)' },
       providerRow: { padding: '5px 0', borderTop: '1px solid var(--dsw-alias-border-l2, #e2e2e2)' },
-      settingRow: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '14px', padding: '8px 0', borderTop: '1px solid var(--dsw-alias-border-l2, #e2e2e2)' },
+      settingRow: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '14px', flexWrap: 'wrap', padding: '8px 0', borderTop: '1px solid var(--dsw-alias-border-l2, #e2e2e2)' },
       conflictRow: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '10px' },
       smallButton: { padding: '3px 9px', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l2, #ccc)', background: 'transparent', color: 'inherit', cursor: 'pointer', fontSize: '11px', flexShrink: 0 },
       healthCard: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' },
@@ -402,7 +402,7 @@ window.__ModuleLoader__.load({
       }, [value])
       const allowEmpty = options.some((option) => option.value === '')
       return h('div', { style: styles.settingRow },
-        h('div', { style: { minWidth: 0 } }, h('div', null, label)),
+        h('div', { style: { minWidth: '96px', flex: '1 1 96px' } }, h('div', null, label)),
         h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 } },
           h('select', {
             value: draft,
@@ -429,7 +429,7 @@ window.__ModuleLoader__.load({
       const trimmed = draft.trim()
       const valid = trimmed !== '' && !/\s/.test(trimmed) && trimmed.length <= maxLength
       return h('div', { style: styles.settingRow },
-        h('div', { style: { minWidth: 0 } },
+        h('div', { style: { minWidth: '96px', flex: '1 1 96px' } },
           h('div', null, label),
           h('div', { style: styles.muted }, `≤ ${maxLength}`),
         ),
@@ -462,7 +462,7 @@ window.__ModuleLoader__.load({
 
     function SurfaceHeader({ t, title, subtitle, version, at, loading, onRefresh, actions }) {
       return h('div', { style: styles.header },
-        h('div', { style: { minWidth: 0 } },
+        h('div', { style: { minWidth: '96px', flex: '1 1 96px' } },
           h('div', { style: styles.titleRow },
             h('h1', { style: styles.title }, title),
             version !== undefined && version !== null && version !== '' ? h('span', { style: styles.version }, `v${version}`) : null,
