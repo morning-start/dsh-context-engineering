@@ -61,6 +61,7 @@ dsh_project_check packages/context-suite
 - suite 设置写入：通过设置页/API 关闭再开启 `toolOutput.hook`，对应 profile patch 写入 `config.hook.enabled` 且 row 重载后状态正确；把 `memory.extract` 设为 `false` 后跨重启仍生效。行重载暴露了 memory/compression phase 未释放导致 duplicate phase 的缺陷，已改为 `service.dispose()` + `ctx.effect` 清理；随后再切回 `true` 时 memory 服务正常恢复。
 - suite 冲突快捷操作：重新放入 dummy `dsh-context-enhance` 后调用 `POST /context-suite/api/conflicts/disable`，经宿主 `pluginManager.setPluginEnabled()` 返回 `applied`，冲突清零并在 profile patch 持久化 `disabled: true`；随后清理 dummy 与沙盒配置。
 - suite 设置页卡片化：三处入口统一为卡片 + 详情视图；设置页卡片内保留 4 个开关，并在详情里提供默认压缩算法、压缩触发/目标比例与冷却、记忆默认范围/默认提取算法/默认召回算法、记忆召回条数/优先级/预算、工具输出截断模式/字数/行数、Context Mode 替换阈值/错误预览、Provider 空闲回收的配置；保存走白名单 `/context-suite/api/config` 并通过宿主 `configEditor.editRow()` 持久化。
+- 卡片详情提供「在新页面打开」，跳转只读独立详情页 `/context-suite/detail?view=overview|session&capability=...`；页面读取现有 overview/session 接口展示运行详情与原始状态，支持刷新、返回和错误态。
 - suite 侧边栏面板：沙盒侧边栏出现 `Context Suite` 入口，点开后显示全局只读总览：服务就绪 5/5、功能启用 4/4、冲突 0，压缩 `window-digest`、记忆 `Claim 数量: 3` / `算法数量: 4`；「打开设置」按钮可打开设置界面。
 - suite 会话 Context tab：非空会话头部出现第三个 `Context` tab（与「对话」「轨迹」并列）；点开后显示当前 sessionId、`window-digest`、记忆 Claim 3 / 算法 4 与 Provider/工具输出摘要；切换会话后 sessionId 与内容刷新，空白新会话不显示任何 View tabs。
 - suite 会话数据源：core 记录每个 session 最近一次 pre-step 的真实 usage，memory 记录最近召回/提取，tool-output 记录按 agent/session 的处理统计；会话 tab 增加「最近召回 / 最近提取」行，390px 窄屏下无横向溢出（`scrollWidth = innerWidth = 390`）。
