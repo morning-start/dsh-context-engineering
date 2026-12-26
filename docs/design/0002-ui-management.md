@@ -44,7 +44,7 @@
 要在 UI 上区分会话级与全局统计，不能用全局数字冒充当会话统计：
 
 - 已有会话级：compression 的 `recentRuns`（含 sessionId）、core 最近一次 pre-step 的 tokenMeter usage（按 session 记录）、memory 最近一次 recall/extract（按 session 记录）、tool-output 按 agent/session 统计的输出处理量。
-- 仍为全局：Provider 状态列表；会话 tab 明确标「全局统计」。某会话尚未发生 recall/extract 时显示「暂无记录」，不伪造数据。
+- Provider：provider service 记录 `startProvider` 带入的 sessionId 归属；会话 tab 有归属时只显示该会话触达的 provider 并标「会话范围」，没有归属时回退全局列表并标「全局统计」。某会话尚未发生 recall/extract 时显示「暂无记录」，不伪造数据。
 
 ### 写路径
 
