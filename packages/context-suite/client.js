@@ -87,6 +87,7 @@ window.__ModuleLoader__.load({
       disabled: '已停用',
       saving: '保存中…',
       openInNewPage: '在新页面打开',
+      saved: '已保存',
       disablePlugin: '禁用该插件',
       disabling: '正在禁用…',
       actionFailed: '操作失败',
@@ -206,6 +207,7 @@ window.__ModuleLoader__.load({
       disabled: 'Disabled',
       saving: 'Saving…',
       openInNewPage: 'Open in new page',
+      saved: 'Saved',
       disablePlugin: 'Disable plugin',
       disabling: 'Disabling…',
       actionFailed: 'Action failed',
@@ -885,11 +887,13 @@ window.__ModuleLoader__.load({
       const [at, setAt] = useState(null)
       const [busy, setBusy] = useState(null)
       const [actionError, setActionError] = useState(null)
+      const [savedNotice, setSavedNotice] = useState(false)
       const [selected, setSelected] = useState(null)
       const alive = useRef(true)
 
       const load = useCallback(async () => {
         setLoading(true)
+        setSavedNotice(false)
         try {
           const response = await fetch('/context-suite/api/overview', {
             method: 'GET',
@@ -921,9 +925,18 @@ window.__ModuleLoader__.load({
         }
       }, [load])
 
+      useEffect(() => {
+        if (!savedNotice) return undefined
+        const timer = setTimeout(() => {
+          if (alive.current) setSavedNotice(false)
+        }, 2600)
+        return () => clearTimeout(timer)
+      }, [savedNotice])
+
       const mutate = useCallback(async (busyKey, path) => {
         setBusy(busyKey)
         setActionError(null)
+        setSavedNotice(false)
         try {
           const response = await fetch(path, {
             method: 'POST',
@@ -941,6 +954,7 @@ window.__ModuleLoader__.load({
             throw new Error(detail)
           }
           await load()
+          if (alive.current) setSavedNotice(true)
         } catch (failure) {
           if (alive.current) setActionError(errorText(failure))
         } finally {
@@ -1285,6 +1299,7 @@ window.__ModuleLoader__.load({
           header,
           error !== null ? h(ErrorBanner, { error, t, onRetry: () => { void load() } }) : null,
           actionError !== null ? h('div', { style: styles.warningLine }, `${t('actionFailed')}: ${actionError}`) : null,
+          savedNotice ? h('div', { role: 'status', style: { ...styles.muted, ...styles.ok, fontSize: '12px', marginTop: '4px' } }, t('saved')) : null,
           h(CapabilityDetail, {
             model: selectedModel,
             t,
@@ -1300,6 +1315,7 @@ window.__ModuleLoader__.load({
         header,
         error !== null ? h(ErrorBanner, { error, t, onRetry: () => { void load() } }) : null,
         actionError !== null ? h('div', { style: styles.warningLine }, `${t('actionFailed')}: ${actionError}`) : null,
+        savedNotice ? h('div', { role: 'status', style: { ...styles.muted, ...styles.ok, fontSize: '12px', marginTop: '4px' } }, t('saved')) : null,
         h(HealthCard, { t, services, features, conflicts, needsAttention }),
         conflicts.length > 0
           ? h('div', { style: styles.warn },
