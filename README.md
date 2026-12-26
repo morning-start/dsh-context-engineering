@@ -64,13 +64,14 @@ dsh_project_check packages/context-suite
 - suite 会话 Context tab：非空会话头部出现第三个 `Context` tab（与「对话」「轨迹」并列）；点开后显示当前 sessionId、`window-digest`、记忆 Claim 3 / 算法 4 与 Provider/工具输出摘要；切换会话后 sessionId 与内容刷新，空白新会话不显示任何 View tabs。
 - suite 会话数据源：core 记录每个 session 最近一次 pre-step 的真实 usage，memory 记录最近召回/提取，tool-output 记录按 agent/session 的处理统计；会话 tab 增加「最近召回 / 最近提取」行，390px 窄屏下无横向溢出（`scrollWidth = innerWidth = 390`）。
 - suite Provider 归属：provider service 按 `startProvider` 的 sessionId 记录会话触达的 provider；会话快照在存在归属时只返回该会话的 provider 并标「会话范围」，否则回退全局列表并标「全局统计」。
+- suite UI 状态与键盘：设置页、侧边栏面板、会话 `Context` tab 在注入失败请求后都显示「读取状态失败」和「重试」按钮，重试成功后恢复内容；注入延迟请求时按钮进入「刷新中…」。四个开关带 `aria-label`（如「自动压缩: 已启用」）和 `aria-pressed`，可聚焦；390px 下 `scrollWidth = innerWidth = 390`。
 - 沙盒实测暴露并修复：memory / compression / tool-output 在插件 apply 时 `tools` 服务可能尚未激活，直接 `get('tools')` 会静默漏注册工具；改用 `ctx.inject(['tools'])` 等待后，模型请求的工具列表确认出现 `context_compress_now`、`memory_search`、`memory_mark`、`memory_extract_now`。
 - 沙盒实测暴露并修复：注入的 `user/message` 与 digest 消息必须带 `id`，否则持久化的 session 在 `--session-id` 恢复时校验失败（`lacks an identified message`）。
 - 需要真实模型能力时在沙盒里配一次 model；全局测试模型目前只有 refs、没有 `magpie` 私有记录，沙盒不会自动带上真实 key。
 
 ## 尚未完成（下一步）
 
-1. **UI 视觉验收**：三处 UI 与会话级 usage、最近召回/提取、会话级工具输出、Provider 会话归属已落地；补键盘操作与加载/错误态的视觉验收；
+1. **UI 进一步验收**：加载/错误态、可聚焦的开关、narrow 无溢出已验；补 Enter/Space 实际按键激活与截图级视觉验收；
 2. **继续样例迁移**：forge 其余压缩/记忆算法，MEE 需要的助手/工具消息自动输入，lighten 的 provider/工具输出剩余管线；
 3. **长会话与多模型验证**：当前沙盒数据面用本地 mock OpenAI 验证，真实模型下的长话行为与模型摘要/提取质量还没跑；
 4. **发布前打包决策**：SDK 与内部实现包当前 `private`，不单独发版；bundle 发布需要决定依赖内联/打包策略。
