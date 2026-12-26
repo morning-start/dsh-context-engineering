@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import {
   apply,
   BUILTIN_PROVIDER_IDS,
@@ -173,7 +176,7 @@ test('plugin registers configured providers, mounts MCP on pre-step, and dispose
   assert.equal(calls.dispose, 1)
 })
 
-test('skills-only providers fail explicitly and unknown built-ins warn', async () => {
+test('skills-only provider reports a missing skills registry and unknown built-ins warn', async () => {
   const services = new Map()
   const listeners = new Map()
   const warnings = []
@@ -195,9 +198,107 @@ test('skills-only providers fail explicitly and unknown built-ins warn', async (
   const service = services.get('contextProvider')
   const failed = await service.startProvider('skill-only', { scope: 'skills' })
   assert.equal(failed.state, 'failed')
-  assert.match(failed.lastError, /skills-only/)
+  assert.match(failed.lastError, /skills registry/)
   assert.ok(warnings.some((message) => message.includes('unknown built-in provider')))
   assert.equal(service.status().providers.find((entry) => entry.id === 'skill-only').lastError !== null, true)
+})
+
+test('skills provider loads SKILL.md and registers it with the host skills service', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-context-skill-'))
+  const skillDir = join(root, 'provider-probe-skill')
+  mkdirSync(skillDir)
+  const skillFile = join(skillDir, 'SKILL.md')
+  writeFileSync(skillFile, ['---', 'name: provider-probe-skill', 'description: Probe skill for provider verification', 'when_to_use: when verifying provider skills', '---', '', 'Use this skill body.'].join('\n'), 'utf8')
+  try {
+    const registered = []
+    const unregistered = []
+    const services = new Map([['skills', {
+      register: (skill) => {
+        registered.push(skill)
+        return () => { unregistered.push(skill.name) }
+      },
+      list: async () => [],
+    }]])
+    const ctx = { provide: (name, value) => services.set(name, value), get: (name) => services.get(name), on: () => () => {} }
+    apply(ctx, { providers: [{ id: 'skill-probe', title: 'Skill Probe', scope: 'skills', skills: [skillDir] }] })
+    const service = services.get('contextProvider')
+    const started = await service.startProvider('skill-probe', { scope: 'skills' })
+    assert.equal(started.state, 'ready')
+    assert.equal(registered.length, 1)
+    assert.equal(registered[0].name, 'provider-probe-skill')
+    assert.equal(registered[0].description, 'Probe skill for provider verification')
+    assert.equal(registered[0].whenToUse, 'when verifying provider skills')
+    assert.equal(registered[0].content, 'Use this skill body.')
+    assert.equal(registered[0].source, 'custom')
+    assert.equal(registered[0].provider, 'skill-probe')
+    assert.equal(registered[0].path, skillFile)
+    assert.deepEqual(registered[0].resourceBase, { kind: 'directory', path: skillDir })
+    assert.deepEqual(started.handle.skillNames, ['provider-probe-skill'])
+    assert.equal(await service.stopProvider('skill-probe'), true)
+    assert.deepEqual(unregistered, ['provider-probe-skill'])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('skills provider accepts existing skill names and fails on unknown names', async () => {
+  const registered = []
+  const services = new Map([['skills', {
+    register: (skill) => {
+      registered.push(skill)
+      return () => {}
+    },
+    list: async () => [{ name: 'existing-skill' }],
+  }]])
+  const ctx = { provide: (name, value) => services.set(name, value), get: (name) => services.get(name), on: () => () => {} }
+  apply(ctx, {
+    providers: [
+      { id: 'existing-probe', title: 'Existing', scope: 'skills', skills: ['existing-skill'] },
+      { id: 'missing-probe', title: 'Missing', scope: 'skills', skills: ['missing-skill'] },
+    ],
+  })
+  const service = services.get('contextProvider')
+  const existing = await service.startProvider('existing-probe', { scope: 'skills' })
+  assert.equal(existing.state, 'ready')
+  assert.equal(registered.length, 0)
+  const missing = await service.startProvider('missing-probe', { scope: 'skills' })
+  assert.equal(missing.state, 'failed')
+  assert.match(missing.lastError, /skill not found: missing-skill/)
+})
+
+test('provider with both mcp and skills releases both halves on stop', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-context-skill-'))
+  const skillDir = join(root, 'mixed-skill')
+  mkdirSync(skillDir)
+  writeFileSync(join(skillDir, 'SKILL.md'), ['---', 'name: mixed-skill', 'description: Mixed provider skill', '---', '', 'Mixed body.'].join('\n'), 'utf8')
+  try {
+    const calls = { dispose: 0, unregistered: 0 }
+    const services = new Map([
+      ['mcpClientHost', { mount: () => ({ ready: Promise.resolve({}), dispose: async () => { calls.dispose += 1 } }) }],
+      ['skills', {
+        register: () => () => { calls.unregistered += 1 },
+        list: async () => [],
+      }],
+    ])
+    const ctx = { provide: (name, value) => services.set(name, value), get: (name) => services.get(name), on: () => () => {} }
+    apply(ctx, {
+      providers: [{
+        id: 'mixed-probe',
+        title: 'Mixed Probe',
+        scope: 'global',
+        mcp: { transport: 'stdio', command: 'node' },
+        skills: [skillDir],
+      }],
+    })
+    const service = services.get('contextProvider')
+    const started = await service.startProvider('mixed-probe', { scope: 'global' })
+    assert.equal(started.state, 'ready')
+    assert.equal(await service.stopProvider('mixed-probe'), true)
+    assert.equal(calls.dispose, 1)
+    assert.equal(calls.unregistered, 1)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })
 
 test('autoStart=false registers without a pre-step hook', () => {

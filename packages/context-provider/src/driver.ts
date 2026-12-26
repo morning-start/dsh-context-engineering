@@ -1,14 +1,19 @@
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
 import { getService, type DshPluginContext } from '@morning-start/dsh-context-core'
 import type { ProviderPack } from '@morning-start/dsh-context-provider-sdk'
 import type { ProviderDriver, ProviderRuntimeContext, ProviderStartResult } from './lifecycle.js'
 
 /**
- * Host adapter for providers that declare an MCP server. The host service
- * `mcpClientHost` owns validation, tool registration and disposal; this driver
- * only maps a provider manifest into a server config and holds the instance
- * until the provider lifecycle stops it. Skills-only providers are not wired
- * to a host driver yet and fail with an explicit reason instead of pretending
- * to be ready.
+ * Host adapter for providers that declare an MCP server and/or skills.
+ *
+ * - MCP: `mcpClientHost` owns validation, tool registration and disposal.
+ * - Skills: each `skills` entry is either a SKILL.md-bearing directory/file
+ *   (loaded and registered with the host `skills` registry) or the name of a
+ *   skill already present in that registry.
+ *
+ * Both halves are reference-counted by the provider lifecycle: a failed start
+ * disposes whatever was already acquired, and `stop` releases both.
  */
 
 interface McpServerInstanceLike {
@@ -21,6 +26,26 @@ interface McpClientHostLike {
   mount?(config: unknown): McpServerInstanceLike | undefined | null
 }
 
+interface SkillSummaryLike {
+  readonly name: string
+}
+
+interface SkillRegistrationLike {
+  readonly name: string
+  readonly description: string
+  readonly content: string
+  readonly source: string
+  readonly path?: string
+  readonly whenToUse?: string
+  readonly provider?: string
+  readonly resourceBase?: { readonly kind: 'directory'; readonly path: string }
+}
+
+interface SkillsServiceLike {
+  register?(skill: SkillRegistrationLike): () => void
+  list?(): Promise<readonly SkillSummaryLike[]> | readonly SkillSummaryLike[]
+}
+
 export interface ProviderDriverOptions {
   readonly ctx: DshPluginContext
   readonly debug?: boolean
@@ -30,6 +55,13 @@ interface McpHandle {
   readonly kind: 'mcp'
   readonly serverName: string
   readonly instance: McpServerInstanceLike
+}
+
+interface ProviderHandle {
+  readonly kind: 'provider'
+  readonly mcp?: McpHandle
+  readonly skillDisposers: readonly (() => void)[]
+  readonly skillNames: readonly string[]
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -60,69 +92,294 @@ export function mcpInputOf(pack: ProviderPack): Record<string, unknown> {
   return input
 }
 
+function unquote(value: string): string {
+  const trimmed = value.trim()
+  if (trimmed.length >= 2) {
+    const first = trimmed[0]
+    const last = trimmed[trimmed.length - 1]
+    if ((first === '"' && last === '"') || (first === "'" && last === "'")) return trimmed.slice(1, -1)
+  }
+  return trimmed
+}
+
+/** Minimal YAML frontmatter parser: scalar fields plus `|`/`>` blocks. */
+export function parseSkillMarkdown(source: string): { fields: Record<string, string>; body: string } {
+  const lines = source.replace(/^\uFEFF/, '').split(/\r?\n/)
+  if (lines[0]?.trim() !== '---') return { fields: {}, body: source.trim() }
+  let end = -1
+  for (let i = 1; i < lines.length; i += 1) {
+    if ((lines[i] ?? '').trim() === '---') {
+      end = i
+      break
+    }
+  }
+  if (end < 0) return { fields: {}, body: source.trim() }
+  const fields: Record<string, string> = {}
+  let blockKey: string | undefined
+  let blockStyle: '|' | '>' | undefined
+  let blockLines: string[] = []
+  const flush = (): void => {
+    if (blockKey !== undefined && blockStyle !== undefined) {
+      const text = blockLines.join('\n').trim()
+      fields[blockKey] = blockStyle === '|' ? text : text.replace(/\s+/g, ' ')
+    }
+    blockKey = undefined
+    blockStyle = undefined
+    blockLines = []
+  }
+  for (let i = 1; i < end; i += 1) {
+    const line = lines[i] ?? ''
+    if (blockStyle !== undefined) {
+      if (/^\s/.test(line) || line.trim() === '') {
+        blockLines.push(line.replace(/^\s{1,4}/, ''))
+        continue
+      }
+      flush()
+    }
+    const match = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(line)
+    if (match === null) continue
+    const key = match[1] ?? ''
+    const raw = (match[2] ?? '').trim()
+    if (raw === '|' || raw === '>' || raw === '|-' || raw === '>-') {
+      blockKey = key
+      blockStyle = raw.startsWith('|') ? '|' : '>'
+      blockLines = []
+    } else {
+      fields[key] = unquote(raw)
+    }
+  }
+  flush()
+  return { fields, body: lines.slice(end + 1).join('\n').trim() }
+}
+
+interface SkillFileTarget {
+  readonly kind: 'file'
+  readonly file: string
+  readonly directory: string
+}
+
+interface SkillNameTarget {
+  readonly kind: 'name'
+  readonly name: string
+}
+
+function resolveSkillTarget(entry: string, cwd: string): SkillFileTarget | SkillNameTarget {
+  const candidate = isAbsolute(entry) ? entry : resolve(cwd, entry)
+  if (existsSync(candidate)) {
+    const stat = statSync(candidate)
+    if (stat.isDirectory()) {
+      const skillFile = join(candidate, 'SKILL.md')
+      if (!existsSync(skillFile)) throw new Error(`skill directory has no SKILL.md: ${candidate}`)
+      return { kind: 'file', file: skillFile, directory: candidate }
+    }
+    if (stat.isFile()) return { kind: 'file', file: candidate, directory: dirname(candidate) }
+    throw new Error(`skill path is not a file or directory: ${candidate}`)
+  }
+  if (entry.includes('/') || entry.includes('\\') || isAbsolute(entry) || extname(entry).toLowerCase() === '.md') {
+    throw new Error(`skill path not found: ${candidate}`)
+  }
+  return { kind: 'name', name: entry }
+}
+
+export function skillRegistrationFromFile(target: SkillFileTarget, providerId: string): SkillRegistrationLike {
+  const source = readFileSync(target.file, 'utf8')
+  const { fields, body } = parseSkillMarkdown(source)
+  const defaultName = basename(target.file).toLowerCase() === 'skill.md'
+    ? basename(target.directory)
+    : basename(target.file, extname(target.file))
+  const name = (fields['name'] ?? defaultName).trim()
+  const description = (fields['description'] ?? '').trim()
+  if (name === '') throw new Error(`skill file has no name: ${target.file}`)
+  if (description === '') throw new Error(`skill "${name}" requires a description in frontmatter`)
+  if (body === '') throw new Error(`skill "${name}" has empty content`)
+  const whenToUse = (fields['when_to_use'] ?? fields['whenToUse'] ?? '').trim()
+  return {
+    name,
+    description,
+    content: body,
+    source: 'custom',
+    path: target.file,
+    ...(whenToUse !== '' ? { whenToUse } : {}),
+    provider: providerId,
+    resourceBase: { kind: 'directory', path: target.directory },
+  }
+}
+
+function disposeAll(disposers: readonly (() => void)[]): void {
+  for (let index = disposers.length - 1; index >= 0; index -= 1) {
+    try {
+      const dispose = disposers[index]
+      if (dispose !== undefined) dispose()
+    } catch {
+      /* cleanup must not mask the original start error */
+    }
+  }
+}
+
+async function registerDeclaredSkills(
+  pack: ProviderPack,
+  skills: SkillsServiceLike,
+  disposers: (() => void)[],
+  debug: boolean,
+): Promise<readonly string[]> {
+  const entries = pack.manifest.skills ?? []
+  const names: string[] = []
+  const registered = new Set<string>()
+  let existingNames: Set<string> | undefined
+  const cwd = process.cwd()
+  for (const raw of entries) {
+    const entry = raw.trim()
+    if (entry === '') continue
+    const target = resolveSkillTarget(entry, cwd)
+    if (target.kind === 'name') {
+      if (existingNames === undefined) {
+        if (typeof skills.list !== 'function') throw new Error('skills service cannot list existing skills')
+        existingNames = new Set((await skills.list()).map((skill) => skill.name))
+      }
+      if (!existingNames.has(target.name)) throw new Error(`skill not found: ${target.name}`)
+      if (!names.includes(target.name)) names.push(target.name)
+      if (debug) console.error(`[dsh-context-provider] skill ${target.name} already available`)
+      continue
+    }
+    const registration = skillRegistrationFromFile(target, pack.manifest.id)
+    if (registered.has(registration.name)) throw new Error(`duplicate skill name "${registration.name}" in provider ${pack.manifest.id}`)
+    if (typeof skills.register !== 'function') throw new Error('skills service cannot register skills')
+    let dispose: () => void
+    try {
+      dispose = skills.register(registration)
+    } catch (error) {
+      throw new Error(`skill "${registration.name}" rejected: ${errorMessage(error)}`)
+    }
+    disposers.push(dispose)
+    registered.add(registration.name)
+    if (!names.includes(registration.name)) names.push(registration.name)
+    if (debug) console.error(`[dsh-context-provider] registered skill ${registration.name} from ${registration.path ?? target.file}`)
+  }
+  return names
+}
+
+async function startMcp(
+  pack: ProviderPack,
+  options: ProviderDriverOptions,
+  context: ProviderRuntimeContext,
+): Promise<{ readonly ok: true; readonly handle: McpHandle } | { readonly ok: false; readonly reason: string; readonly message?: string }> {
+  const manifest = pack.manifest
+  const host = getService<McpClientHostLike>(options.ctx, 'mcpClientHost')
+  if (host === undefined || typeof host.mount !== 'function') {
+    return { ok: false, reason: 'mcp-client-host-unavailable', message: 'the host does not expose mcpClientHost' }
+  }
+  let config: unknown = mcpInputOf(pack)
+  try {
+    if (typeof host.validate === 'function') {
+      config = host.validate(config, ['context-provider', manifest.id, 'mcp'])
+    }
+  } catch (error) {
+    return { ok: false, reason: 'invalid-mcp-config', message: errorMessage(error) }
+  }
+  let instance: McpServerInstanceLike | undefined | null
+  try {
+    instance = host.mount(config)
+  } catch (error) {
+    return { ok: false, reason: 'mcp-mount-failed', message: errorMessage(error) }
+  }
+  if (instance === undefined || instance === null) {
+    return { ok: false, reason: 'mcp-mount-failed', message: 'mcpClientHost.mount returned no instance' }
+  }
+  try {
+    if (instance.ready !== undefined) await instance.ready
+  } catch (error) {
+    try {
+      await instance.dispose?.()
+    } catch {
+      /* the original start error is more useful */
+    }
+    return { ok: false, reason: 'mcp-start-failed', message: errorMessage(error) }
+  }
+  if (options.debug === true) {
+    try {
+      console.error(`[dsh-context-provider] mounted ${manifest.id} for scope=${context.scope}`)
+    } catch {
+      /* ignore */
+    }
+  }
+  return { ok: true, handle: { kind: 'mcp', serverName: manifest.id, instance } }
+}
+
+async function disposeMcp(handle: McpHandle | undefined): Promise<void> {
+  if (handle === undefined) return
+  const instance = handle.instance
+  if (isObject(instance) && typeof instance['dispose'] === 'function') {
+    await (instance['dispose'] as () => Promise<unknown> | unknown)()
+  }
+}
+
 export function createProviderDriver(options: ProviderDriverOptions): ProviderDriver {
   return {
     async start(pack: ProviderPack, context: ProviderRuntimeContext): Promise<ProviderStartResult> {
       const manifest = pack.manifest
-      if (manifest.mcp === undefined) {
-        if (manifest.skills !== undefined && manifest.skills.length > 0) {
-          return {
-            ok: false,
-            reason: 'skills-driver-unavailable',
-            message: 'skills-only providers are not wired to a host driver yet',
-          }
-        }
+      const hasSkills = Array.isArray(manifest.skills) && manifest.skills.length > 0
+      if (manifest.mcp === undefined && !hasSkills) {
         return { ok: false, reason: 'provider-has-no-runtime', message: 'provider declares neither mcp nor skills' }
       }
-      const host = getService<McpClientHostLike>(options.ctx, 'mcpClientHost')
-      if (host === undefined || typeof host.mount !== 'function') {
-        return { ok: false, reason: 'mcp-client-host-unavailable', message: 'the host does not expose mcpClientHost' }
-      }
-      let config: unknown = mcpInputOf(pack)
-      try {
-        if (typeof host.validate === 'function') {
-          config = host.validate(config, ['context-provider', manifest.id, 'mcp'])
+
+      const disposers: (() => void)[] = []
+      let skillNames: readonly string[] = []
+      if (hasSkills) {
+        const skills = getService<SkillsServiceLike>(options.ctx, 'skills')
+        if (skills === undefined || typeof skills.register !== 'function') {
+          return { ok: false, reason: 'skills-service-unavailable', message: 'the host does not expose the skills registry' }
         }
-      } catch (error) {
-        return { ok: false, reason: 'invalid-mcp-config', message: errorMessage(error) }
-      }
-      let instance: McpServerInstanceLike | undefined | null
-      try {
-        instance = host.mount(config)
-      } catch (error) {
-        return { ok: false, reason: 'mcp-mount-failed', message: errorMessage(error) }
-      }
-      if (instance === undefined || instance === null) {
-        return { ok: false, reason: 'mcp-mount-failed', message: 'mcpClientHost.mount returned no instance' }
-      }
-      try {
-        if (instance.ready !== undefined) await instance.ready
-      } catch (error) {
         try {
-          await instance.dispose?.()
-        } catch {
-          /* the original start error is more useful */
-        }
-        return { ok: false, reason: 'mcp-start-failed', message: errorMessage(error) }
-      }
-      if (options.debug === true) {
-        try {
-          console.error(`[dsh-context-provider] mounted ${manifest.id} for scope=${context.scope}`)
-        } catch {
-          /* ignore */
+          skillNames = await registerDeclaredSkills(pack, skills, disposers, options.debug === true)
+        } catch (error) {
+          disposeAll(disposers)
+          return { ok: false, reason: 'skill-register-failed', message: errorMessage(error) }
         }
       }
-      const handle: McpHandle = { kind: 'mcp', serverName: manifest.id, instance }
+
+      let mcpHandle: McpHandle | undefined
+      if (manifest.mcp !== undefined) {
+        const mounted = await startMcp(pack, options, context)
+        if (!mounted.ok) {
+          disposeAll(disposers)
+          return mounted
+        }
+        mcpHandle = mounted.handle
+      }
+
+      const handle: ProviderHandle = {
+        kind: 'provider',
+        ...(mcpHandle !== undefined ? { mcp: mcpHandle } : {}),
+        skillDisposers: disposers,
+        skillNames,
+      }
       return { ok: true, handle }
     },
 
     async stop(pack: ProviderPack, handle: unknown): Promise<void> {
       void pack
-      if (!isObject(handle) || handle['kind'] !== 'mcp') return
-      const instance = handle['instance']
-      if (isObject(instance) && typeof instance['dispose'] === 'function') {
-        await (instance['dispose'] as () => Promise<unknown> | unknown)()
+      if (!isObject(handle)) return
+      if (handle['kind'] === 'mcp') {
+        const legacy = handle as unknown as McpHandle
+        await disposeMcp(legacy)
+        return
       }
+      if (handle['kind'] !== 'provider') return
+      const disposers = handle['skillDisposers']
+      if (Array.isArray(disposers)) {
+        for (let index = disposers.length - 1; index >= 0; index -= 1) {
+          const dispose = disposers[index]
+          if (typeof dispose === 'function') {
+            try {
+              dispose()
+            } catch {
+              /* keep releasing the remaining skill registrations */
+            }
+          }
+        }
+      }
+      const mcp = handle['mcp']
+      if (isObject(mcp)) await disposeMcp(mcp as unknown as McpHandle)
     },
   }
 }

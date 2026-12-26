@@ -6,10 +6,10 @@
  * session history or the claim store.
  *
  * Providers are opt-in: list built-in ids or inline manifests in `providers`.
- * MCP providers are mounted through the host's `mcpClientHost` service on the
- * first `agent/pre-step` (bounded wait), then idle-swept on a timer. Skills-only
- * providers are registered but fail explicitly until a host skills driver is
- * available.
+ * MCP servers are mounted through the host's `mcpClientHost` service and
+ * `skills` entries are registered through the host skills registry; both are
+ * released when the provider stops. Start happens at activation and is retried
+ * on `agent/created` / `agent/pre-step` (bounded wait), then idle-swept.
  */
 import {
   readConfigObject,
