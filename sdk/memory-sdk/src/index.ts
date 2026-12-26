@@ -1,0 +1,460 @@
+/**
+ * @morning-start/dsh-context-memory-sdk
+ *
+ * The contract between the memory engine and a memory algorithm author:
+ * the Claim shape, the store port, and the extractor / recaller contracts.
+ * It imports nothing: no host, no engine, no built-in algorithm.
+ */
+
+export const MEMORY_SDK_VERSION = '0.1.0'
+
+export class ContractError extends Error {
+  readonly code: string
+  readonly path: string
+
+  constructor(code: string, message: string, path = '') {
+    super(message)
+    this.name = 'ContractError'
+    this.code = code
+    this.path = path
+  }
+}
+
+export interface ContractIssue {
+  readonly path: string
+  readonly code: string
+  readonly message: string
+}
+
+export interface ValidationResult {
+  readonly ok: boolean
+  readonly errors: readonly ContractIssue[]
+  readonly warnings?: readonly string[]
+}
+
+export const ID_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
+
+export type SettingType = 'number' | 'boolean' | 'string'
+
+export interface SettingsFieldSchema {
+  readonly type: SettingType
+  readonly description?: string
+  readonly default?: number | boolean | string
+  readonly min?: number
+  readonly max?: number
+  readonly enum?: readonly (string | number)[]
+}
+
+export interface SettingsSchema {
+  readonly fields: Readonly<Record<string, SettingsFieldSchema>>
+}
+
+export type AlgorithmSettings = Readonly<Record<string, unknown>>
+
+/** Same estimation rule as the core: not a tokenizer, only a budget heuristic. */
+export function estimateTokens(text: unknown): number {
+  const chars = [...String(text ?? '')].length
+  return chars === 0 ? 0 : Math.ceil(chars / 3)
+}
+
+export const CLAIM_KINDS = ['fact', 'rule', 'antipattern', 'preference', 'pattern'] as const
+export type ClaimKind = (typeof CLAIM_KINDS)[number]
+
+export const CLAIM_STATES = ['observed', 'candidate', 'semantic', 'invalidated', 'stale', 'disputed'] as const
+export type ClaimState = (typeof CLAIM_STATES)[number]
+
+/** States a recaller should consider. The rest are kept for management, not injection. */
+export const ACTIVE_CLAIM_STATES: readonly ClaimState[] = Object.freeze(['observed', 'candidate', 'semantic'])
+
+export interface ClaimSupport {
+  readonly episode?: string
+  readonly seq?: number
+  readonly quote?: string
+}
+
+export interface ClaimRecordedBy {
+  readonly algorithm: string
+  readonly version?: number
+}
+
+export interface Claim {
+  readonly id: string
+  readonly text: string
+  readonly kind: ClaimKind
+  readonly state: ClaimState
+  readonly scopeKey: string
+  readonly pinned?: boolean
+  readonly support?: readonly ClaimSupport[]
+  readonly recordedBy?: ClaimRecordedBy
+  readonly createdAt?: number
+  readonly updatedAt?: number
+  readonly supersededBy?: string
+  readonly tags?: readonly string[]
+}
+
+export interface ClaimFilter {
+  readonly scopeKey?: string
+  readonly kinds?: readonly ClaimKind[]
+  readonly states?: readonly ClaimState[]
+  readonly pinned?: boolean
+}
+
+/** Minimal read surface a recaller may use. Writes belong to the engine, not the algorithm. */
+export interface ClaimStorePort {
+  list(filter?: ClaimFilter): readonly Claim[]
+  get?(id: string): Claim | undefined
+}
+
+/** A claim in scope `*` is visible to every scope; otherwise scopes must match exactly. */
+export function isClaimVisible(claim: Pick<Claim, 'scopeKey'>, scopeKey: string): boolean {
+  return claim.scopeKey === scopeKey || claim.scopeKey === '*'
+}
+
+export interface ConversationMessage {
+  readonly seq: number
+  readonly role: string
+  readonly text: string
+}
+
+export interface ExtractionRequest {
+  readonly sessionId: string
+  readonly scopeKey: string
+  readonly messages: readonly ConversationMessage[]
+  readonly settings?: AlgorithmSettings
+}
+
+export interface ExtractedClaimDraft {
+  readonly text: string
+  readonly kind?: ClaimKind
+  readonly scopeKey?: string
+  readonly pinned?: boolean
+  readonly support?: readonly ClaimSupport[]
+  readonly tags?: readonly string[]
+}
+
+export interface ExtractionResult {
+  readonly claims: readonly ExtractedClaimDraft[]
+  readonly meta?: Readonly<Record<string, unknown>>
+}
+
+export interface ModelPrompt {
+  readonly system?: string
+  readonly user: string
+  readonly maxTokens?: number
+}
+
+export interface ModelPort {
+  complete(prompt: ModelPrompt): Promise<string> | string
+}
+
+export interface MemoryPorts {
+  readonly model?: ModelPort
+  readonly now?: () => number
+}
+
+export type MemoryExtractorRun = (
+  request: ExtractionRequest,
+  ports?: MemoryPorts,
+) => Promise<ExtractionResult> | ExtractionResult
+
+export interface MemoryExtractorDefinition {
+  readonly id: string
+  readonly version: number
+  readonly title: string
+  readonly description?: string
+  readonly deterministic: boolean
+  readonly usesModel: boolean
+  readonly settings?: SettingsSchema
+  readonly run: MemoryExtractorRun
+}
+
+export type MemoryExtractor = MemoryExtractorDefinition
+
+export interface RecallRequest {
+  readonly query: string
+  readonly scopeKey: string
+  readonly limit?: number
+  readonly budgetTokens?: number
+  readonly settings?: AlgorithmSettings
+}
+
+export interface RecallHit {
+  readonly claim: Claim
+  readonly score: number
+}
+
+export interface RecallResult {
+  readonly hits: readonly RecallHit[]
+  readonly meta?: Readonly<Record<string, unknown>>
+}
+
+export type MemoryRecallerRun = (
+  request: RecallRequest,
+  store: ClaimStorePort,
+  ports?: MemoryPorts,
+) => Promise<RecallResult> | RecallResult
+
+export interface MemoryRecallerDefinition {
+  readonly id: string
+  readonly version: number
+  readonly title: string
+  readonly description?: string
+  readonly deterministic: boolean
+  readonly usesModel: boolean
+  readonly settings?: SettingsSchema
+  readonly run: MemoryRecallerRun
+}
+
+export type MemoryRecaller = MemoryRecallerDefinition
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function validateFieldSchema(path: string, value: unknown, errors: ContractIssue[]): void {
+  const bad = (fieldPath: string, message: string): void => {
+    errors.push({ path: fieldPath, code: 'settings/invalid', message })
+  }
+  if (!isObject(value)) {
+    bad(path, 'field schema must be an object')
+    return
+  }
+  const type = value['type']
+  if (type !== 'number' && type !== 'boolean' && type !== 'string') bad(`${path}.type`, 'type must be number|boolean|string')
+  if (value['description'] !== undefined && typeof value['description'] !== 'string') bad(`${path}.description`, 'description must be a string when present')
+  const defaultValue = value['default']
+  if (defaultValue !== undefined) {
+    const typeOk =
+      (type === 'number' && typeof defaultValue === 'number' && Number.isFinite(defaultValue)) ||
+      (type === 'boolean' && typeof defaultValue === 'boolean') ||
+      (type === 'string' && typeof defaultValue === 'string')
+    if (!typeOk) bad(`${path}.default`, `default must match type ${String(type)}`)
+  }
+  for (const key of ['min', 'max'] as const) {
+    const bound = value[key]
+    if (bound !== undefined && (typeof bound !== 'number' || !Number.isFinite(bound))) bad(`${path}.${key}`, `${key} must be a finite number when present`)
+  }
+  if (typeof value['min'] === 'number' && typeof value['max'] === 'number' && value['min'] > value['max']) bad(`${path}.min`, 'min must not exceed max')
+  const allowed = value['enum']
+  if (allowed !== undefined && (!Array.isArray(allowed) || allowed.length === 0 || allowed.some((x) => typeof x !== 'string' && typeof x !== 'number'))) {
+    bad(`${path}.enum`, 'enum must be a non-empty array of strings or numbers')
+  }
+  if ((type === 'boolean' || type === 'string') && (value['min'] !== undefined || value['max'] !== undefined)) bad(path, 'min/max are only valid on number fields')
+}
+
+export function validateSettingsSchema(value: unknown, basePath = 'settings'): ValidationResult {
+  const errors: ContractIssue[] = []
+  if (value === undefined) return { ok: true, errors: [] }
+  if (!isObject(value)) return { ok: false, errors: [{ path: basePath, code: 'settings/invalid', message: 'settings schema must be an object' }] }
+  const fields = value['fields']
+  if (!isObject(fields)) return { ok: false, errors: [{ path: `${basePath}.fields`, code: 'settings/invalid', message: 'fields must be an object' }] }
+  for (const [key, field] of Object.entries(fields)) validateFieldSchema(`${basePath}.fields.${key}`, field, errors)
+  return { ok: errors.length === 0, errors }
+}
+
+export function validateSettings(schema: SettingsSchema | undefined, input: unknown, basePath = 'settings'): ValidationResult {
+  const errors: ContractIssue[] = []
+  const bad = (path: string, message: string): void => {
+    errors.push({ path, code: 'settings/invalid', message })
+  }
+  if (input !== undefined && !isObject(input)) {
+    bad(basePath, 'settings must be an object when present')
+    return { ok: false, errors }
+  }
+  if (schema === undefined) return { ok: true, errors }
+  const provided = (input ?? {}) as Record<string, unknown>
+  for (const key of Object.keys(provided)) if (!(key in schema.fields)) bad(`${basePath}.${key}`, `unknown setting: ${key}`)
+  for (const [key, field] of Object.entries(schema.fields)) {
+    const value = provided[key] ?? field.default
+    if (value === undefined) continue
+    if (field.type === 'number') {
+      if (typeof value !== 'number' || !Number.isFinite(value)) {
+        bad(`${basePath}.${key}`, 'must be a finite number')
+        continue
+      }
+      if (field.min !== undefined && value < field.min) bad(`${basePath}.${key}`, `must be >= ${field.min}`)
+      if (field.max !== undefined && value > field.max) bad(`${basePath}.${key}`, `must be <= ${field.max}`)
+    } else if (field.type === 'boolean' && typeof value !== 'boolean') {
+      bad(`${basePath}.${key}`, 'must be a boolean')
+    } else if (field.type === 'string' && typeof value !== 'string') {
+      bad(`${basePath}.${key}`, 'must be a string')
+    }
+    if (field.enum !== undefined && !(field.enum as readonly unknown[]).includes(value)) bad(`${basePath}.${key}`, `must be one of ${field.enum.map(String).join('|')}`)
+  }
+  return { ok: errors.length === 0, errors }
+}
+
+export function normalizeSettings(schema: SettingsSchema | undefined, input: unknown): Record<string, unknown> {
+  const check = validateSettings(schema, input)
+  if (!check.ok) {
+    const first = check.errors[0]
+    throw new ContractError(first?.code ?? 'settings/invalid', `settings invalid: ${first?.path ?? '<root>'} — ${first?.message ?? 'invalid'}`, first?.path ?? '')
+  }
+  if (schema === undefined) return { ...((isObject(input) ? input : {}) as Record<string, unknown>) }
+  const provided = (input ?? {}) as Record<string, unknown>
+  const out: Record<string, unknown> = {}
+  for (const [key, field] of Object.entries(schema.fields)) {
+    const value = provided[key] ?? field.default
+    if (value !== undefined) out[key] = value
+  }
+  return out
+}
+
+function validateAlgorithmCommon(input: unknown, kind: 'extractor' | 'recaller'): { errors: ContractIssue[]; warnings: string[]; x: Record<string, unknown> | null } {
+  const errors: ContractIssue[] = []
+  const warnings: string[] = []
+  const bad = (path: string, message: string): void => {
+    errors.push({ path, code: `memory/${kind}-invalid`, message })
+  }
+  if (!isObject(input)) {
+    errors.push({ path: '', code: `memory/${kind}-invalid`, message: `memory ${kind} must be an object` })
+    return { errors, warnings, x: null }
+  }
+  const x = input
+  if (typeof x['id'] !== 'string' || !ID_PATTERN.test(x['id'])) bad('id', `id must be kebab-case (${String(ID_PATTERN)})`)
+  if (typeof x['version'] !== 'number' || !Number.isInteger(x['version']) || x['version'] < 1) bad('version', 'version must be a positive integer')
+  if (typeof x['title'] !== 'string' || x['title'].trim() === '') bad('title', 'title must be a non-empty string')
+  if (x['description'] !== undefined && typeof x['description'] !== 'string') bad('description', 'description must be a string when present')
+  if (typeof x['deterministic'] !== 'boolean') bad('deterministic', 'deterministic must be declared (boolean)')
+  if (typeof x['usesModel'] !== 'boolean') bad('usesModel', 'usesModel must be declared (boolean)')
+  if (typeof x['run'] !== 'function') bad('run', 'run must be a function')
+  const settingsCheck = validateSettingsSchema(x['settings'])
+  for (const issue of settingsCheck.errors) errors.push(issue)
+  if (x['deterministic'] === true && x['usesModel'] === true) warnings.push('deterministic=true with usesModel=true: the host will not cache this algorithm')
+  return { errors, warnings, x }
+}
+
+export function validateMemoryExtractor(input: unknown): ValidationResult {
+  const common = validateAlgorithmCommon(input, 'extractor')
+  return { ok: common.errors.length === 0, errors: common.errors, warnings: common.warnings }
+}
+
+export function defineMemoryExtractor(input: MemoryExtractorDefinition): MemoryExtractor {
+  const check = validateMemoryExtractor(input)
+  if (!check.ok) {
+    const first = check.errors[0]
+    throw new ContractError(first?.code ?? 'memory/extractor-invalid', `memory extractor invalid: ${first?.path ?? '<root>'} — ${first?.message ?? 'invalid'}`, first?.path ?? '')
+  }
+  const settings = input.settings
+  if (settings !== undefined) {
+    Object.freeze(settings.fields)
+    for (const field of Object.values(settings.fields)) Object.freeze(field)
+    Object.freeze(settings)
+  }
+  return Object.freeze({ ...input })
+}
+
+export function validateMemoryRecaller(input: unknown): ValidationResult {
+  const common = validateAlgorithmCommon(input, 'recaller')
+  return { ok: common.errors.length === 0, errors: common.errors, warnings: common.warnings }
+}
+
+export function defineMemoryRecaller(input: MemoryRecallerDefinition): MemoryRecaller {
+  const check = validateMemoryRecaller(input)
+  if (!check.ok) {
+    const first = check.errors[0]
+    throw new ContractError(first?.code ?? 'memory/recaller-invalid', `memory recaller invalid: ${first?.path ?? '<root>'} — ${first?.message ?? 'invalid'}`, first?.path ?? '')
+  }
+  const settings = input.settings
+  if (settings !== undefined) {
+    Object.freeze(settings.fields)
+    for (const field of Object.values(settings.fields)) Object.freeze(field)
+    Object.freeze(settings)
+  }
+  return Object.freeze({ ...input })
+}
+
+function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+export function validateExtractionResult(result: unknown): ValidationResult {
+  const errors: ContractIssue[] = []
+  const bad = (path: string, message: string): void => {
+    errors.push({ path, code: 'memory/invalid-result', message })
+  }
+  if (!isObject(result)) return { ok: false, errors: [{ path: '', code: 'memory/invalid-result', message: 'result must be an object' }] }
+  const claims = result['claims']
+  if (!Array.isArray(claims)) {
+    bad('claims', 'claims must be an array')
+  } else {
+    claims.forEach((claim, index) => {
+      if (!isObject(claim)) {
+        bad(`claims[${index}]`, 'claim must be an object')
+        return
+      }
+      if (typeof claim['text'] !== 'string' || claim['text'].trim() === '') bad(`claims[${index}].text`, 'text must be a non-empty string')
+      if (claim['kind'] !== undefined && !(CLAIM_KINDS as readonly unknown[]).includes(claim['kind'])) bad(`claims[${index}].kind`, `kind must be one of ${CLAIM_KINDS.join('|')}`)
+    })
+  }
+  return { ok: errors.length === 0, errors }
+}
+
+export function validateRecallResult(result: unknown): ValidationResult {
+  const errors: ContractIssue[] = []
+  const bad = (path: string, message: string): void => {
+    errors.push({ path, code: 'memory/invalid-result', message })
+  }
+  if (!isObject(result)) return { ok: false, errors: [{ path: '', code: 'memory/invalid-result', message: 'result must be an object' }] }
+  const hits = result['hits']
+  if (!Array.isArray(hits)) {
+    bad('hits', 'hits must be an array')
+  } else {
+    hits.forEach((hit, index) => {
+      if (!isObject(hit)) {
+        bad(`hits[${index}]`, 'hit must be an object')
+        return
+      }
+      if (!isObject(hit['claim'])) bad(`hits[${index}].claim`, 'claim must be an object')
+      if (typeof hit['score'] !== 'number' || !Number.isFinite(hit['score'])) bad(`hits[${index}].score`, 'score must be a finite number')
+    })
+  }
+  return { ok: errors.length === 0, errors }
+}
+
+export type ExtractionOutcome =
+  | { readonly ok: true; readonly result: ExtractionResult }
+  | { readonly ok: false; readonly reason: 'algorithm-error' | 'invalid-result'; readonly message: string }
+
+export async function runMemoryExtractor(
+  extractor: MemoryExtractor,
+  request: ExtractionRequest,
+  ports?: MemoryPorts,
+): Promise<ExtractionOutcome> {
+  let result: ExtractionResult
+  try {
+    result = await extractor.run(request, ports)
+  } catch (error) {
+    return { ok: false, reason: 'algorithm-error', message: describeError(error) }
+  }
+  const valid = validateExtractionResult(result)
+  if (!valid.ok) {
+    const first = valid.errors[0]
+    return { ok: false, reason: 'invalid-result', message: first ? `${first.path}: ${first.message}` : 'invalid extraction result' }
+  }
+  return { ok: true, result }
+}
+
+export type RecallOutcome =
+  | { readonly ok: true; readonly result: RecallResult }
+  | { readonly ok: false; readonly reason: 'algorithm-error' | 'invalid-result'; readonly message: string }
+
+export async function runMemoryRecaller(
+  recaller: MemoryRecaller,
+  request: RecallRequest,
+  store: ClaimStorePort,
+  ports?: MemoryPorts,
+): Promise<RecallOutcome> {
+  let result: RecallResult
+  try {
+    result = await recaller.run(request, store, ports)
+  } catch (error) {
+    return { ok: false, reason: 'algorithm-error', message: describeError(error) }
+  }
+  const valid = validateRecallResult(result)
+  if (!valid.ok) {
+    const first = valid.errors[0]
+    return { ok: false, reason: 'invalid-result', message: first ? `${first.path}: ${first.message}` : 'invalid recall result' }
+  }
+  return { ok: true, result }
+}

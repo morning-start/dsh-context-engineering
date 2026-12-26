@@ -1,0 +1,72 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  ContractError,
+  ACTIVE_CLAIM_STATES,
+  defineMemoryExtractor,
+  defineMemoryRecaller,
+  estimateTokens,
+  isClaimVisible,
+  runMemoryExtractor,
+  runMemoryRecaller,
+  validateMemoryExtractor,
+} from '../dist/index.js'
+
+const extractor = {
+  id: 'ruled-extractor',
+  version: 1,
+  title: 'Ruled extractor',
+  deterministic: true,
+  usesModel: false,
+  run: () => ({ claims: [{ text: 'always use pnpm' }] }),
+}
+
+const recaller = {
+  id: 'lexical-recall',
+  version: 1,
+  title: 'Lexical recall',
+  deterministic: true,
+  usesModel: false,
+  run: () => ({ hits: [] }),
+}
+
+test('extractor/recaller descriptors validate and freeze', () => {
+  const e = defineMemoryExtractor(extractor)
+  const r = defineMemoryRecaller(recaller)
+  assert.ok(Object.isFrozen(e))
+  assert.ok(Object.isFrozen(r))
+  assert.equal(validateMemoryExtractor({ ...extractor, version: 0 }).ok, false)
+  assert.throws(() => defineMemoryRecaller({ ...recaller, run: undefined }), ContractError)
+})
+
+test('scope visibility: exact match or global wildcard', () => {
+  assert.equal(isClaimVisible({ scopeKey: 'project:a' }, 'project:a'), true)
+  assert.equal(isClaimVisible({ scopeKey: '*' }, 'project:a'), true)
+  assert.equal(isClaimVisible({ scopeKey: 'project:b' }, 'project:a'), false)
+  assert.deepEqual(ACTIVE_CLAIM_STATES, ['observed', 'candidate', 'semantic'])
+})
+
+test('run wrappers never throw and validate results', async () => {
+  const ok = await runMemoryExtractor(defineMemoryExtractor(extractor), { sessionId: 's', scopeKey: 'g', messages: [] })
+  assert.equal(ok.ok, true)
+  if (ok.ok) assert.equal(ok.result.claims[0]?.text, 'always use pnpm')
+
+  const bad = defineMemoryExtractor({ ...extractor, run: () => ({ claims: [{ text: '' }] }) })
+  const invalid = await runMemoryExtractor(bad, { sessionId: 's', scopeKey: 'g', messages: [] })
+  assert.equal(invalid.ok, false)
+  if (!invalid.ok) assert.equal(invalid.reason, 'invalid-result')
+
+  const thrower = defineMemoryExtractor({ ...extractor, run: () => { throw new Error('boom') } })
+  const failed = await runMemoryExtractor(thrower, { sessionId: 's', scopeKey: 'g', messages: [] })
+  assert.deepEqual(failed, { ok: false, reason: 'algorithm-error', message: 'boom' })
+
+  const store = { list: () => [] }
+  const recall = await runMemoryRecaller(defineMemoryRecaller(recaller), { query: 'x', scopeKey: 'g' }, store)
+  assert.equal(recall.ok, true)
+})
+
+test('estimateTokens is the shared heuristic', () => {
+  assert.equal(estimateTokens(''), 0)
+  assert.equal(estimateTokens('abc'), 1)
+  assert.equal(estimateTokens('abcd'), 2)
+})
