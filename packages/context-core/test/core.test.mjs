@@ -4,6 +4,7 @@ import {
   apply,
   applyInjections,
   createContextCore,
+  createHostModelPort,
   detectCompetingPlugins,
   estimateTokens,
   lastUserText,
@@ -133,4 +134,49 @@ test('the registered plugin provides contextCore and hooks agent/pre-step', asyn
   const out = await listeners.get('agent/pre-step')({ agent: { id: 's1', session: {} }, messages: [] }, next)
   assert.equal(out.messages.length, 2)
   assert.equal(out.messages[1].source.kind, 'dsh-context-test')
+})
+
+test('host model port follows the default selection and concatenates text deltas', async () => {
+  const calls = []
+  const services = new Map([
+    ['llm', {
+      stream: (options) => {
+        calls.push(options)
+        return (async function* () {
+          yield { type: 'text-delta', text: 'hello ' }
+          yield { type: 'text-delta', text: 'world' }
+          yield { type: 'finish', reason: { kind: 'completed' } }
+        })()
+      },
+    }],
+    ['agentDefaultModel', { currentSelection: () => ({ provider: 'mock', model: 'm-1' }) }],
+  ])
+  const ctx = { get: (name) => services.get(name) }
+  const port = createHostModelPort(ctx, { temperature: 0.1 })
+  assert.ok(port)
+  const text = await port.complete({ system: 'sys', user: 'hi', maxTokens: 50 })
+  assert.equal(text, 'hello world')
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].provider, 'mock')
+  assert.equal(calls[0].model, 'm-1')
+  assert.equal(calls[0].system, 'sys')
+  assert.equal(calls[0].maxTokens, 50)
+  assert.equal(calls[0].temperature, 0.1)
+  assert.deepEqual(calls[0].messages, [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }])
+})
+
+test('host model port rejects when no default model is selected or the stream fails', async () => {
+  const noSelection = { get: (name) => name === 'llm' ? { stream: async function* () {} } : undefined }
+  const port = createHostModelPort(noSelection)
+  assert.ok(port)
+  await assert.rejects(() => port.complete({ user: 'hi' }), /no default model selection/)
+
+  const failing = {
+    get: (name) => name === 'llm'
+      ? { stream: () => (async function* () { yield { type: 'finish', reason: { kind: 'error', failure: { message: 'boom' } } } })() }
+      : { currentSelection: () => ({ provider: 'mock', model: 'm-1' }) },
+  }
+  const failingPort = createHostModelPort(failing)
+  assert.ok(failingPort)
+  await assert.rejects(() => failingPort.complete({ user: 'hi' }), /model call failed: boom/)
 })

@@ -100,6 +100,8 @@ export interface CreateCompressionServiceOptions {
   readonly config?: unknown
   readonly registry?: CompressionAlgorithmRegistry
   readonly now?: () => number
+  /** Model and clock ports passed through to algorithm runs. */
+  readonly ports?: CompressionPorts
   /** Register the `compression:auto` phase on the core (default true). */
   readonly registerPhase?: boolean
   readonly logger?: { info?(message: string): unknown } | undefined
@@ -114,6 +116,7 @@ export function createCompressionService(options: CreateCompressionServiceOption
   const engine = new CompressionEngine({
     registry,
     policy: config.policy,
+    ...(options.ports !== undefined ? { ports: options.ports } : {}),
     ...(options.now !== undefined ? { now: options.now } : {}),
   })
   const core = options.core

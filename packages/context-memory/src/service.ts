@@ -13,6 +13,7 @@ import {
   type ConversationMessage,
   type ExtractedClaimDraft,
   type MemoryExtractor,
+  type MemoryPorts,
   type MemoryRecaller,
   type RecallHit,
 } from '@morning-start/dsh-context-memory-sdk'
@@ -141,6 +142,8 @@ export interface CreateMemoryServiceOptions {
   readonly store?: InMemoryClaimStore
   readonly registry?: MemoryAlgorithmRegistry
   readonly now?: () => number
+  /** Model and clock ports passed through to extractor/recaller runs. */
+  readonly ports?: MemoryPorts
   /** Register the `memory:recall` phase on the core (default true). */
   readonly registerPhase?: boolean
 }
@@ -186,12 +189,16 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
     async extract(input: ExtractInput): Promise<ExtractOutcome> {
       const extractor = registry.selectExtractor(input.extractorId ?? config.extractorId)
       if (extractor === undefined) return { ok: false, claims: [], error: 'no-extractor' }
-      const outcome = await runMemoryExtractor(extractor, {
-        sessionId: input.sessionId,
-        scopeKey: input.scopeKey ?? config.defaultScopeKey,
-        messages: input.messages,
-        ...(input.settings !== undefined ? { settings: input.settings } : {}),
-      })
+      const outcome = await runMemoryExtractor(
+        extractor,
+        {
+          sessionId: input.sessionId,
+          scopeKey: input.scopeKey ?? config.defaultScopeKey,
+          messages: input.messages,
+          ...(input.settings !== undefined ? { settings: input.settings } : {}),
+        },
+        options.ports,
+      )
       if (!outcome.ok) return { ok: false, claims: [], extractor: { id: extractor.id, version: extractor.version }, error: outcome.message }
       return { ok: true, claims: outcome.result.claims, extractor: { id: extractor.id, version: extractor.version } }
     },
@@ -259,6 +266,7 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
           ...(input.settings !== undefined ? { settings: input.settings } : {}),
         },
         store,
+        options.ports,
       )
       return outcome.ok ? outcome.result.hits : []
     },

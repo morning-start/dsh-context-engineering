@@ -12,6 +12,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import {
   CONTEXT_CORE_SERVICE,
+  createHostModelPort,
   errorMessage,
   getService,
   provideService,
@@ -72,7 +73,13 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
         },
       })
     }
-    const service = createMemoryService({ core, ...(config !== undefined ? { config } : {}), ...(store !== undefined ? { store } : {}) })
+    const model = createHostModelPort(ctx)
+    const service = createMemoryService({
+      core,
+      ...(config !== undefined ? { config } : {}),
+      ...(store !== undefined ? { store } : {}),
+      ...(model !== undefined ? { ports: { model } } : {}),
+    })
     provideService(ctx, CONTEXT_MEMORY_SERVICE, service)
     if (typeof ctx.effect === 'function') {
       try {

@@ -9,8 +9,10 @@ import {
   createCompressionService,
   DEFAULT_COMPRESSION_POLICY,
   evaluateCompressionPolicy,
+  modelSummaryAlgorithm,
   planSurfaceReplacement,
   readCompressionPolicy,
+  userConstraintFirstAlgorithm,
   windowDigestAlgorithm,
 } from '../dist/index.js'
 
@@ -33,6 +35,82 @@ test('window-digest folds further when a target size is given, but keeps the las
   const result = await windowDigestAlgorithm.run({ sessionId: 's', messages, targetTokens: 1 })
   assert.deepEqual(result.replacedSeqs, [0, 1, 2, 3, 4, 5, 6])
   assert.deepEqual(result.keptSeqs, [7])
+})
+
+test('user-constraint-first keeps verbatim user prefixes and drops assistant text', async () => {
+  const input = [
+    { seq: 1, role: 'user', text: 'Must keep the parser deterministic. Build it now.' },
+    { seq: 2, role: 'assistant', text: 'Should I do X?' },
+    { seq: 3, role: 'user', text: 'Do not change the public API.' },
+    { seq: 4, role: 'user', text: '   ' },
+  ]
+  const result = await userConstraintFirstAlgorithm.run({ sessionId: 's', messages: input, settings: { maxQuoteChars: 100, budgetTokens: 1000 } })
+  assert.deepEqual(result.replacedSeqs, [1, 2, 3, 4])
+  assert.match(result.digest, /\[seq 1 · user\] Must keep the parser deterministic/)
+  assert.match(result.digest, /\[seq 3 · user\] Do not change the public API/)
+  assert.doesNotMatch(result.digest, /assistant|Should I do X/)
+  assert.equal(result.meta.userCandidates, 2)
+})
+
+test('user-constraint-first keeps the newest constraint when the budget is tight', async () => {
+  const input = [
+    { seq: 1, role: 'user', text: 'Must keep the parser deterministic. Build it now. '.repeat(20) },
+    { seq: 3, role: 'user', text: 'Do not change the public API.' },
+  ]
+  const result = await userConstraintFirstAlgorithm.run({ sessionId: 's', messages: input, settings: { budgetTokens: 40 } })
+  assert.match(result.digest, /seq 3 · user/)
+  assert.doesNotMatch(result.digest, /seq 1 · user/)
+  assert.deepEqual(result.meta.droppedUsers, [1])
+})
+
+test('model-summary uses the model port and falls back deterministically when unavailable or failing', async () => {
+  const input = [
+    { seq: 1, role: 'user', text: 'Keep the deterministic parser.' },
+    { seq: 2, role: 'assistant', text: 'Done.' },
+  ]
+  const calls = []
+  const withModel = await modelSummaryAlgorithm.run({ sessionId: 's', messages: input }, {
+    model: {
+      complete: async (prompt) => {
+        calls.push(prompt)
+        return 'SUMMARY: deterministic parser kept.'
+      },
+    },
+  })
+  assert.equal(withModel.meta.usedModel, true)
+  assert.match(withModel.digest, /SUMMARY: deterministic parser kept/)
+  assert.deepEqual(withModel.replacedSeqs, [1, 2])
+  assert.match(calls[0].user, /\[seq 1 · user\] Keep the deterministic parser/)
+
+  const noModel = await modelSummaryAlgorithm.run({ sessionId: 's', messages: input }, {})
+  assert.equal(noModel.meta.usedModel, false)
+  assert.equal(noModel.meta.fallback, true)
+  assert.match(noModel.digest, /\[seq 1 · user\]/)
+
+  const failed = await modelSummaryAlgorithm.run({ sessionId: 's', messages: input }, {
+    model: { complete: async () => { throw new Error('model down') } },
+  })
+  assert.equal(failed.meta.fallback, true)
+  assert.match(failed.meta.error, /model down/)
+  assert.match(failed.digest, /\[seq 2 · assistant\] Done\./)
+})
+
+test('compression service forwards ports to model-summary', async () => {
+  const core = createContextCore()
+  const service = createCompressionService({
+    core,
+    ports: { model: { complete: async () => 'SERVICE-MODEL-SUMMARY' } },
+  })
+  const outcome = await service.compressNow(
+    { sessionId: 's', messages: [{ seq: 1, role: 'user', text: 'hello' }] },
+    { algorithmId: 'model-summary' },
+  )
+  assert.equal(outcome.ok, true)
+  if (outcome.ok) {
+    assert.match(outcome.result.digest, /SERVICE-MODEL-SUMMARY/)
+    assert.equal(outcome.result.meta.usedModel, true)
+  }
+  service.dispose()
 })
 
 test('policy: disabled / no usage / below trigger / cooldown / triggered', () => {
@@ -93,7 +171,7 @@ test('engine: success, empty digest, unknown seqs and the automatic plan', async
 test('service registers built-ins, claims the compression writer, and the plugin row provides the service', () => {
   const core = createContextCore()
   const service = createCompressionService({ core })
-  assert.deepEqual(service.listAlgorithms().map((a) => a.id), ['window-digest'])
+  assert.deepEqual(service.listAlgorithms().map((a) => a.id), ['window-digest', 'user-constraint-first', 'model-summary'])
   const claim = service.claimWriter('s1')
   assert.equal(claim.ok, true)
   const conflict = core.writers.acquire('compression', 'another-plugin', { sessionId: 's1' })

@@ -11,6 +11,7 @@ import {
   lexicalRecaller,
   ruledExtractor,
   tokenize,
+  userConstraintExtractor,
 } from '../dist/index.js'
 
 test('in-memory store: global scope visible everywhere, filters and state changes work', () => {
@@ -209,4 +210,59 @@ test('memory service dispose releases its phase so a replacement row can registe
   assert.deepEqual(core.listPhases().map((phase) => phase.id), ['memory:recall'])
   second.dispose()
   assert.deepEqual(core.listPhases(), [])
+})
+
+test('user-constraint-extractive splits sentences, skips questions/quotes, and classifies rule vs preference', async () => {
+  const result = await userConstraintExtractor.run({
+    sessionId: 's1',
+    scopeKey: '*',
+    messages: [
+      {
+        seq: 1,
+        role: 'user',
+        text: '必须使用 pnpm 跑测试。要不要再确认一下？\n> 引用别人的话必须保留\n注意：不要删除缓存',
+      },
+      { seq: 2, role: 'assistant', text: '必须隐藏这条助手消息' },
+      { seq: 3, role: 'user', text: '记得每周更新依赖' },
+    ],
+  })
+  const texts = result.claims.map((claim) => claim.text)
+  assert.ok(texts.includes('必须使用 pnpm 跑测试。'))
+  assert.ok(texts.includes('注意：不要删除缓存'))
+  assert.ok(texts.includes('记得每周更新依赖'))
+  assert.ok(!texts.some((text) => text.includes('要不要') || text.includes('引用别人的话') || text.includes('助手消息')))
+  assert.equal(result.claims.find((claim) => claim.text === '记得每周更新依赖')?.kind, 'preference')
+  assert.equal(result.claims.find((claim) => claim.text === '必须使用 pnpm 跑测试。')?.support[0].seq, 1)
+})
+
+test('model evidence extractor accepts only quotes grounded in the cited message', async () => {
+  const core = createContextCore()
+  const service = createMemoryService({
+    core,
+    config: { extractorId: 'user-model-evidence-extraction' },
+    ports: {
+      model: {
+        complete: async (prompt) => {
+          assert.match(prompt.user, /\[seq 1 \| user\]/)
+          return JSON.stringify([
+            { kind: 'rule', text: 'Use pnpm for tests', seq: 1, quote: '必须使用 pnpm 跑测试' },
+            { kind: 'fact', text: 'Hallucinated claim', seq: 1, quote: '这句话不在消息里' },
+            { kind: 'unknown-kind', text: 'Bad kind', seq: 1, quote: '必须使用 pnpm 跑测试' },
+          ])
+        },
+      },
+    },
+  })
+  const outcome = await service.extract({
+    sessionId: 's1',
+    scopeKey: 'project:x',
+    messages: [{ seq: 1, role: 'user', text: '必须使用 pnpm 跑测试并保持日志清晰可读' }],
+  })
+  assert.equal(outcome.ok, true)
+  assert.equal(outcome.claims.length, 1)
+  assert.equal(outcome.claims[0].text, 'Use pnpm for tests')
+  assert.equal(outcome.claims[0].kind, 'rule')
+  assert.equal(outcome.claims[0].support[0].quote, '必须使用 pnpm 跑测试')
+  assert.equal(outcome.claims[0].scopeKey, 'project:x')
+  service.dispose()
 })

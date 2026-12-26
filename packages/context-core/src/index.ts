@@ -18,6 +18,7 @@ import {
 
 export * from './tokens.js'
 export * from './injection.js'
+export * from './model.js'
 export * from './writers.js'
 export * from './conflicts.js'
 export * from './types.js'

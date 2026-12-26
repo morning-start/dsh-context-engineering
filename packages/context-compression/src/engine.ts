@@ -12,6 +12,7 @@ export interface CompressionEngineOptions {
   readonly registry: CompressionAlgorithmRegistry
   readonly policy: CompressionPolicy
   readonly now?: () => number
+  readonly ports?: CompressionPorts
 }
 
 export interface CompressOptions {
@@ -49,11 +50,13 @@ export class CompressionEngine {
   private readonly registry: CompressionAlgorithmRegistry
   private readonly policy: CompressionPolicy
   private readonly now: () => number
+  private readonly ports: CompressionPorts | undefined
 
   constructor(options: CompressionEngineOptions) {
     this.registry = options.registry
     this.policy = options.policy
     this.now = options.now ?? (() => Date.now())
+    this.ports = options.ports
   }
 
   async compress(request: CompressionRequest, options: CompressOptions = {}): Promise<CompressOutcome> {
@@ -62,7 +65,7 @@ export class CompressionEngine {
     const outcome = await runCompressionAlgorithm(
       algorithm,
       request,
-      options.ports !== undefined ? options.ports : undefined,
+      options.ports !== undefined ? options.ports : this.ports,
     )
     if (!outcome.ok) {
       return outcome.reason === 'algorithm-error'

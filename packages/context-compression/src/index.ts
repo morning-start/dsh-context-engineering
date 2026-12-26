@@ -6,7 +6,7 @@
  * `context_compress_now` host tool. Automatic compression replaces history in
  * place through `session.append(..., { surfaceOp: { op: 'replace' } })`.
  */
-import { CONTEXT_CORE_SERVICE, errorMessage, getService, provideService, type ContextCore, type DshPluginContext } from '@morning-start/dsh-context-core'
+import { CONTEXT_CORE_SERVICE, createHostModelPort, errorMessage, getService, provideService, type ContextCore, type DshPluginContext } from '@morning-start/dsh-context-core'
 import { createCompressionService, CONTEXT_COMPRESSION_SERVICE } from './service.js'
 import { createCompressNowTool } from './tools.js'
 
@@ -37,7 +37,13 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
     return
   }
   try {
-    const service = createCompressionService({ core, ...(config !== undefined ? { config } : {}), logger: ctx.logger })
+    const model = createHostModelPort(ctx)
+    const service = createCompressionService({
+      core,
+      ...(config !== undefined ? { config } : {}),
+      ...(model !== undefined ? { ports: { model } } : {}),
+      logger: ctx.logger,
+    })
     provideService(ctx, CONTEXT_COMPRESSION_SERVICE, service)
     if (typeof ctx.effect === 'function') {
       try {

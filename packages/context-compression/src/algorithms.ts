@@ -2,6 +2,7 @@ import {
   defineCompressionAlgorithm,
   normalizeSettings,
   type CompressionAlgorithm,
+  type CompressionPorts,
   type CompressionRequest,
   type CompressionResult,
 } from '@morning-start/dsh-context-compression-sdk'
@@ -77,4 +78,157 @@ export const windowDigestAlgorithm: CompressionAlgorithm = defineCompressionAlgo
   },
 })
 
-export const BUILTIN_COMPRESSION_ALGORITHMS: readonly CompressionAlgorithm[] = Object.freeze([windowDigestAlgorithm])
+const UCF_SCHEMA = {
+  fields: {
+    maxQuoteChars: { type: 'number' as const, default: 200, min: 20, max: 2000, description: 'Maximum characters kept from each user message prefix.' },
+    budgetTokens: { type: 'number' as const, default: 500, min: 40, max: 40000, description: 'Token budget for the quoted user constraints.' },
+  },
+}
+
+function clipChars(text: string, maxChars: number): string {
+  const chars = [...text]
+  return chars.length <= maxChars ? text : chars.slice(0, Math.max(1, maxChars)).join('')
+}
+
+function normalizeQuoteText(text: string): string {
+  return text
+    .replace(/\u001B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/**
+ * Port of forge's user-constraint-first (UCF) compressor. The legacy algorithm
+ * read event objects and checked source.kind; the suite SDK only carries
+ * seq/role/text, so `role === 'user'` is the real-user signal and injected
+ * messages are expected to have another role (or be filtered by the host).
+ */
+export const userConstraintFirstAlgorithm: CompressionAlgorithm = defineCompressionAlgorithm({
+  id: 'user-constraint-first',
+  version: 1,
+  title: 'User-constraint-first',
+  description: 'Keeps the newest verbatim user constraints within a token budget and folds the rest of the window. Deterministic and offline.',
+  deterministic: true,
+  usesModel: false,
+  settings: UCF_SCHEMA,
+  run(request: CompressionRequest): CompressionResult {
+    const settings = normalizeSettings(UCF_SCHEMA, request.settings)
+    const maxQuoteChars = Number(settings['maxQuoteChars'] ?? 200)
+    const budgetTokens = Number(settings['budgetTokens'] ?? 500)
+    const messages = [...request.messages].sort((a, b) => a.seq - b.seq)
+    if (messages.length === 0) return { digest: '', replacedSeqs: [], keptSeqs: [], meta: { foldedCount: 0 } }
+
+    const users = messages
+      .filter((message) => message.role === 'user')
+      .map((message) => ({ seq: message.seq, text: clipChars(normalizeQuoteText(message.text), maxQuoteChars) }))
+      .filter((item) => item.text !== '')
+    const render = (items: readonly { seq: number; text: string }[]): string => items.map((item) => `[seq ${item.seq} · user] ${item.text}`).join('\n')
+    const kept: { seq: number; text: string }[] = []
+    const droppedUsers: number[] = []
+    for (const item of [...users].reverse()) {
+      const next = [...kept, item].sort((a, b) => a.seq - b.seq)
+      if (estimateTokens(render(next)) <= budgetTokens) kept.push(item)
+      else droppedUsers.push(item.seq)
+    }
+    kept.sort((a, b) => a.seq - b.seq)
+    droppedUsers.sort((a, b) => a - b)
+    if (kept.length === 0) {
+      return { digest: '', replacedSeqs: [], meta: { userCandidates: users.length, kept: 0 } }
+    }
+    const digest = [
+      `[context-compression · user-constraint-first] kept ${kept.length} user constraint(s); dropped ${droppedUsers.length} user message(s). Use the history if a detail is missing.`,
+      render(kept),
+    ].join('\n')
+    return {
+      digest,
+      replacedSeqs: messages.map((message) => message.seq),
+      meta: {
+        userCandidates: users.length,
+        kept: kept.length,
+        droppedUsers,
+        foldedCount: messages.length,
+      },
+    }
+  },
+})
+
+const MODEL_SUMMARY_SCHEMA = {
+  fields: {
+    maxChars: { type: 'number' as const, default: 2000, min: 80, max: 20000, description: 'Maximum characters in the model summary.' },
+    maxInputChars: { type: 'number' as const, default: 6000, min: 500, max: 100000, description: 'Maximum transcript characters sent to the model.' },
+    useModel: { type: 'boolean' as const, default: true, description: 'Call the model; when false or unavailable, keep a deterministic transcript digest.' },
+  },
+}
+
+function transcriptOf(messages: CompressionRequest['messages'], maxChars: number): string {
+  const lines = messages.map((message) => `[seq ${message.seq} · ${message.role}] ${clipChars(normalizeQuoteText(message.text), 800)}`)
+  const joined = lines.join('\n')
+  return joined.length <= maxChars ? joined : joined.slice(0, maxChars)
+}
+
+/**
+ * Model-based compression sample adapted from forge's structured/hierarchical
+ * summary family. The suite engine owns replacement, so this algorithm only
+ * produces a digest and replaces the whole incoming window. A missing model or
+ * a model failure falls back to a deterministic transcript digest.
+ */
+export const modelSummaryAlgorithm: CompressionAlgorithm = defineCompressionAlgorithm({
+  id: 'model-summary',
+  version: 1,
+  title: 'Model summary',
+  description: 'Asks the host model for a structured summary of the window, with a deterministic transcript fallback.',
+  deterministic: false,
+  usesModel: true,
+  settings: MODEL_SUMMARY_SCHEMA,
+  async run(request: CompressionRequest, ports?: CompressionPorts): Promise<CompressionResult> {
+    const settings = normalizeSettings(MODEL_SUMMARY_SCHEMA, request.settings)
+    const maxChars = Number(settings['maxChars'] ?? 2000)
+    const maxInputChars = Number(settings['maxInputChars'] ?? 6000)
+    const useModel = settings['useModel'] !== false
+    const messages = [...request.messages].sort((a, b) => a.seq - b.seq)
+    if (messages.length === 0) return { digest: '', replacedSeqs: [], keptSeqs: [], meta: { foldedCount: 0 } }
+
+    const transcript = transcriptOf(messages, maxInputChars)
+    let summary = ''
+    let error: string | undefined
+    if (useModel && ports?.model !== undefined) {
+      try {
+        const raw = await ports.model.complete({
+          system: [
+            '你是会话上下文压缩器。把对话记录压缩成给后续模型看的中文摘要。',
+            '必须保留：阶段目标、用户约束与偏好、关键决定、已失败的尝试及原因、未决问题、重要路径/命令/版本。',
+            '不要编造记录中没有的事实，不要逐条复述，只输出摘要正文，不要 markdown 代码块。',
+          ].join('\n'),
+          user: `对话记录（每行以 [seq N · role] 开头）：\n${transcript}`,
+          maxTokens: 600,
+        })
+        summary = String(raw ?? '').replace(/^```(?:markdown|text)?\s*/i, '').replace(/```\s*$/i, '').trim()
+      } catch (caught) {
+        error = caught instanceof Error ? caught.message : String(caught)
+      }
+    }
+    const usedModel = summary !== ''
+    if (!usedModel) summary = transcript
+    summary = clipChars(summary, maxChars)
+    const digest = [
+      `[context-compression · model-summary] ${messages.length} message(s) summarized${usedModel ? ' by model' : ' by deterministic fallback'}. Use the history if a detail is missing.`,
+      summary,
+    ].join('\n')
+    return {
+      digest,
+      replacedSeqs: messages.map((message) => message.seq),
+      meta: {
+        foldedCount: messages.length,
+        usedModel,
+        fallback: !usedModel,
+        ...(error !== undefined ? { error } : {}),
+      },
+    }
+  },
+})
+
+export const BUILTIN_COMPRESSION_ALGORITHMS: readonly CompressionAlgorithm[] = Object.freeze([
+  windowDigestAlgorithm,
+  userConstraintFirstAlgorithm,
+  modelSummaryAlgorithm,
+])
