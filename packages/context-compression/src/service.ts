@@ -8,21 +8,60 @@ import { BUILTIN_COMPRESSION_ALGORITHMS } from './algorithms.js'
 import { CompressionEngine, type CompressOutcome, type CompressOptions } from './engine.js'
 import { readCompressionPolicy, type CompressionPolicy } from './policy.js'
 import { CompressionAlgorithmRegistry, type AlgorithmSummary } from './registry.js'
+import {
+  createSessionCompressionController,
+  type CompressionRunRecord,
+  type SessionCompressionController,
+  type SessionCompressionInput,
+  type SessionCompressionOutcome,
+} from './session-compression.js'
 
 export const CONTEXT_COMPRESSION_SERVICE = 'contextCompression'
 export const COMPRESSION_OWNER = 'dsh-context-compression'
 export const COMPRESSION_VERSION = '0.1.0'
+export const COMPRESSION_PHASE_ID = 'compression:auto'
 
 export interface CompressionServiceConfig {
   readonly policy: CompressionPolicy
   readonly algorithmId: string | null
+  readonly algorithmSettings: Readonly<Record<string, unknown>>
+  readonly keepRecentTurns: number
+  readonly tailProtectMessages: number
+  readonly minNetSavingTokens: number
+  readonly minNetSavingRatio: number
+  /** Log each automatic attempt outcome through the plugin logger. */
+  readonly debug: boolean
+}
+
+function asObject(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
+}
+
+function intOr(value: unknown, fallback: number, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
+  return Math.min(max, Math.max(min, Math.floor(value)))
+}
+
+function ratioOr(value: unknown, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) return fallback
+  return value
 }
 
 export function readCompressionServiceConfig(input: unknown): CompressionServiceConfig {
-  const raw = input !== null && typeof input === 'object' && !Array.isArray(input) ? (input as Record<string, unknown>) : {}
+  const raw = asObject(input)
   const policy = readCompressionPolicy(raw['policy'])
   const algorithmId = typeof raw['algorithmId'] === 'string' && raw['algorithmId'] !== '' ? raw['algorithmId'] : null
-  return { policy, algorithmId }
+  const algorithmSettings = asObject(raw['algorithmSettings'] ?? raw['settings'])
+  return {
+    policy,
+    algorithmId,
+    algorithmSettings,
+    keepRecentTurns: intOr(raw['keepRecentTurns'], 2, 0, 100),
+    tailProtectMessages: intOr(raw['tailProtectMessages'], 8, 1, 200),
+    minNetSavingTokens: intOr(raw['minNetSavingTokens'], 1000, 0, 1_000_000),
+    minNetSavingRatio: ratioOr(raw['minNetSavingRatio'], 0.02),
+    debug: raw['debug'] === true,
+  }
 }
 
 export interface CompressionService {
@@ -35,6 +74,11 @@ export interface CompressionService {
   unregisterAlgorithm(id: string): boolean
   listAlgorithms(): readonly AlgorithmSummary[]
   compressNow(request: CompressionRequest, options?: CompressOptions): Promise<CompressOutcome>
+  /** Manual session compression: ignores policy/cooldown, still validates and checks net saving. */
+  compressSession(input: SessionCompressionInput): Promise<SessionCompressionOutcome>
+  /** Automatic session compression: policy + cooldown + writer claim + surface replacement. */
+  autoCompressSession(input: SessionCompressionInput): Promise<SessionCompressionOutcome>
+  recentRuns(): readonly CompressionRunRecord[]
   /** Claim the compression writer slot for a session (or all sessions with '*'). */
   claimWriter(sessionId?: string): { readonly ok: true; readonly claim: WriterClaim } | { readonly ok: false; readonly heldBy: WriterClaim }
   releaseWriter(sessionId?: string): boolean
@@ -43,7 +87,9 @@ export interface CompressionService {
     readonly algorithmId: string | null
     readonly algorithms: readonly AlgorithmSummary[]
     readonly policy: CompressionPolicy
+    readonly config: CompressionServiceConfig
     readonly writers: readonly WriterClaim[]
+    readonly runs: readonly CompressionRunRecord[]
   }
 }
 
@@ -52,6 +98,9 @@ export interface CreateCompressionServiceOptions {
   readonly config?: unknown
   readonly registry?: CompressionAlgorithmRegistry
   readonly now?: () => number
+  /** Register the `compression:auto` phase on the core (default true). */
+  readonly registerPhase?: boolean
+  readonly logger?: { info?(message: string): unknown } | undefined
 }
 
 export function createCompressionService(options: CreateCompressionServiceOptions): CompressionService {
@@ -66,6 +115,14 @@ export function createCompressionService(options: CreateCompressionServiceOption
     ...(options.now !== undefined ? { now: options.now } : {}),
   })
   const core = options.core
+  const controller: SessionCompressionController = createSessionCompressionController({
+    core,
+    engine,
+    registry,
+    config,
+    owner: COMPRESSION_OWNER,
+    ...(options.now !== undefined ? { now: options.now } : {}),
+  })
 
   const service: CompressionService = {
     version: COMPRESSION_VERSION,
@@ -77,6 +134,9 @@ export function createCompressionService(options: CreateCompressionServiceOption
     unregisterAlgorithm: (id) => registry.unregister(id),
     listAlgorithms: () => registry.summaries(),
     compressNow: (request, compressOptions) => engine.compress(request, compressOptions),
+    compressSession: (input) => controller.compressNow(input),
+    autoCompressSession: (input) => controller.auto(input),
+    recentRuns: () => controller.recentRuns(),
     claimWriter: (sessionId) => core.writers.acquire('compression', COMPRESSION_OWNER, sessionId !== undefined ? { sessionId } : {}),
     releaseWriter: (sessionId) => core.writers.release('compression', COMPRESSION_OWNER, sessionId),
     status: () => ({
@@ -84,10 +144,47 @@ export function createCompressionService(options: CreateCompressionServiceOption
       algorithmId: config.algorithmId,
       algorithms: registry.summaries(),
       policy: config.policy,
+      config,
       writers: core.writers.snapshot().filter((claim) => claim.kind === 'compression'),
+      runs: controller.recentRuns(),
     }),
   }
+
+  if (options.registerPhase !== false) {
+    core.registerPhase({
+      id: COMPRESSION_PHASE_ID,
+      order: 10,
+      async run(context) {
+        const missing = context.usage === null || context.session === null || context.session === undefined
+        if (missing) {
+          if (config.debug) log(`[dsh-context-compression] skip session=${context.sessionId}: usage/session unavailable`)
+          return {}
+        }
+        const outcome = await service.autoCompressSession({ sessionId: context.sessionId, session: context.session, usage: context.usage })
+        if (config.debug) {
+          log(
+            `[dsh-context-compression] auto session=${context.sessionId} usage=${context.usage.promptTokens}/${context.usage.windowTokens} result=${JSON.stringify(outcome)}`,
+          )
+        }
+        return {}
+      },
+    })
+  }
+
   return service
+
+  function log(message: string): void {
+    try {
+      options.logger?.info?.(message)
+    } catch {
+      /* logging must never break the phase */
+    }
+    try {
+      console.error(message)
+    } catch {
+      /* ignore */
+    }
+  }
 }
 
 export type { CompressionPorts }

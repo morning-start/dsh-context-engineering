@@ -5,11 +5,13 @@ import {
   apply,
   CompressionAlgorithmRegistry,
   CompressionEngine,
+  createCompressNowTool,
+  createCompressionService,
   DEFAULT_COMPRESSION_POLICY,
   evaluateCompressionPolicy,
+  planSurfaceReplacement,
   readCompressionPolicy,
   windowDigestAlgorithm,
-  createCompressionService,
 } from '../dist/index.js'
 
 const messages = Array.from({ length: 8 }, (_, index) => ({
@@ -103,9 +105,104 @@ test('service registers built-ins, claims the compression writer, and the plugin
     get: (name) => services.get(name),
     provide: (name, value) => services.set(name, value),
   }
-  services.set('contextCore', core)
+  services.set('contextCore', createContextCore())
   apply(ctx, { policy: { triggerRatio: 0.5 } })
   const provided = services.get('contextCompression')
   assert.ok(provided)
   assert.equal(provided.policy.triggerRatio, 0.5)
+})
+
+function fakeSession() {
+  const nodes = [0, 1, 2, 3, 4, 5]
+  const events = new Map(
+    nodes.map((seq) => [
+      seq,
+      seq % 2 === 0
+        ? { type: 'user/message', seq, data: { role: 'user', content: [{ type: 'text', text: `message ${seq} `.repeat(40).trim() }], source: { kind: 'user' } } }
+        : { type: 'assistant/message', seq, data: { message: { role: 'assistant', content: [{ type: 'text', text: `reply ${seq} `.repeat(40).trim() }] } } },
+    ]),
+  )
+  const appends = []
+  return {
+    appends,
+    session: {
+      id: 's',
+      surface: { nodes },
+      eventAt: (seq) => events.get(seq),
+      append: (type, message, options) => {
+        appends.push({ type, message, options })
+      },
+    },
+  }
+}
+
+test('auto compression digests the planned range and replaces it in place with cooldown', async () => {
+  const core = createContextCore()
+  const service = createCompressionService({
+    core,
+    now: () => 1000,
+    config: {
+      policy: { enabled: true, triggerRatio: 0.1, cooldownMs: 60_000, targetRatio: 0.5 },
+      minNetSavingTokens: 0,
+      minNetSavingRatio: 0,
+      keepRecentTurns: 1,
+    },
+  })
+  const { session, appends } = fakeSession()
+  const first = await service.autoCompressSession({ sessionId: 's1', session, usage: { promptTokens: 9000, windowTokens: 10000 } })
+  assert.equal(first.ok, true)
+  assert.equal(first.reason, 'compressed')
+  assert.equal(first.algorithm, 'window-digest')
+  assert.deepEqual(first.replacedSeqs, [0, 1, 2, 3])
+  assert.equal(appends.length, 1)
+  const call = appends[0]
+  assert.equal(call.type, 'user/message')
+  assert.equal(call.message.source.kind, 'dsh-context-compression')
+  assert.equal(call.message.source.form, 'digest')
+  assert.match(call.message.id, /^digest-/)
+  assert.deepEqual(call.options.surfaceOp, { op: 'replace', startSeq: 0, endSeq: 3 })
+  assert.deepEqual(call.options.sourceEventSeqs, [0, 1, 2, 3])
+  assert.match(call.message.content[0].text, /window-digest/)
+
+  const second = await service.autoCompressSession({ sessionId: 's1', session, usage: { promptTokens: 9000, windowTokens: 10000 } })
+  assert.equal(second.ok, false)
+  assert.equal(second.reason, 'cooldown')
+  assert.equal(appends.length, 1)
+  assert.equal(service.recentRuns().length, 2)
+})
+
+test('manual compression tool reads tokenMeter usage and ignores the disabled policy', async () => {
+  const core = createContextCore()
+  const service = createCompressionService({
+    core,
+    now: () => 1,
+    config: { policy: { enabled: false }, minNetSavingTokens: 0, minNetSavingRatio: 0, keepRecentTurns: 1 },
+  })
+  const { session, appends } = fakeSession()
+  const withMeter = {
+    get: (name) => (name === 'tokenMeter' ? { contextPressure: () => ({ pressureTokens: 9000, contextWindow: 10000 }) } : undefined),
+  }
+  const result = await createCompressNowTool(service, withMeter).execute({}, { agent: { id: 's9', session } })
+  assert.equal(result.ok, true)
+  assert.equal(result.reason, 'compressed')
+  assert.equal(appends.length, 1)
+
+  const withoutMeter = createCompressNowTool(service, { get: () => undefined })
+  const noUsage = await withoutMeter.execute({}, { agent: { id: 's9', session } })
+  assert.equal(noUsage.ok, false)
+  assert.equal(noUsage.reason, 'usage-unavailable')
+})
+
+test('surface planning never cuts between a tool call and its result', () => {
+  const events = new Map([
+    [0, { type: 'user/message', seq: 0, data: { role: 'user', content: [{ type: 'text', text: 'u0' }], source: { kind: 'user' } } }],
+    [1, { type: 'assistant/message', seq: 1, data: { message: { role: 'assistant', content: [{ type: 'tool-call', id: 'c1', name: 'read' }, { type: 'text', text: 'calling' }] } } }],
+    [2, { type: 'tool/result', seq: 2, data: { message: { role: 'tool', content: [{ type: 'text', text: 'result' }] } } }],
+    [3, { type: 'user/message', seq: 3, data: { role: 'user', content: [{ type: 'text', text: 'u3' }], source: { kind: 'user' } } }],
+    [4, { type: 'assistant/message', seq: 4, data: { message: { role: 'assistant', content: [{ type: 'text', text: 'a4' }] } } }],
+  ])
+  const session = { surface: { nodes: [0, 1, 2, 3, 4] }, eventAt: (seq) => events.get(seq) }
+  const plan = planSurfaceReplacement(session, { keepRecentTurns: 1 })
+  assert.equal(plan.ok, true)
+  if (plan.ok) assert.deepEqual(plan.shadowedSeqs, [0, 1, 2])
 })

@@ -1,23 +1,30 @@
 /**
  * @morning-start/dsh-context-compression
  *
- * Row 2 of the Context Suite bundle. Provides the `contextCompression` service:
- * algorithm registry, pressure policy, built-in `window-digest` algorithm and
- * the engine. It claims no writer and registers no pre-step phase by default;
- * the host adapter that turns a plan into a session surface replacement is the
- * next migration step (see README).
+ * Row 2 of the Context Suite bundle. Provides the `contextCompression` service,
+ * registers the `compression:auto` phase on contextCore (order 10) and the
+ * `context_compress_now` host tool. Automatic compression replaces history in
+ * place through `session.append(..., { surfaceOp: { op: 'replace' } })`.
  */
 import { CONTEXT_CORE_SERVICE, errorMessage, getService, provideService, type ContextCore, type DshPluginContext } from '@morning-start/dsh-context-core'
 import { createCompressionService, CONTEXT_COMPRESSION_SERVICE } from './service.js'
+import { createCompressNowTool } from './tools.js'
 
 export * from './registry.js'
 export * from './policy.js'
 export * from './algorithms.js'
 export * from './engine.js'
+export * from './session-adapter.js'
+export * from './session-compression.js'
 export * from './service.js'
+export * from './tools.js'
 
 export const name = 'dsh-context-compression'
 export const inject: readonly string[] = ['contextCore']
+
+interface ToolRegistryLike {
+  register?(tool: unknown): unknown
+}
 
 export function apply(ctx: DshPluginContext, config?: unknown): void {
   const core = getService<ContextCore>(ctx, CONTEXT_CORE_SERVICE)
@@ -30,8 +37,20 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
     return
   }
   try {
-    const service = createCompressionService({ core, ...(config !== undefined ? { config } : {}) })
+    const service = createCompressionService({ core, ...(config !== undefined ? { config } : {}), logger: ctx.logger })
     provideService(ctx, CONTEXT_COMPRESSION_SERVICE, service)
+    const tools = getService<ToolRegistryLike>(ctx, 'tools')
+    if (tools !== undefined && typeof tools.register === 'function') {
+      try {
+        tools.register(createCompressNowTool(service, ctx))
+      } catch (error) {
+        try {
+          ctx.logger?.warn?.(`[dsh-context-compression] could not register context_compress_now: ${errorMessage(error)}`)
+        } catch {
+          /* ignore */
+        }
+      }
+    }
   } catch (error) {
     try {
       ctx.logger?.error?.(`[dsh-context-compression] failed to activate: ${errorMessage(error)}`)

@@ -9,8 +9,25 @@ Context Suite 的 row 2，提供 `contextCompression` 服务：
 - `CompressionEngine`：`compress()` 走算法并校验结果（空 digest、未知 seq 均判失败）；`plan()` 是自动路径的完整决策
 - single-writer：`claimWriter()` / `releaseWriter()` 通过 `contextCore.writers` 占用压缩 writer
 
-## 当前未接线
+## 宿主接线
 
-**尚未**注册 `agent/pre-step` phase、**尚未**调用 `session.append(..., { surfaceOp: { op: 'replace', ... } })` 做真实历史替换，也**尚未**注册工具。这部分要等从 `dsh-context-forge` 迁移 `plugin/pre-step.mjs` + 会话状态存储后再接上；在接上之前本包不会自动改动任何会话。
+- `contextCompression` 在 `contextCore` 上注册 `compression:auto` phase（order 10）：读 `session.surface`，按 H/M/T 选安全区间（保护 system/developer 头、最近 `keepRecentTurns` 个真实 user 轮、工具调用与结果的配对，已有 digest 作为折叠边界跳过）；
+- 区间经 `CompressionEngine` 摘要并校验后，通过 `session.append('user/message', digestMessage, { surfaceOp: { op: 'replace', startSeq, endSeq }, sourceEventSeqs })` 原位替换历史；
+- 净省门槛：`droppedTokens = removedTokens - digestTokens` 必须 ≥ `max(minNetSavingTokens, ceil(windowTokens × minNetSavingRatio))`；冷却按会话记录在进程内，重启后清空；
+- 工具 `context_compress_now`（手动，跳过压力与冷却，仍走同一算法/校验/净省）通过 `tokenMeter` 读 usage；`tools` 缺失时只是不注册工具，不影响 phase；
+- 算法拿到的 `keepRecent` 在自动路径默认置 0（尾部保护由 host 的 `keepRecentTurns` 负责），因此自动路径要求算法覆盖整个被选中区间。
 
-配置：`{ policy?: Partial<CompressionPolicy>, algorithmId?: string }`。
+配置：
+
+```ts
+{
+  policy?: Partial<CompressionPolicy>,   // enabled / triggerRatio / cooldownMs / targetRatio
+  algorithmId?: string,
+  algorithmSettings?: Record<string, unknown>,
+  keepRecentTurns?: number,              // 默认 2
+  tailProtectMessages?: number,          // 默认 8
+  minNetSavingTokens?: number,           // 默认 1000
+  minNetSavingRatio?: number,            // 默认 0.02
+  debug?: boolean                        // 自动尝试结果打到日志/stderr，默认 false
+}
+```
