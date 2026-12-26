@@ -25,7 +25,8 @@
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
-    "@morning-start/dsh-context-core": "workspace:^"
+    "@morning-start/dsh-context-core": "workspace:^",
+    "@morning-start/dsh-context-tool-output-sdk": "workspace:^"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

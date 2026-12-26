@@ -1,29 +1,17 @@
-export interface ToolOutputInput {
-  readonly toolName: string
-  readonly text: string
-  readonly meta?: Readonly<Record<string, unknown>>
-}
+import {
+  runToolOutputInterceptor,
+  validateToolOutputInterceptor,
+  type ToolOutputInput,
+  type ToolOutputInterceptor,
+  type ToolOutputResult,
+} from '@morning-start/dsh-context-tool-output-sdk'
 
-export interface ToolOutputResult {
-  readonly text: string
-  readonly changed: boolean
-  readonly notes?: readonly string[]
-}
-
-export interface ToolOutputInterceptor {
-  readonly id: string
-  readonly order: number
-  intercept(input: ToolOutputInput): ToolOutputResult | undefined | void | Promise<ToolOutputResult | undefined | void>
-}
+export type { ToolOutputInput, ToolOutputInterceptor, ToolOutputResult }
 
 export interface PipelineApplyResult {
   readonly text: string
   readonly changed: boolean
   readonly errors: readonly { readonly interceptorId: string; readonly message: string }[]
-}
-
-function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 /** Interceptors run in ascending order; one failure is recorded and skipped. */
@@ -32,9 +20,11 @@ export class ToolOutputPipeline {
   private sequence = 0
 
   register(interceptor: ToolOutputInterceptor): () => void {
-    if (typeof interceptor?.id !== 'string' || interceptor.id.trim() === '') throw new Error('interceptor id must be a non-empty string')
-    if (typeof interceptor.order !== 'number' || !Number.isFinite(interceptor.order)) throw new Error('interceptor order must be a finite number')
-    if (typeof interceptor.intercept !== 'function') throw new Error('interceptor intercept must be a function')
+    const valid = validateToolOutputInterceptor(interceptor)
+    if (!valid.ok) {
+      const first = valid.errors[0]
+      throw new Error(first?.message ?? 'invalid tool-output interceptor')
+    }
     if (this.interceptors.some((entry) => entry.interceptor.id === interceptor.id)) throw new Error(`duplicate interceptor id: ${interceptor.id}`)
     const entry = { interceptor, sequence: this.sequence++ }
     this.interceptors.push(entry)
@@ -56,14 +46,19 @@ export class ToolOutputPipeline {
     let changed = false
     const errors: { interceptorId: string; message: string }[] = []
     for (const interceptor of this.list()) {
-      try {
-        const result = await interceptor.intercept({ toolName: input.toolName, text, ...(input.meta !== undefined ? { meta: input.meta } : {}) })
-        if (result !== undefined && typeof result.text === 'string') {
-          if (result.text !== text) changed = true
-          text = result.text
-        }
-      } catch (error) {
-        errors.push({ interceptorId: interceptor.id, message: describeError(error) })
+      const outcome = await runToolOutputInterceptor(interceptor, {
+        toolName: input.toolName,
+        text,
+        ...(input.meta !== undefined ? { meta: input.meta } : {}),
+      })
+      if (!outcome.ok) {
+        errors.push({ interceptorId: interceptor.id, message: outcome.message })
+        continue
+      }
+      const result = outcome.result
+      if (result !== undefined) {
+        if (result.text !== text) changed = true
+        text = result.text
       }
     }
     return { text, changed, errors }
