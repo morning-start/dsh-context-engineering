@@ -32,7 +32,7 @@
 
 - `packages/context-suite/client.js` 增加统一组件：`ContextCard`、`CapabilityDetail`、`SurfaceHeader`、`HealthCard`，以及两个读模型适配函数 `buildOverviewModels` / `buildSessionModels`。
 - 设置页：改为 5 张入口卡片（压缩、记忆、Provider、工具输出、系统）。压缩、记忆、工具输出卡片内保留配置开关；Provider 卡片显示配置提示；点击卡片进入介绍 + 运行详情 + 原始状态，返回后回到卡片列表。
-- 设置详情增加「配置」区，提供默认压缩算法、压缩触发阈值/目标比例/冷却时间、记忆召回条数/召回预算、工具输出截断字数/行数、Provider 空闲回收的输入与保存；后端经 `/context-suite/api/config` 白名单校验写入（数值范围/整数或算法 id 合法性）并重载 row。
+- 设置详情增加「配置」区，提供默认压缩算法、压缩触发阈值/目标比例/冷却时间、记忆默认范围/默认召回算法、记忆召回条数/召回预算、工具输出截断字数/行数、Provider 空闲回收的输入与保存；后端经 `/context-suite/api/config` 白名单校验写入（数值范围/整数或算法 id/scope 合法性）并重载 row。
 - 侧边栏面板：4 张运行时卡片（压缩、记忆、Provider、工具输出），点击进入详情；不再使用旧的 `SubsystemCard`。
 - 会话 `Context` tab：5 张运行时卡片（上下文用量 + 四个能力），点击进入详情；复制诊断与刷新保留。
 - 三处入口共享卡片/详情组件，但读模型仍分别来自 `/api/overview` 与 `/api/session`；未新增 API，未伪造运行记录。
