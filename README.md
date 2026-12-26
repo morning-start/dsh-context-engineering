@@ -19,7 +19,7 @@ DeepSeek Harness（DSH）的上下文工程套件。
 
 | 包 | 路径 | 角色 | v0 状态 |
 |---|---|---|---|
-| `@morning-start/dsh-context-suite` | `packages/context-suite` | 唯一安装入口 bundle（6 个 Host row）+ `contextSuite` 状态/冲突检测 | 已接线；`GET /context-suite/api` 状态接口 |
+| `@morning-start/dsh-context-suite` | `packages/context-suite` | 唯一安装入口 bundle（6 个 Host row）+ `contextSuite` 状态/冲突检测 | 已接线；`GET /context-suite/api` + 设置页（服务状态、冲突横幅、生效配置，只读） |
 | `@morning-start/dsh-context-core` | `packages/context-core` | 注入协议/仲裁、single-writer、冲突清单、统一 `agent/pre-step` 管线 | 已实现并接线 |
 | `@morning-start/dsh-context-compression` | `packages/context-compression` | 压缩算法注册表、压力策略、内置 `window-digest`、引擎 | 已接线：`compression:auto` phase、`context_compress_now`、surface replace；已做沙盒验证 |
 | `@morning-start/dsh-context-memory` | `packages/context-memory` | claim store（JSON 持久化）、提取/召回注册表、内置 `ruled-extractor` / `lexical-recall`、召回注入 phase | 已接线：`agent/turn-stopping` 提取、`memory_search` / `memory_mark` / `memory_extract_now`；已做沙盒验证 |
@@ -55,6 +55,7 @@ dsh_project_check packages/context-suite
 - tools/post-execute：mock 模型让 agent 调 `read` 读一个 443,889 字节 / 5000 行的文件；`context-tool-output` 把工具结果截到 40,060 字符（含 `tool output truncated: 14188 chars / 152 lines omitted` 标记），下一轮模型请求里看到的就是截断后的内容。
 - Context Mode 外置：在沙盒配置里开启 `contextMode.enabled` 并把 `serverName` 指向本地探针 MCP 后，`read` 的 54,188 字节结果经 `mcp__probe__ctx_index` 索引，下一轮模型请求里的工具结果变成 300 字符指针（指向 `mcp__probe__ctx_search`，不再携带全文）。
 - context-provider：在沙盒 headless profile 里补上 `mcp-manager` / `credentials` row 后，内联 `probe` provider 经 `mcpClientHost` 挂载本地 stdio MCP server；第 2 步模型请求的工具列表出现 `mcp__probe__echo`，agent 调用它并收到 `echo:provider-probe-ok`，随后 provider 正常 dispose。
+- suite 设置页：浏览器打开沙盒「设置 → Context Suite」，页面从 `/context-suite/api` 读到 5 个服务就绪、phase `compression:auto@10` / `memory:recall@20`、活动插件数量和生效配置；临时插入一个名为 `dsh-context-enhance` 的 dummy row 后，API 报出冲突且页面出现红色「检测到写入冲突」横幅（含 competing 插件与原因），移除后恢复无冲突。
 - 沙盒实测暴露并修复：memory / compression / tool-output 在插件 apply 时 `tools` 服务可能尚未激活，直接 `get('tools')` 会静默漏注册工具；改用 `ctx.inject(['tools'])` 等待后，模型请求的工具列表确认出现 `context_compress_now`、`memory_search`、`memory_mark`、`memory_extract_now`。
 - 沙盒实测暴露并修复：注入的 `user/message` 与 digest 消息必须带 `id`，否则持久化的 session 在 `--session-id` 恢复时校验失败（`lacks an identified message`）。
 - 需要真实模型能力时在沙盒里配一次 model；全局测试模型目前只有 refs、没有 `magpie` 私有记录，沙盒不会自动带上真实 key。
@@ -62,7 +63,7 @@ dsh_project_check packages/context-suite
 ## 尚未完成（下一步）
 
 1. **补 context-provider 的 skills 驱动**：skills-only provider 目前明确失败 `skills-driver-unavailable`；MCP 驱动、内置 MCP 清单与空闲回收已接线；
-2. **suite 设置页 / 冲突提示 UI**（状态 API 已有，页面/设置读写还没做）；
+2. **suite 设置写入与冲突操作**（设置页已能展示服务状态、冲突与生效配置；页面仍只读，改写配置/一键禁用 competing 插件还没做）；
 3. **迁移两个旧项目剩余实现**：forge 的 model 压缩器与更多记忆提取器、lighten 的 provider 剩余驱动（skills 之外）；
 4. **长会话与多模型验证**：当前沙盒数据面用本地 mock OpenAI 验证，真实模型下的长对话行为还没跑；
 5. **发布前打包决策**：SDK 与内部实现包当前 `private`，不单独发版；bundle 发布需要决定依赖内联/打包策略。
