@@ -124,6 +124,9 @@ window.__ModuleLoader__.load({
       truncateHead: '保留头部',
       truncateTail: '保留尾部',
       truncateHeadTail: '保留头尾',
+      recallPriority: '召回优先级',
+      contextReplaceTriggerBytes: 'Context Mode 替换阈值 (bytes)',
+      contextErrorPreviewChars: 'Context Mode 错误预览 (chars)',
     }
     const en = {
       title: 'Context Suite',
@@ -239,6 +242,9 @@ window.__ModuleLoader__.load({
       truncateHead: 'Keep head',
       truncateTail: 'Keep tail',
       truncateHeadTail: 'Keep head and tail',
+      recallPriority: 'Recall priority',
+      contextReplaceTriggerBytes: 'Context Mode replace threshold (bytes)',
+      contextErrorPreviewChars: 'Context Mode error preview (chars)',
     }
 
     const styles = {
@@ -1016,6 +1022,7 @@ window.__ModuleLoader__.load({
       }
       const compressionPolicy = compression && asRecord(compression.policy)
       const toolTruncate = toolConfig && asRecord(toolConfig.truncate)
+      const toolContextMode = toolConfig && asRecord(toolConfig.contextMode)
       const compressionAlgorithms = compression && Array.isArray(compression.algorithms)
         ? compression.algorithms.map((entry) => {
             const record = asRecord(entry)
@@ -1143,6 +1150,18 @@ window.__ModuleLoader__.load({
                 t,
               }),
               h(NumberSetting, {
+                label: t('recallPriority'),
+                value: Number(memoryConfig && memoryConfig.recallPriority !== undefined ? memoryConfig.recallPriority : 20),
+                min: -10000,
+                max: 10000,
+                step: 1,
+                integer: true,
+                busy: busy === 'config:memory.recallPriority',
+                disabled: busy !== null,
+                onSave: (value) => saveConfig('memory.recallPriority', value),
+                t,
+              }),
+              h(NumberSetting, {
                 label: t('recallBudgetTokens'),
                 value: Number(memoryConfig && memoryConfig.recallBudgetTokens !== undefined ? memoryConfig.recallBudgetTokens : 800),
                 min: 1,
@@ -1183,6 +1202,30 @@ window.__ModuleLoader__.load({
                 busy: busy === 'config:toolOutput.truncateMode',
                 disabled: busy !== null,
                 onSave: (value) => saveConfig('toolOutput.truncateMode', value),
+                t,
+              }),
+              h(NumberSetting, {
+                label: t('contextReplaceTriggerBytes'),
+                value: Number(toolContextMode && toolContextMode.replaceTriggerBytes !== undefined ? toolContextMode.replaceTriggerBytes : 4096),
+                min: 1,
+                max: 10000000,
+                step: 1024,
+                integer: true,
+                busy: busy === 'config:toolOutput.contextReplaceTriggerBytes',
+                disabled: busy !== null,
+                onSave: (value) => saveConfig('toolOutput.contextReplaceTriggerBytes', value),
+                t,
+              }),
+              h(NumberSetting, {
+                label: t('contextErrorPreviewChars'),
+                value: Number(toolContextMode && toolContextMode.errorPreviewChars !== undefined ? toolContextMode.errorPreviewChars : 300),
+                min: 0,
+                max: 100000,
+                step: 50,
+                integer: true,
+                busy: busy === 'config:toolOutput.contextErrorPreviewChars',
+                disabled: busy !== null,
+                onSave: (value) => saveConfig('toolOutput.contextErrorPreviewChars', value),
                 t,
               }),
               h(NumberSetting, {

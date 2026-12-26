@@ -371,6 +371,39 @@ test('settings write and conflict disable update row config/disabled through the
   assert.equal(badTruncateMode.statusCode, 400)
   assert.equal(JSON.parse(badTruncateMode.body).error.code, 'suite/invalid-value')
 
+  const priority = await call('POST', `${SUITE_API_PATH}/config?setting=memory.recallPriority&value=-5`)
+  assert.equal(priority.statusCode, 200)
+  assert.deepEqual(updates.at(-1), {
+    entryId: 'dsh-context-memory',
+    config: { recall: { limit: 7, priority: -5 }, extractOnTurnEnd: true },
+  })
+
+  const badPriority = await call('POST', `${SUITE_API_PATH}/config?setting=memory.recallPriority&value=10001`)
+  assert.equal(badPriority.statusCode, 400)
+  assert.equal(JSON.parse(badPriority.body).error.code, 'suite/invalid-value')
+
+  const replaceTrigger = await call('POST', `${SUITE_API_PATH}/config?setting=toolOutput.contextReplaceTriggerBytes&value=8192`)
+  assert.equal(replaceTrigger.statusCode, 200)
+  assert.deepEqual(updates.at(-1), {
+    entryId: 'dsh-context-tool-output',
+    config: { contextMode: { replaceTriggerBytes: 8192 } },
+  })
+
+  const errorPreview = await call('POST', `${SUITE_API_PATH}/config?setting=toolOutput.contextErrorPreviewChars&value=0`)
+  assert.equal(errorPreview.statusCode, 200)
+  assert.deepEqual(updates.at(-1), {
+    entryId: 'dsh-context-tool-output',
+    config: { contextMode: { errorPreviewChars: 0 } },
+  })
+
+  const badTrigger = await call('POST', `${SUITE_API_PATH}/config?setting=toolOutput.contextReplaceTriggerBytes&value=0`)
+  assert.equal(badTrigger.statusCode, 400)
+  assert.equal(JSON.parse(badTrigger.body).error.code, 'suite/invalid-value')
+
+  const badPreview = await call('POST', `${SUITE_API_PATH}/config?setting=toolOutput.contextErrorPreviewChars&value=-1`)
+  assert.equal(badPreview.statusCode, 400)
+  assert.equal(JSON.parse(badPreview.body).error.code, 'suite/invalid-value')
+
   const unknownConfig = await call('POST', `${SUITE_API_PATH}/config?setting=memory.unknown&value=1`)
   assert.equal(unknownConfig.statusCode, 400)
   assert.equal(JSON.parse(unknownConfig.body).error.code, 'suite/unknown-config')

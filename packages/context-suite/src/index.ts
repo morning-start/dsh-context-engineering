@@ -256,6 +256,16 @@ const CONFIG_PATCHES: Readonly<Record<string, SuiteConfigPatch>> = Object.freeze
       section(config, 'recall')['budgetTokens'] = value
     },
   },
+  'memory.recallPriority': {
+    rowId: 'dsh-context-memory',
+    rowName: '@morning-start/dsh-context-memory',
+    min: -10_000,
+    max: 10_000,
+    integer: true,
+    apply: (config, value) => {
+      section(config, 'recall')['priority'] = value
+    },
+  },
   'toolOutput.maxChars': {
     rowId: 'dsh-context-tool-output',
     rowName: '@morning-start/dsh-context-tool-output',
@@ -274,6 +284,26 @@ const CONFIG_PATCHES: Readonly<Record<string, SuiteConfigPatch>> = Object.freeze
     integer: true,
     apply: (config, value) => {
       section(config, 'truncate')['maxLines'] = value
+    },
+  },
+  'toolOutput.contextReplaceTriggerBytes': {
+    rowId: 'dsh-context-tool-output',
+    rowName: '@morning-start/dsh-context-tool-output',
+    min: 1,
+    max: 10_000_000,
+    integer: true,
+    apply: (config, value) => {
+      section(config, 'contextMode')['replaceTriggerBytes'] = value
+    },
+  },
+  'toolOutput.contextErrorPreviewChars': {
+    rowId: 'dsh-context-tool-output',
+    rowName: '@morning-start/dsh-context-tool-output',
+    min: 0,
+    max: 100_000,
+    integer: true,
+    apply: (config, value) => {
+      section(config, 'contextMode')['errorPreviewChars'] = value
     },
   },
   'provider.idleMs': {
