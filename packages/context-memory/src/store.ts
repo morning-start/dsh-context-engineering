@@ -9,6 +9,10 @@ import { isClaimVisible } from '@morning-start/dsh-context-memory-sdk'
 export interface InMemoryClaimStoreOptions {
   readonly now?: () => number
   readonly idFactory?: (sequence: number) => string
+  /** Claims loaded from durable storage on start. Initial load never triggers onChange. */
+  readonly initialClaims?: readonly Claim[]
+  /** Called after every mutation with the full claim list (used to persist). */
+  readonly onChange?: (claims: readonly Claim[]) => void
 }
 
 /**
@@ -24,10 +28,23 @@ export class InMemoryClaimStore implements ClaimStorePort {
   private sequence = 0
   private readonly now: () => number
   private readonly idFactory: (sequence: number) => string
+  private readonly onChange: ((claims: readonly Claim[]) => void) | undefined
 
   constructor(options: InMemoryClaimStoreOptions = {}) {
     this.now = options.now ?? (() => Date.now())
     this.idFactory = options.idFactory ?? ((sequence) => `claim-${sequence}`)
+    this.onChange = options.onChange
+    for (const claim of options.initialClaims ?? []) {
+      if (typeof claim?.id === 'string' && claim.id !== '') this.claims.set(claim.id, Object.freeze({ ...claim }))
+    }
+  }
+
+  private notify(): void {
+    try {
+      this.onChange?.(this.list())
+    } catch {
+      /* persistence failure must not break memory operations */
+    }
   }
 
   nextId(): string {
@@ -60,6 +77,7 @@ export class InMemoryClaimStore implements ClaimStorePort {
     if (typeof claim.text !== 'string' || claim.text.trim() === '') throw new Error('claim text must be a non-empty string')
     const stored = Object.freeze({ ...claim, updatedAt: this.now() })
     this.claims.set(claim.id, stored)
+    this.notify()
     return stored
   }
 
@@ -68,6 +86,7 @@ export class InMemoryClaimStore implements ClaimStorePort {
     if (existing === undefined) return undefined
     const next = Object.freeze({ ...existing, ...patch, id, updatedAt: this.now() })
     this.claims.set(id, next)
+    this.notify()
     return next
   }
 
@@ -76,11 +95,14 @@ export class InMemoryClaimStore implements ClaimStorePort {
   }
 
   delete(id: string): boolean {
-    return this.claims.delete(id)
+    const removed = this.claims.delete(id)
+    if (removed) this.notify()
+    return removed
   }
 
   clear(): void {
     this.claims.clear()
+    this.notify()
   }
 }
 

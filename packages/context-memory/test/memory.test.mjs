@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createContextCore } from '@morning-start/dsh-context-core'
 import {
   apply,
@@ -102,9 +105,80 @@ test('plugin row provides contextMemory and hooks the core phase', () => {
     get: (name) => services.get(name),
     provide: (name, value) => services.set(name, value),
   }
-  apply(ctx, {})
+  apply(ctx, { persist: false })
   const service = services.get('contextMemory')
   assert.ok(service)
   assert.equal(service.listClaims().length, 0)
   assert.ok(core.listPhases().some((phase) => phase.id === 'memory:recall'))
+})
+
+test('claims persist to disk, reload on a new host, and turn-stopping extraction deduplicates', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-context-memory-'))
+  const file = join(dir, 'claims.json')
+  try {
+    const host = () => {
+      const services = new Map()
+      const listeners = new Map()
+      services.set('contextCore', createContextCore())
+      const ctx = {
+        get: (name) => services.get(name),
+        provide: (name, value) => services.set(name, value),
+        on: (event, listener) => listeners.set(event, listener),
+      }
+      apply(ctx, { persist: true, storagePath: file })
+      return { services, listeners }
+    }
+    const first = host()
+    const service = first.services.get('contextMemory')
+    const payload = {
+      agent: {
+        id: 's1',
+        session: {
+          snapshotEvents: () => [
+            { type: 'user/message', seq: 1, data: { role: 'user', content: [{ type: 'text', text: '必须使用 pnpm 跑测试' }], source: { kind: 'user' } } },
+            { type: 'user/message', seq: 2, data: { role: 'user', content: [{ type: 'text', text: '普通聊天' }], source: { kind: 'user' } } },
+            { type: 'user/message', seq: 3, data: { role: 'user', content: [{ type: 'text', text: 'runtime context' }], source: { kind: 'runtime-context' } } },
+          ],
+        },
+      },
+    }
+    await first.listeners.get('agent/turn-stopping')(payload)
+    assert.equal(service.listClaims().length, 1)
+    assert.equal(service.listClaims()[0].text, '必须使用 pnpm 跑测试')
+    assert.ok(existsSync(file))
+
+    await first.listeners.get('agent/turn-stopping')(payload)
+    assert.equal(service.listClaims().length, 1, 'same text in the same scope is not stored twice')
+
+    const second = host()
+    const reloaded = second.services.get('contextMemory')
+    assert.equal(reloaded.listClaims().length, 1)
+    assert.equal(reloaded.listClaims()[0].kind, 'rule')
+    assert.equal(reloaded.listClaims()[0].recordedBy.algorithm, 'ruled-extractor')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('memory tools search, mark and extract through the tools registry', async () => {
+  const services = new Map()
+  const tools = []
+  services.set('contextCore', createContextCore())
+  services.set('tools', { register: (tool) => { tools.push(tool); return () => undefined } })
+  const ctx = { get: (name) => services.get(name), provide: (name, value) => services.set(name, value) }
+  apply(ctx, { persist: false })
+  const service = services.get('contextMemory')
+  assert.deepEqual(tools.map((tool) => tool.name), ['memory_search', 'memory_mark', 'memory_extract_now'])
+
+  const claim = service.remember({ text: 'always use pnpm', kind: 'rule' })
+  const search = tools.find((tool) => tool.name === 'memory_search')
+  const found = await search.execute({ query: 'pnpm' })
+  assert.equal(found.ok, true)
+  assert.equal(found.claims[0].id, claim.id)
+
+  const mark = tools.find((tool) => tool.name === 'memory_mark')
+  const marked = await mark.execute({ id: claim.id, state: 'invalidated' })
+  assert.equal(marked.ok, true)
+  assert.equal(marked.claim.state, 'invalidated')
+  assert.equal((await service.recall({ query: 'pnpm' })).length, 0)
 })

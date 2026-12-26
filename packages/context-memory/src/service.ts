@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { estimateTokens, makeInjection, type ContextCore, type Injection, type WriterClaim } from '@morning-start/dsh-context-core'
 import {
   runMemoryExtractor,
@@ -31,6 +32,8 @@ export interface MemoryServiceConfig {
   readonly defaultScopeKey: string
   readonly extractorId: string | null
   readonly recallerId: string | null
+  /** Extract and store new claims when a turn ends (default true). */
+  readonly extractOnTurnEnd: boolean
 }
 
 function intOr(value: unknown, fallback: number, min: number, max: number): number {
@@ -56,6 +59,7 @@ export function readMemoryServiceConfig(input: unknown): MemoryServiceConfig {
     defaultScopeKey,
     extractorId,
     recallerId,
+    extractOnTurnEnd: typeof raw['extractOnTurnEnd'] === 'boolean' ? (raw['extractOnTurnEnd'] as boolean) : true,
   }
 }
 
@@ -111,6 +115,8 @@ export interface MemoryService {
   extract(input: ExtractInput): Promise<ExtractOutcome>
   /** Extract and write the drafts as claims; each stored claim records which extractor produced it. */
   ingest(input: ExtractInput): Promise<IngestOutcome>
+  /** Like ingest, but skips drafts whose text already exists in the same scope. */
+  ingestUnique(input: ExtractInput): Promise<IngestOutcome>
   recall(input: RecallInput): Promise<readonly RecallHit[]>
   /** Ready-to-inject recall message, or null when nothing matched / recall is disabled. */
   recallInjection(query: string, scopeKey?: string): Promise<Injection | null>
@@ -208,6 +214,35 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
       return { ok: true, added }
     },
 
+    async ingestUnique(input: ExtractInput): Promise<IngestOutcome> {
+      const outcome = await service.extract(input)
+      if (!outcome.ok || outcome.extractor === undefined) {
+        return { ok: false, added: [], ...(outcome.error !== undefined ? { error: outcome.error } : {}) }
+      }
+      const scope = input.scopeKey ?? config.defaultScopeKey
+      const keyOf = (scopeKey: string, text: string): string => `${scopeKey}|${text.replace(/\s+/g, ' ').trim().toLowerCase()}`
+      const existing = new Set(store.list().map((claim) => keyOf(claim.scopeKey, claim.text)))
+      const added: Claim[] = []
+      for (const draft of outcome.claims) {
+        const draftScope = draft.scopeKey ?? scope
+        const key = keyOf(draftScope, draft.text)
+        if (existing.has(key)) continue
+        existing.add(key)
+        added.push(
+          service.remember({
+            text: draft.text,
+            kind: draft.kind ?? 'rule',
+            scopeKey: draftScope,
+            ...(draft.pinned !== undefined ? { pinned: draft.pinned } : {}),
+            ...(draft.support !== undefined ? { support: draft.support } : {}),
+            ...(draft.tags !== undefined ? { tags: draft.tags } : {}),
+            recordedBy: { algorithm: outcome.extractor.id, version: outcome.extractor.version },
+          }),
+        )
+      }
+      return { ok: true, added }
+    },
+
     async recall(input: RecallInput): Promise<readonly RecallHit[]> {
       const recaller = registry.selectRecaller(input.recallerId ?? config.recallerId)
       if (recaller === undefined) return []
@@ -247,6 +282,8 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
       if (claimIds.length === 0) return null
       return makeInjection({
         slot: 'memory:recall',
+        // Host user/message events need a stable message id; without it the persisted session fails validation.
+        id: `recall-${randomUUID()}`,
         kind: 'dsh-context-memory',
         form: 'recall',
         priority: config.recallPriority,

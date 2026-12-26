@@ -8,8 +8,24 @@ Context Suite 的 row 3，提供 `contextMemory` 服务，并在 `contextCore` �
 - **召回注入**：`recallInjection()` 生成 `slot: memory:recall` / `kind: dsh-context-memory` / `priority: 20` / `placement: append` 的注入，由 core 统一仲裁
 - **single-writer**：`claimWriter()` / `releaseWriter()` 占用 memory writer
 
-## 当前未接线
+## 宿主接线
 
-v0 的 store 是进程内的，**重启即丢**；**尚未**在 turn 结束时自动提取（`agent/turn-stopping` 还没接），也**尚未**注册 `memory_search` / `memory_mark` 等工具。持久化与自动提取从 `dsh-context-forge` 迁移后接上。
+- **持久化**：默认写入 `<DSH_HOME>/context-suite/memory/claims.json`（原子写）；插件启动时读回，重启不丢；`persist: false` 关闭，`storagePath` 可覆盖路径；
+- **自动提取**：`agent/turn-stopping` 时读取会话的 user 消息，用 `ruled-extractor` 提取并按「scope + 归一化文本」去重后写入；
+- **召回注入**：`memory:recall` phase 在 `agent/pre-step` 里注入；注入的 user 消息带唯一 `id`（否则持久化 session 恢复校验会失败；digest 消息同理）；
+- **工具**：`memory_search`（召回查询）、`memory_mark`（改 claim 状态）、`memory_extract_now`（对当前会话立即提取一次）；
+- 本包仍不接入 DSH 之外的 provider / 长程记忆驱动。
 
-配置：`{ scopeKey?, extractorId?, recallerId?, recall?: { enabled?, limit?, budgetTokens?, priority? } }`。
+配置：
+
+```ts
+{
+  scopeKey?: string,
+  extractorId?: string,
+  recallerId?: string,
+  recall?: { enabled?: boolean, limit?: number, budgetTokens?: number, priority?: number },
+  extractOnTurnEnd?: boolean,  // 默认 true
+  persist?: boolean,           // 默认 true
+  storagePath?: string         // 默认 <DSH_HOME>/context-suite/memory/claims.json
+}
+```
