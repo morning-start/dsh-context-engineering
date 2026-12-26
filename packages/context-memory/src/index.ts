@@ -97,7 +97,24 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
     }
 
     const tools = getService<ToolRegistryLike>(ctx, 'tools')
-    if (tools !== undefined && typeof tools.register === 'function') registerMemoryTools(ctx, service, tools)
+    const mount = (target: DshPluginContext): void => {
+      const registry = getService<ToolRegistryLike>(target, 'tools') ?? tools
+      if (registry !== undefined && typeof registry.register === 'function') registerMemoryTools(ctx, service, registry)
+    }
+    if (typeof ctx.inject === 'function') {
+      try {
+        // The tools service may activate after this row; wait for it so memory tools are not silently skipped.
+        ctx.inject(['tools'], (target) => mount(target))
+      } catch (error) {
+        try {
+          ctx.logger?.warn?.(`[dsh-context-memory] could not wait for tools service: ${errorMessage(error)}`)
+        } catch {
+          /* ignore */
+        }
+      }
+    } else {
+      mount(ctx)
+    }
   } catch (error) {
     try {
       ctx.logger?.error?.(`[dsh-context-memory] failed to activate: ${errorMessage(error)}`)

@@ -206,3 +206,21 @@ test('surface planning never cuts between a tool call and its result', () => {
   assert.equal(plan.ok, true)
   if (plan.ok) assert.deepEqual(plan.shadowedSeqs, [0, 1, 2])
 })
+
+test('compress tool waits for a tools service that activates after the row', () => {
+  const core = createContextCore()
+  const services = new Map([['contextCore', core]])
+  const deferred = []
+  const tools = []
+  const ctx = {
+    get: (name) => services.get(name),
+    provide: (name, value) => services.set(name, value),
+    inject: (_deps, callback) => {
+      deferred.push(callback)
+    },
+  }
+  apply(ctx, {})
+  services.set('tools', { register: (tool) => { tools.push(tool) } })
+  for (const callback of deferred) callback({ get: (name) => services.get(name), provide: (name, value) => services.set(name, value) })
+  assert.deepEqual(tools.map((tool) => tool.name), ['context_compress_now'])
+})

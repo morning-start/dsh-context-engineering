@@ -40,9 +40,11 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
     const service = createCompressionService({ core, ...(config !== undefined ? { config } : {}), logger: ctx.logger })
     provideService(ctx, CONTEXT_COMPRESSION_SERVICE, service)
     const tools = getService<ToolRegistryLike>(ctx, 'tools')
-    if (tools !== undefined && typeof tools.register === 'function') {
+    const mount = (target: DshPluginContext): void => {
+      const registry = getService<ToolRegistryLike>(target, 'tools') ?? tools
+      if (registry === undefined || typeof registry.register !== 'function') return
       try {
-        tools.register(createCompressNowTool(service, ctx))
+        registry.register(createCompressNowTool(service, ctx))
       } catch (error) {
         try {
           ctx.logger?.warn?.(`[dsh-context-compression] could not register context_compress_now: ${errorMessage(error)}`)
@@ -50,6 +52,20 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
           /* ignore */
         }
       }
+    }
+    if (typeof ctx.inject === 'function') {
+      try {
+        // The tools service may activate after this row; wait for it so the manual compress tool is not silently skipped.
+        ctx.inject(['tools'], (target) => mount(target))
+      } catch (error) {
+        try {
+          ctx.logger?.warn?.(`[dsh-context-compression] could not wait for tools service: ${errorMessage(error)}`)
+        } catch {
+          /* ignore */
+        }
+      }
+    } else {
+      mount(ctx)
     }
   } catch (error) {
     try {

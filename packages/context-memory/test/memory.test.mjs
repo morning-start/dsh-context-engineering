@@ -182,3 +182,21 @@ test('memory tools search, mark and extract through the tools registry', async (
   assert.equal(marked.claim.state, 'invalidated')
   assert.equal((await service.recall({ query: 'pnpm' })).length, 0)
 })
+
+test('memory tools wait for a tools service that activates after the row', () => {
+  const services = new Map()
+  services.set('contextCore', createContextCore())
+  const deferred = []
+  const tools = []
+  const ctx = {
+    get: (name) => services.get(name),
+    provide: (name, value) => services.set(name, value),
+    inject: (_deps, callback) => {
+      deferred.push(callback)
+    },
+  }
+  apply(ctx, { persist: false })
+  services.set('tools', { register: (tool) => { tools.push(tool) } })
+  for (const callback of deferred) callback({ get: (name) => services.get(name), provide: (name, value) => services.set(name, value) })
+  assert.deepEqual(tools.map((tool) => tool.name), ['memory_search', 'memory_mark', 'memory_extract_now'])
+})
