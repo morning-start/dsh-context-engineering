@@ -484,7 +484,11 @@ export function buildSuiteSessionSnapshot(ctx: DshPluginContext, sessionId: stri
     usageUnavailable: true,
     compression: {
       available: details['compression'] !== null && details['compression'] !== undefined,
-      algorithmId: typeof compression['algorithmId'] === 'string' ? compression['algorithmId'] : null,
+      algorithmId: typeof compression['algorithmId'] === 'string'
+        ? compression['algorithmId']
+        : Array.isArray(compression['algorithms']) && compression['algorithms'].length > 0
+          ? recordOf(compression['algorithms'][0])['id'] ?? null
+          : null,
       runs,
     },
     memory: {
