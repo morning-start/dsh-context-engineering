@@ -31,6 +31,8 @@ export interface ProviderService {
   stopProvider(id: string): Promise<boolean>
   stopAll(): Promise<readonly string[]>
   idleSweep(now?: number): Promise<readonly string[]>
+  /** Providers touched by this session (from startProvider's session context). */
+  sessionProviders(sessionId: string): readonly ProviderStatusEntry[]
   status(): {
     readonly version: string
     readonly idleMs: number
@@ -44,6 +46,16 @@ export interface ProviderService {
       readonly lastError: string | null
     }[]
   }
+}
+
+export interface ProviderStatusEntry {
+  readonly id: string
+  readonly title: string
+  readonly scope: string
+  readonly state: string
+  readonly hasMcp: boolean
+  readonly skillCount: number
+  readonly lastError: string | null
 }
 
 export interface CreateProviderServiceOptions {
@@ -62,6 +74,31 @@ export function createProviderService(options: CreateProviderServiceOptions = {}
     ...(options.driver !== undefined ? { driver: options.driver } : {}),
     ...(options.now !== undefined ? { now: options.now } : {}),
   })
+  const providersBySession = new Map<string, Set<string>>()
+  const rememberSessionProvider = (sessionId: string | undefined, providerId: string): void => {
+    if (sessionId === undefined || sessionId === '') return
+    let ids = providersBySession.get(sessionId)
+    if (ids === undefined) {
+      ids = new Set<string>()
+      providersBySession.set(sessionId, ids)
+    }
+    ids.add(providerId)
+    if (providersBySession.size > 100) {
+      const oldest = providersBySession.keys().next().value
+      if (oldest !== undefined) providersBySession.delete(oldest)
+    }
+  }
+  const statusOf = (): readonly ProviderStatusEntry[] => {
+    const instances = new Map(lifecycle.snapshot().map((instance) => [instance.id, instance]))
+    return registry.summaries().map((summary) => {
+      const instance = instances.get(summary.id)
+      return {
+        ...summary,
+        state: instance?.state ?? lifecycle.stateOf(summary.id),
+        lastError: instance?.lastError ?? null,
+      }
+    })
+  }
 
   return {
     version: PROVIDER_SERVICE_VERSION,
@@ -69,24 +106,22 @@ export function createProviderService(options: CreateProviderServiceOptions = {}
     lifecycle,
     registerProvider: (pack) => registry.register(pack),
     unregisterProvider: (id) => registry.unregister(id),
-    startProvider: (id, context) => lifecycle.ensureStarted(id, context),
+    startProvider: (id, context) => {
+      rememberSessionProvider(context.sessionId, id)
+      return lifecycle.ensureStarted(id, context)
+    },
     stopProvider: (id) => lifecycle.stop(id),
     stopAll: () => lifecycle.stopAll(),
     idleSweep: (now) => lifecycle.idleSweep(now),
+    sessionProviders: (sessionId: string): readonly ProviderStatusEntry[] => {
+      const ids = providersBySession.get(sessionId)
+      if (ids === undefined) return []
+      return statusOf().filter((provider) => ids.has(provider.id))
+    },
     status: () => ({
       version: PROVIDER_SERVICE_VERSION,
       idleMs: config.idleMs,
-      providers: (() => {
-        const instances = new Map(lifecycle.snapshot().map((instance) => [instance.id, instance]))
-        return registry.summaries().map((summary) => {
-          const instance = instances.get(summary.id)
-          return {
-            ...summary,
-            state: instance?.state ?? lifecycle.stateOf(summary.id),
-            lastError: instance?.lastError ?? null,
-          }
-        })
-      })(),
+      providers: statusOf(),
     }),
   }
 }

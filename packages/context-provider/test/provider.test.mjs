@@ -93,6 +93,19 @@ test('lifecycle: scope mismatch fails without calling the driver; idle sweep sto
   assert.equal(stopped.length, 1)
 })
 
+test('provider service records which sessions touched a provider', async () => {
+  const driver = {
+    start: () => ({ ok: true, handle: 'h' }),
+    stop: () => {},
+  }
+  const service = createProviderService({ driver })
+  service.registerProvider(pack('codegraph'))
+  await service.startProvider('codegraph', { scope: 'project', sessionId: 's1' })
+  assert.deepEqual(service.sessionProviders('s1').map((provider) => provider.id), ['codegraph'])
+  assert.equal(service.sessionProviders('s1')[0].state, 'ready')
+  assert.deepEqual(service.sessionProviders('s2'), [])
+})
+
 test('plugin row provides contextProvider service', () => {
   const services = new Map()
   const ctx = { provide: (name, value) => services.set(name, value), get: (name) => services.get(name) }

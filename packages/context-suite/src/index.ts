@@ -472,7 +472,9 @@ export function buildSuiteSessionSnapshot(ctx: DshPluginContext, sessionId: stri
   }
   const memoryActivity = typeof memoryService?.sessionActivity === 'function' ? memoryService.sessionActivity(sessionId) : null
 
-  const providerRows = Array.isArray(provider['providers']) ? provider['providers'] : []
+  const providerService = getService<{ sessionProviders?(sessionId: string): readonly unknown[] }>(ctx, CONTEXT_PROVIDER_SERVICE)
+  const touchedProviders = typeof providerService?.sessionProviders === 'function' ? providerService.sessionProviders(sessionId) : []
+  const providerRows = touchedProviders.length > 0 ? touchedProviders : Array.isArray(provider['providers']) ? provider['providers'] : []
   const toolOutputService = getService<{ sessionStats?(sessionId: string): unknown }>(ctx, CONTEXT_TOOL_OUTPUT_SERVICE)
   const sessionToolStats = typeof toolOutputService?.sessionStats === 'function' ? toolOutputService.sessionStats(sessionId) : null
   const toolConfig = recordOf(toolOutput['config'])
@@ -510,7 +512,7 @@ export function buildSuiteSessionSnapshot(ctx: DshPluginContext, sessionId: stri
     provider: {
       available: details['provider'] !== null && details['provider'] !== undefined,
       providers: providerRows,
-      sessionScoped: false,
+      sessionScoped: touchedProviders.length > 0,
     },
     toolOutput: {
       available: details['toolOutput'] !== null && details['toolOutput'] !== undefined,

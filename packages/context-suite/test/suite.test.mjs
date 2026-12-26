@@ -178,6 +178,10 @@ test('session endpoint exposes real usage, memory activity and per-session tool-
   applyCore(host.ctx, { injectionBudgetTokens: 300 })
   applyCompression(host.ctx, {})
   applyMemory(host.ctx, { persist: false })
+  applyProvider(host.ctx, {
+    autoStart: false,
+    providers: [{ id: 'probe', title: 'Probe', scope: 'session', mcp: { transport: 'stdio', command: 'node' } }],
+  })
   applyToolOutput(host.ctx, {})
   applySuite(host.ctx)
   host.services.set('tokenMeter', { contextPressure: () => ({ pressureTokens: 120, contextWindow: 1000 }) })
@@ -197,6 +201,11 @@ test('session endpoint exposes real usage, memory activity and per-session tool-
     text: 'x'.repeat(500),
     meta: { agent: { id: 's1' } },
   })
+  host.services.set('mcpClientHost', {
+    validate: (input) => input,
+    mount: () => ({ ready: Promise.resolve({}), dispose: async () => {} }),
+  })
+  await host.services.get('contextProvider').startProvider('probe', { scope: 'session', sessionId: 's1' })
 
   const handler = createSuiteStatusHandler(host.services.get(CONTEXT_SUITE_SERVICE), host.ctx)
   const res = { statusCode: 0, headers: {}, body: '', setHeader(name, value) { this.headers[name] = value }, end(body) { this.body = body } }
@@ -210,6 +219,8 @@ test('session endpoint exposes real usage, memory activity and per-session tool-
   assert.ok(payload.memory.lastRecall.hits >= 1)
   assert.equal(payload.toolOutput.sessionScoped, true)
   assert.ok(payload.toolOutput.stats.processed >= 1)
+  assert.equal(payload.provider.sessionScoped, true)
+  assert.deepEqual(payload.provider.providers.map((provider) => provider.id), ['probe'])
 })
 
 test('settings write and conflict disable update row config/disabled through the loader', async () => {
