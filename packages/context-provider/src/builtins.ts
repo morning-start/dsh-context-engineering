@@ -1,0 +1,114 @@
+import { defineProviderPack, type ProviderPack } from '@morning-start/dsh-context-provider-sdk'
+
+/**
+ * Optional built-in provider catalog, carried over from the former
+ * dsh-context-enhance provider manifests. None of these is mounted unless the
+ * user lists its id in `providers` (or passes the manifest inline).
+ * Entries that are skills-only upstream are omitted until the host has a
+ * skills driver.
+ */
+function pack(input: Parameters<typeof defineProviderPack>[0]['manifest']): ProviderPack {
+  return defineProviderPack({ manifest: input })
+}
+
+export const BUILTIN_PROVIDER_PACKS: readonly ProviderPack[] = Object.freeze([
+  pack({
+    id: 'context-mode',
+    title: 'Context Mode',
+    description: 'Keep large tool output out of the context window; run or index data locally, then search a SQLite FTS5 index.',
+    version: '2.2.24',
+    scope: 'session',
+    mcp: {
+      transport: 'stdio',
+      command: 'npx',
+      args: ['--yes', 'context-mode@2.2.24', 'server', '--agent', 'claude-code'],
+      toolLoading: 'eager',
+    },
+  }),
+  pack({
+    id: 'codegraph',
+    title: 'CodeGraph',
+    description: 'Code graph MCP tools: query an indexed repository for symbols, call paths and blast radius.',
+    version: '1.6.7',
+    scope: 'global',
+    mcp: { transport: 'stdio', command: 'codegraph', args: ['serve', '--mcp'], toolLoading: 'eager' },
+  }),
+  pack({
+    id: 'context7',
+    title: 'Context7',
+    description: 'Up-to-date library documentation through the Context7 MCP endpoint.',
+    scope: 'global',
+    mcp: { transport: 'streamable-http', url: 'https://mcp.context7.com/mcp', toolLoading: 'eager' },
+  }),
+  pack({
+    id: 'deepwiki',
+    title: 'DeepWiki',
+    description: 'Question answering over public GitHub repositories through the DeepWiki MCP endpoint.',
+    scope: 'global',
+    mcp: { transport: 'streamable-http', url: 'https://mcp.deepwiki.com/mcp', toolLoading: 'eager' },
+  }),
+  pack({
+    id: 'serena',
+    title: 'Serena',
+    description: 'Semantic code tools and project-scoped editing helpers provided by Serena.',
+    version: '2.1.0',
+    scope: 'project',
+    mcp: {
+      transport: 'stdio',
+      command: 'uvx',
+      args: [
+        '--from',
+        'serena-agent==2.1.0',
+        '--python',
+        '3.13',
+        'serena',
+        'start-mcp-server',
+        '--context=ide',
+        '--agent-interface',
+        'tools',
+        '--project-from-cwd',
+        '--enable-web-dashboard',
+        'false',
+        '--open-web-dashboard',
+        'false',
+      ],
+      toolLoading: 'eager',
+    },
+  }),
+  pack({
+    id: 'sidegraph',
+    title: 'Sidegraph',
+    description: 'Decision memory and code graph MCP tools for a repository.',
+    version: '0.41.0',
+    scope: 'project',
+    mcp: {
+      transport: 'stdio',
+      command: 'uvx',
+      args: ['--from', 'sidegraph==0.41.0', '--python', '3.13', 'sidegraph-mcp', '--repo-root'],
+      env: { SIDEGRAPH_DIR: '.sidegraph', SIDEGRAPH_GRAPH: 'graphify-out/graph.json' },
+      toolLoading: 'on-demand',
+    },
+  }),
+  pack({
+    id: 'cocoindex-code',
+    title: 'CocoIndex Code',
+    description: 'Code indexing and search through the CocoIndex Code MCP server.',
+    version: '0.2.45',
+    scope: 'project',
+    mcp: {
+      transport: 'stdio',
+      command: 'uvx',
+      args: ['--from', 'cocoindex-code[full]==0.2.45', 'ccc', 'mcp'],
+      env: { COCOINDEX_DISABLE_USAGE_TRACKING: '1' },
+      toolLoading: 'on-demand',
+    },
+  }),
+])
+
+const BY_ID = new Map(BUILTIN_PROVIDER_PACKS.map((entry) => [entry.manifest.id, entry]))
+
+export const BUILTIN_PROVIDER_IDS: readonly string[] = Object.freeze([...BY_ID.keys()])
+
+export function findBuiltinProviderPack(id: string): ProviderPack | undefined {
+  return BY_ID.get(id)
+}

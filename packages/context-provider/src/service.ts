@@ -41,6 +41,7 @@ export interface ProviderService {
       readonly state: string
       readonly hasMcp: boolean
       readonly skillCount: number
+      readonly lastError: string | null
     }[]
   }
 }
@@ -75,10 +76,17 @@ export function createProviderService(options: CreateProviderServiceOptions = {}
     status: () => ({
       version: PROVIDER_SERVICE_VERSION,
       idleMs: config.idleMs,
-      providers: registry.summaries().map((summary) => ({
-        ...summary,
-        state: lifecycle.stateOf(summary.id),
-      })),
+      providers: (() => {
+        const instances = new Map(lifecycle.snapshot().map((instance) => [instance.id, instance]))
+        return registry.summaries().map((summary) => {
+          const instance = instances.get(summary.id)
+          return {
+            ...summary,
+            state: instance?.state ?? lifecycle.stateOf(summary.id),
+            lastError: instance?.lastError ?? null,
+          }
+        })
+      })(),
     }),
   }
 }

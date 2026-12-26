@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   apply,
+  BUILTIN_PROVIDER_IDS,
+  BUILTIN_PROVIDER_PACKS,
   createProviderService,
   ProviderRegistry,
 } from '../dist/index.js'
@@ -95,4 +97,122 @@ test('plugin row provides contextProvider service', () => {
   const service = services.get('contextProvider')
   assert.ok(service)
   assert.equal(service.status().idleMs, 1234)
+})
+
+test('built-in provider catalog is valid and exposes expected ids', () => {
+  assert.ok(BUILTIN_PROVIDER_IDS.includes('codegraph'))
+  assert.ok(BUILTIN_PROVIDER_IDS.includes('context-mode'))
+  assert.equal(BUILTIN_PROVIDER_PACKS.length, BUILTIN_PROVIDER_IDS.length)
+  const contextMode = BUILTIN_PROVIDER_PACKS.find((entry) => entry.manifest.id === 'context-mode')
+  assert.equal(contextMode.manifest.scope, 'session')
+  assert.equal(contextMode.manifest.mcp.transport, 'stdio')
+  for (const entry of BUILTIN_PROVIDER_PACKS) {
+    assert.ok(entry.manifest.id.length > 0)
+    assert.ok(entry.manifest.title.length > 0)
+    assert.ok(entry.manifest.mcp !== undefined)
+  }
+})
+
+test('plugin registers configured providers, mounts MCP on pre-step, and disposes on stop', async () => {
+  const calls = { validate: [], mount: [], dispose: 0 }
+  const host = {
+    validate: (input, path) => {
+      calls.validate.push({ input, path })
+      return { ...input, validated: true }
+    },
+    mount: (config) => {
+      calls.mount.push(config)
+      return {
+        ready: Promise.resolve({}),
+        dispose: async () => {
+          calls.dispose += 1
+        },
+      }
+    },
+  }
+  const services = new Map([['mcpClientHost', host]])
+  const listeners = new Map()
+  const ctx = {
+    provide: (name, value) => services.set(name, value),
+    get: (name) => services.get(name),
+    on: (event, listener) => {
+      listeners.set(event, listener)
+      return () => listeners.delete(event)
+    },
+  }
+  apply(ctx, {
+    startTimeoutMs: 1000,
+    providers: [
+      {
+        id: 'probe',
+        title: 'Probe',
+        scope: 'global',
+        mcp: { transport: 'stdio', command: 'node', args: ['probe.mjs'], env: { A: '1' }, toolLoading: 'eager' },
+      },
+    ],
+  })
+  const service = services.get('contextProvider')
+  assert.ok(service)
+  const hook = listeners.get('agent/pre-step')
+  assert.equal(typeof hook, 'function')
+  const decision = { kind: 'enter' }
+  assert.equal(await hook({ agent: { id: 's1', session: { id: 's1' } } }, async () => decision), decision)
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  assert.equal(service.lifecycle.stateOf('probe'), 'ready')
+  assert.equal(calls.validate.length, 1)
+  assert.deepEqual(calls.validate[0].input, {
+    serverName: 'probe',
+    transport: 'stdio',
+    command: 'node',
+    args: ['probe.mjs'],
+    env: { A: '1' },
+    toolLoading: 'eager',
+  })
+  assert.equal(calls.mount[0].validated, true)
+  assert.equal(await service.stopProvider('probe'), true)
+  assert.equal(calls.dispose, 1)
+})
+
+test('skills-only providers fail explicitly and unknown built-ins warn', async () => {
+  const services = new Map()
+  const listeners = new Map()
+  const warnings = []
+  const ctx = {
+    provide: (name, value) => services.set(name, value),
+    get: (name) => services.get(name),
+    on: (event, listener) => {
+      listeners.set(event, listener)
+      return () => listeners.delete(event)
+    },
+    logger: { warn: (message) => warnings.push(message) },
+  }
+  apply(ctx, {
+    providers: [
+      { id: 'skill-only', title: 'Skill only', scope: 'skills', skills: ['one'] },
+      'not-a-builtin-provider',
+    ],
+  })
+  const service = services.get('contextProvider')
+  const failed = await service.startProvider('skill-only', { scope: 'skills' })
+  assert.equal(failed.state, 'failed')
+  assert.match(failed.lastError, /skills-only/)
+  assert.ok(warnings.some((message) => message.includes('unknown built-in provider')))
+  assert.equal(service.status().providers.find((entry) => entry.id === 'skill-only').lastError !== null, true)
+})
+
+test('autoStart=false registers without a pre-step hook', () => {
+  const services = new Map()
+  const listeners = new Map()
+  const ctx = {
+    provide: (name, value) => services.set(name, value),
+    get: (name) => services.get(name),
+    on: (event, listener) => {
+      listeners.set(event, listener)
+      return () => listeners.delete(event)
+    },
+  }
+  apply(ctx, { autoStart: false, providers: ['codegraph'] })
+  const service = services.get('contextProvider')
+  assert.equal(service.lifecycle.stateOf('codegraph'), 'registered')
+  assert.equal(listeners.has('agent/pre-step'), false)
 })
