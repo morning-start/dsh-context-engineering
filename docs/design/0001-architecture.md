@@ -75,7 +75,7 @@ SDK 不依赖 engine，也不互相硬依赖。
 - **压缩**：`context-compression` 注册 `compression:auto`（order 10）与 `context_compress_now`；通过 `contextCore` 的 phase 运行时拿 usage/session，按 surface 安全区间做 `surfaceOp: replace`。冷却状态当前仅在进程内。
 - **记忆**：`context-memory` 注册 `memory:recall`（order 20），JSON 持久化 claim；`agent/turn-stopping` 自动提取并按 scope+文本去重；提供 `memory_search` / `memory_mark` / `memory_extract_now`。召回与 digest 注入的 user 消息必须带 `id`（持久化 session 校验要求）。
 - **工具输出**：`context-tool-output` 注册 `tools/post-execute`，对 `kind: 'accept'` 的文本结果跑拦截器管线（默认 40k 字符 / 2000 行截断），保留非文本块；`hook.enabled=false` 可关闭，`hook.excludeTools` 排除工具名；`contextMode.enabled` 时先用 `mcp__<serverName>__ctx_index` 外置大输出并以 `ctx_search` 指针替换，失败则回落到截断。memory / compression / tool-output 的工具注册都通过 `ctx.inject(['tools'])` 等待 tools 服务。
-- **Provider**：`context-provider` 通过宿主 `mcpClientHost.validate/mount` 挂载 MCP provider，提供内置 manifest 清单（opt-in）、激活/agent-created/pre-step 启动与定时 `idleSweep`；skills-only provider 尚未接 host 驱动。
+- **Provider**：`context-provider` 通过宿主 `mcpClientHost.validate/mount` 挂载 MCP provider，并通过宿主 `skills.register()` 注册 manifest `skills` 指向的 SKILL.md 目录/文件（或校验已存在的技能名）；两部分随 provider 启动/停止一起清理；提供内置 manifest 清单（opt-in）、激活/agent-created/pre-step 启动与定时 `idleSweep`。
 - **suite**：`GET /context-suite/api` 返回各 service 就绪情况、phase 列表、writer、活动插件、冲突与各行详情；活动插件由宿主 Loader 的 live entries 推导，`webServer` 不存在时不注册该路由。写接口为白名单：`POST /context-suite/api/settings` 通过宿主 `configEditor.editRow()` 持久化 4 个开关（自动压缩/记忆召回/记忆提取/工具输出 Hook）并重载 row；`POST /context-suite/api/conflicts/disable` 通过 `pluginManager.setPluginEnabled()` 禁用 competing 插件。Web 半边（`client.js`，由 bundle 根包声明 `dsh.client`）注册 `settings.section`，展示状态、冲突横幅、设置开关与生效配置（15s 轮询）。
 - **打包**：三个 SDK 与所有内部实现包暂不单独发版（`private: true`）；对外目标是 `@morning-start/dsh-context-suite`。未来发布 bundle 前必须决定如何携带这些私有依赖（bundle 依赖内联或打包进产物）。
-- **未接**：provider 的 skills 驱动、更多 suite 配置项写入（阈值/算法等）与 bundle 级冲突操作。
+- **未接**：更多 suite 配置项写入（阈值/算法等）与 bundle 级冲突操作。

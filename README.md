@@ -23,7 +23,7 @@ DeepSeek Harness（DSH）的上下文工程套件。
 | `@morning-start/dsh-context-core` | `packages/context-core` | 注入协议/仲裁、single-writer、冲突清单、统一 `agent/pre-step` 管线 | 已实现并接线 |
 | `@morning-start/dsh-context-compression` | `packages/context-compression` | 压缩算法注册表、压力策略、内置 `window-digest`、引擎 | 已接线：`compression:auto` phase、`context_compress_now`、surface replace；已做沙盒验证 |
 | `@morning-start/dsh-context-memory` | `packages/context-memory` | claim store（JSON 持久化）、提取/召回注册表、内置 `ruled-extractor` / `lexical-recall`、召回注入 phase | 已接线：`agent/turn-stopping` 提取、`memory_search` / `memory_mark` / `memory_extract_now`；已做沙盒验证 |
-| `@morning-start/dsh-context-provider` | `packages/context-provider` | Provider 注册表 + 懒启动/空闲回收生命周期 | 已接线：MCP via 宿主 `mcpClientHost`、内置 manifest 清单（opt-in）、自动启动与定时回收；skills-only 驱动未接 |
+| `@morning-start/dsh-context-provider` | `packages/context-provider` | Provider 注册表 + 懒启动/空闲回收生命周期 | 已接线：MCP via `mcpClientHost`、skills（SKILL.md 目录/已存在技能名）via `skills`、内置 manifest 清单（opt-in）、自动启动与定时回收 |
 | `@morning-start/dsh-context-tool-output` | `packages/context-tool-output` | 工具输出拦截器管线 + 截断 | 已接线：`tools/post-execute` 钩子、截断 + 非文本块保留、Context Mode `ctx_index`/`ctx_search` 外置（可选） |
 | `@morning-start/dsh-context-compression-sdk` | `sdk/compression-sdk` | 压缩算法契约 + `defineCompressionAlgorithm` + 校验 | 已完成（`private`，暂不单独发版） |
 | `@morning-start/dsh-context-memory-sdk` | `sdk/memory-sdk` | Claim / store 端口 / 提取器 / 召回器契约 | 已完成（`private`，暂不单独发版） |
@@ -55,6 +55,7 @@ dsh_project_check packages/context-suite
 - tools/post-execute：mock 模型让 agent 调 `read` 读一个 443,889 字节 / 5000 行的文件；`context-tool-output` 把工具结果截到 40,060 字符（含 `tool output truncated: 14188 chars / 152 lines omitted` 标记），下一轮模型请求里看到的就是截断后的内容。
 - Context Mode 外置：在沙盒配置里开启 `contextMode.enabled` 并把 `serverName` 指向本地探针 MCP 后，`read` 的 54,188 字节结果经 `mcp__probe__ctx_index` 索引，下一轮模型请求里的工具结果变成 300 字符指针（指向 `mcp__probe__ctx_search`，不再携带全文）。
 - context-provider：在沙盒 headless profile 里补上 `mcp-manager` / `credentials` row 后，内联 `probe` provider 经 `mcpClientHost` 挂载本地 stdio MCP server；第 2 步模型请求的工具列表出现 `mcp__probe__echo`，agent 调用它并收到 `echo:provider-probe-ok`，随后 provider 正常 dispose。
+- context-provider skills：在沙盒 patch 加一个 skills-only `probe-skill` provider 指向本地 `SKILL.md` 目录，headless 日志出现 `registered skill provider-probe-skill`，provider 状态为 `ready`，模型请求标记 `probeSkill=true`（系统提示/工具描述中出现了该技能名）。
 - suite 设置页：浏览器打开沙盒「设置 → Context Suite」，页面从 `/context-suite/api` 读到 5 个服务就绪、phase `compression:auto@10` / `memory:recall@20`、活动插件数量和生效配置；临时插入一个名为 `dsh-context-enhance` 的 dummy row 后，API 报出冲突且页面出现红色「检测到写入冲突」横幅（含 competing 插件与原因），移除后恢复无冲突。
 - suite 设置写入：通过设置页/API 关闭再开启 `toolOutput.hook`，对应 profile patch 写入 `config.hook.enabled` 且 row 重载后状态正确；把 `memory.extract` 设为 `false` 后跨重启仍生效。行重载暴露了 memory/compression phase 未释放导致 duplicate phase 的缺陷，已改为 `service.dispose()` + `ctx.effect` 清理；随后再切回 `true` 时 memory 服务正常恢复。
 - suite 冲突快捷操作：重新放入 dummy `dsh-context-enhance` 后调用 `POST /context-suite/api/conflicts/disable`，经宿主 `pluginManager.setPluginEnabled()` 返回 `applied`，冲突清零并在 profile patch 持久化 `disabled: true`；随后清理 dummy 与沙盒配置。
@@ -64,11 +65,10 @@ dsh_project_check packages/context-suite
 
 ## 尚未完成（下一步）
 
-1. **补 context-provider 的 skills 驱动**：skills-only provider 目前明确失败 `skills-driver-unavailable`；MCP 驱动、内置 MCP 清单与空闲回收已接线；
-2. **suite 设置写入与冲突操作**（设置页已能展示服务状态、冲突与生效配置；页面仍只读，改写配置/一键禁用 competing 插件还没做）；
-3. **迁移两个旧项目剩余实现**：forge 的 model 压缩器与更多记忆提取器、lighten 的 provider 剩余驱动（skills 之外）；
-4. **长会话与多模型验证**：当前沙盒数据面用本地 mock OpenAI 验证，真实模型下的长对话行为还没跑；
-5. **发布前打包决策**：SDK 与内部实现包当前 `private`，不单独发版；bundle 发布需要决定依赖内联/打包策略。
+1. **suite 设置写入的覆盖范围**：已支持 4 个开关与 competing 插件禁用；阈值/算法等更多配置项写入与 bundle 级冲突操作还没做；
+2. **迁移两个旧项目剩余实现**：forge 的 model 压缩器与更多记忆提取器、lighten 的 provider 剩余驱动；
+3. **长会话与多模型验证**：当前沙盒数据面用本地 mock OpenAI 验证，真实模型下的长对话行为还没跑；
+4. **发布前打包决策**：SDK 与内部实现包当前 `private`，不单独发版；bundle 发布需要决定依赖内联/打包策略。
 
 ## 发布
 
