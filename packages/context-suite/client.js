@@ -29,7 +29,6 @@ window.__ModuleLoader__.load({
       phases: 'Phase 顺序',
       writers: 'Writer 占用',
       noWriters: '当前没有 writer 占用',
-      details: '生效配置与运行状态',
       compression: '压缩',
       algorithm: '算法',
       policy: '策略',
@@ -94,6 +93,18 @@ window.__ModuleLoader__.load({
       yes: '是',
       no: '否',
       raw: '原始状态',
+      status: '状态',
+      viewDetails: '查看详情',
+      back: '返回',
+      runtimeDetails: '运行详情',
+      system: '系统',
+      introCompression: '折叠旧上下文，保留关键约束、失败线索与最近消息。',
+      introMemory: '持久化规则、偏好与事实，在需要时按范围召回。',
+      introProvider: '管理 MCP 与技能来源的启动、挂载和空闲回收。',
+      introToolOutput: '拦截并压缩工具输出，支持大输出外置与文本替换。',
+      introSystem: '查看服务、阶段、写入器和活动插件的全局诊断信息。',
+      introUsage: '当前会话的上下文占用与最近一次计量。',
+      providerConfigHint: 'Provider 清单在对应 Host row 的 providers 配置中维护。',
     }
     const en = {
       title: 'Context Suite',
@@ -114,7 +125,6 @@ window.__ModuleLoader__.load({
       phases: 'Phase order',
       writers: 'Writer claims',
       noWriters: 'No writer claims',
-      details: 'Effective configuration and runtime status',
       compression: 'Compression',
       algorithm: 'Algorithm',
       policy: 'Policy',
@@ -179,6 +189,18 @@ window.__ModuleLoader__.load({
       yes: 'yes',
       no: 'no',
       raw: 'Raw status',
+      status: 'Status',
+      viewDetails: 'View details',
+      back: 'Back',
+      runtimeDetails: 'Runtime details',
+      system: 'System',
+      introCompression: 'Fold older context while keeping constraints, failure clues and recent messages.',
+      introMemory: 'Persist rules, preferences and facts and recall them by scope when needed.',
+      introProvider: 'Manage startup, mounting and idle recycling of MCP and skill sources.',
+      introToolOutput: 'Intercept and compact tool output, with externalized large results and text replacement.',
+      introSystem: 'Inspect services, phases, writers and active plugins for global diagnostics.',
+      introUsage: 'Context occupancy and the latest measurement for this session.',
+      providerConfigHint: 'Provider entries live in the providers config of the related Host row.',
     }
 
     const styles = {
@@ -205,7 +227,6 @@ window.__ModuleLoader__.load({
       td: { padding: '4px 8px 4px 0', verticalAlign: 'top' },
       tdValue: { padding: '4px 0', verticalAlign: 'top', wordBreak: 'break-word' },
       pre: { margin: '6px 0 0', padding: '10px', borderRadius: '8px', background: 'var(--dsw-alias-bg-layer-1, rgba(127,127,127,0.08))', fontFamily: 'var(--dsw-font-mono, ui-monospace, monospace)', fontSize: '11px', overflow: 'auto', maxHeight: '260px', whiteSpace: 'pre-wrap', wordBreak: 'break-word' },
-      details: { marginTop: '6px' },
       summary: { cursor: 'pointer', fontSize: '12px', color: 'var(--dsw-alias-label-secondary, #777)' },
       providerRow: { padding: '5px 0', borderTop: '1px solid var(--dsw-alias-border-l2, #e2e2e2)' },
       settingRow: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '14px', padding: '8px 0', borderTop: '1px solid var(--dsw-alias-border-l2, #e2e2e2)' },
@@ -213,12 +234,22 @@ window.__ModuleLoader__.load({
       smallButton: { padding: '3px 9px', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l2, #ccc)', background: 'transparent', color: 'inherit', cursor: 'pointer', fontSize: '11px', flexShrink: 0 },
       healthCard: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' },
       healthValues: { display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap', fontSize: '12px' },
-      subsystemGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px' },
-      subsystemCard: { border: '1px solid var(--dsw-alias-border-l2, #d5d5d5)', borderRadius: 'var(--dsw-radius-md, 10px)', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '6px' },
       viewRoot: { display: 'flex', flexDirection: 'column', gap: '14px', maxWidth: '960px', margin: '0 auto', padding: '24px 20px 40px', color: 'var(--dsw-alias-label-primary, inherit)', fontSize: '13px', lineHeight: 1.5 },
-      viewBanner: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' },
       mono: { fontFamily: 'var(--dsw-font-mono, ui-monospace, monospace)', fontSize: '11px', color: 'var(--dsw-alias-label-secondary, #777)' },
       errorRow: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' },
+      cardGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: '12px', alignItems: 'stretch' },
+      contextCard: { ...{ border: '1px solid var(--dsw-alias-settings-card-stroke, var(--dsw-alias-border-l2, #d5d5d5))', background: 'var(--dsw-alias-settings-card-fill, transparent)', borderRadius: 'var(--dsw-radius-md, 10px)' }, display: 'flex', flexDirection: 'column', minWidth: 0, overflow: 'hidden' },
+      cardButton: { border: 'none', background: 'transparent', color: 'inherit', font: 'inherit', textAlign: 'left', cursor: 'pointer', padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: '8px', width: '100%', minWidth: 0 },
+      cardHeader: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '10px' },
+      cardTitle: { fontSize: '14px', fontWeight: 600, lineHeight: 1.35 },
+      cardIntro: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary, #777)', lineHeight: 1.5 },
+      cardSummary: { display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '12px', lineHeight: 1.45 },
+      cardFooter: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginTop: '2px', fontSize: '12px', color: 'var(--dsw-alias-label-secondary, #777)' },
+      cardConfig: { borderTop: '1px solid var(--dsw-alias-border-l2, #e2e2e2)', padding: '2px 16px 10px', display: 'flex', flexDirection: 'column' },
+      statusText: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary, #777)', whiteSpace: 'nowrap', flexShrink: 0 },
+      detailView: { display: 'flex', flexDirection: 'column', gap: '12px' },
+      detailNav: { display: 'flex', alignItems: 'center', gap: '8px' },
+      detailIntro: { fontSize: '13px', color: 'var(--dsw-alias-label-secondary, #777)', lineHeight: 1.55, marginTop: '8px' },
     }
 
     function json(value, fallback) {
@@ -257,17 +288,6 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function DetailSection({ title, children, raw, t }) {
-      return h('div', { style: { ...styles.card, padding: '12px 14px' } },
-        h('div', { style: styles.sectionTitle }, title),
-        children,
-        raw !== undefined ? h('details', { style: styles.details },
-          h('summary', { style: styles.summary }, t('raw')),
-          h('pre', { style: styles.pre }, json(raw, null)),
-        ) : null,
-      )
-    }
-
     function SettingRow({ label, value, busy, disabled, onToggle, t, hint }) {
       const style = value
         ? { ...styles.button, borderColor: 'var(--dsw-alias-state-success-primary, #1a7f37)', color: 'var(--dsw-alias-state-success-primary, #1a7f37)' }
@@ -288,22 +308,417 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function SubsystemCard({ title, available, t, children }) {
-      return h('div', { style: styles.subsystemCard },
-        h('div', { style: styles.row },
-          h(Dot, { tone: available ? 'ok' : 'none' }),
-          h('strong', null, title),
-          available ? null : h('span', { style: styles.muted }, t('notAvailable')),
-        ),
-        children ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '12px' } }, children) : null,
-      )
-    }
-
     function ErrorBanner({ error, t, onRetry }) {
       return h('div', { style: styles.errorRow },
         h('span', { style: styles.warningLine }, `${t('loadError')}: ${error}`),
         h('button', { type: 'button', style: styles.smallButton, onClick: onRetry }, t('retry')),
       )
+    }
+
+    function SurfaceHeader({ t, title, subtitle, version, at, loading, onRefresh, actions }) {
+      return h('div', { style: styles.header },
+        h('div', { style: { minWidth: 0 } },
+          h('div', { style: styles.titleRow },
+            h('h1', { style: styles.title }, title),
+            version !== undefined && version !== null && version !== '' ? h('span', { style: styles.version }, `v${version}`) : null,
+          ),
+          subtitle ? h('p', { style: styles.subtitle }, subtitle) : null,
+        ),
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', flexShrink: 0 } },
+          at !== null ? h('span', { style: styles.muted }, `${t('updated')} ${at.toLocaleTimeString()}`) : null,
+          ...(actions ?? []),
+          h('button', { type: 'button', style: styles.button, disabled: loading, onClick: () => { void onRefresh() } }, loading ? t('refreshing') : t('refresh')),
+        ),
+      )
+    }
+
+    function HealthCard({ t, services, features, conflicts, needsAttention }) {
+      const readyCount = services.filter((service) => service.present === true).length
+      const enabledCount = features.filter((feature) => feature && feature.enabled === true).length
+      const availableCount = features.filter((feature) => feature && feature.available === true).length
+      return h('section', { style: { ...styles.card, ...styles.healthCard } },
+        h('div', null,
+          h('h2', { style: styles.sectionTitle }, t('health')),
+          h('div', { style: needsAttention ? styles.warningLine : styles.muted }, needsAttention ? t('healthDegraded') : t('healthReady')),
+        ),
+        h('div', { style: styles.healthValues },
+          h('span', null, `${t('healthSummary')}: ${readyCount}/${services.length}`),
+          h('span', null, `${t('featuresSummary')}: ${enabledCount}/${availableCount}`),
+          h('span', { style: needsAttention ? styles.warningLine : styles.ok }, `${t('conflicts')}: ${conflicts.length}`),
+        ),
+      )
+    }
+
+    function ContextCard({ model, t, onOpen }) {
+      const openLabel = t('viewDetails')
+      return h('div', { style: styles.contextCard, 'data-suite-card': model.id },
+        h('button', {
+          type: 'button',
+          style: styles.cardButton,
+          'aria-label': `${model.title} — ${openLabel}`,
+          onClick: onOpen,
+        },
+          h('div', { style: styles.cardHeader },
+            h('div', { style: { ...styles.row, minWidth: 0 } },
+              h(Dot, { tone: model.tone }),
+              h('strong', { style: styles.cardTitle }, model.title),
+            ),
+            h('span', { style: styles.statusText }, model.status),
+          ),
+          h('div', { style: styles.cardIntro }, model.intro),
+          model.summary && model.summary.length > 0
+            ? h('div', { style: styles.cardSummary }, model.summary.map((line, index) => h('div', { key: index }, line)))
+            : null,
+          h('div', { style: styles.cardFooter },
+            h('span', { style: styles.muted }, openLabel),
+            h('span', { 'aria-hidden': 'true' }, '→'),
+          ),
+        ),
+        model.config ? h('div', { style: styles.cardConfig }, model.config) : null,
+      )
+    }
+
+    function CapabilityDetail({ model, t, onBack }) {
+      return h('div', { style: styles.detailView },
+        h('div', { style: styles.detailNav },
+          h('button', { type: 'button', style: styles.smallButton, onClick: onBack }, `← ${t('back')}`),
+        ),
+        h('section', { style: styles.card },
+          h('div', { style: styles.cardHeader },
+            h('div', { style: { ...styles.row, minWidth: 0 } },
+              h(Dot, { tone: model.tone }),
+              h('h2', { style: { ...styles.sectionTitle, margin: 0 } }, model.title),
+            ),
+            h('span', { style: styles.statusText }, model.status),
+          ),
+          h('div', { style: styles.detailIntro }, model.intro),
+          model.summary && model.summary.length > 0
+            ? h('div', { style: { ...styles.cardSummary, marginTop: '8px' } }, model.summary.map((line, index) => h('div', { key: index }, line)))
+            : null,
+        ),
+        model.detail ? h('section', { style: styles.card },
+          h('h2', { style: styles.sectionTitle }, t('runtimeDetails')),
+          model.detail,
+        ) : null,
+        model.raw !== undefined ? h('details', { style: { ...styles.card, display: 'block' } },
+          h('summary', { style: styles.summary }, t('raw')),
+          h('pre', { style: styles.pre }, json(model.raw, null)),
+        ) : null,
+      )
+    }
+
+    function buildOverviewModels(data, t, options = {}) {
+      const configs = options.configs && typeof options.configs === 'object' ? options.configs : {}
+      const services = Array.isArray(data.services) ? data.services : []
+      const conflicts = Array.isArray(data.conflicts) ? data.conflicts : []
+      const writers = Array.isArray(data.writers) ? data.writers : []
+      const details = asRecord(data.details) || {}
+      const phases = Array.isArray(details.phases) ? details.phases : []
+      const compression = asRecord(details.compression)
+      const memory = asRecord(details.memory)
+      const provider = asRecord(details.provider)
+      const toolOutput = asRecord(details.toolOutput)
+      const activePlugins = Array.isArray(data.activePlugins) ? data.activePlugins : []
+      const providerRows = provider && Array.isArray(provider.providers) ? provider.providers : []
+      const interceptors = toolOutput && Array.isArray(toolOutput.interceptors) ? toolOutput.interceptors : []
+      const stats = toolOutput && asRecord(toolOutput.stats)
+      const toolConfig = toolOutput && asRecord(toolOutput.config)
+      const memoryConfig = memory && asRecord(memory.config)
+      const features = Array.isArray(data.features)
+        ? data.features
+        : [
+            { id: 'compression.auto', enabled: !!(compression && compression.policy && compression.policy.enabled === true), available: compression !== null },
+            { id: 'memory.recall', enabled: !!(memoryConfig && memoryConfig.recallEnabled === true), available: memory !== null },
+            { id: 'memory.extract', enabled: !!(memoryConfig && memoryConfig.extractOnTurnEnd === true), available: memory !== null },
+            { id: 'toolOutput.hook', enabled: !!(toolConfig && toolConfig.hook && toolConfig.hook.enabled === true), available: toolOutput !== null },
+          ]
+      const featureEnabled = (id, fallback) => {
+        const found = features.find((entry) => entry && entry.id === id)
+        return found && typeof found.enabled === 'boolean' ? found.enabled : fallback
+      }
+      const compressionAuto = !!(compression && compression.policy && compression.policy.enabled === true)
+      const memoryRecall = !!(memoryConfig && memoryConfig.recallEnabled === true)
+      const memoryExtract = !!(memoryConfig && memoryConfig.extractOnTurnEnd === true)
+      const hookEnabled = !!(toolConfig && toolConfig.hook && toolConfig.hook.enabled === true)
+      const compressionAutoOn = featureEnabled('compression.auto', compressionAuto)
+      const memoryRecallOn = featureEnabled('memory.recall', memoryRecall)
+      const memoryExtractOn = featureEnabled('memory.extract', memoryExtract)
+      const hookEnabledOn = featureEnabled('toolOutput.hook', hookEnabled)
+      const providerReadyCount = providerRows.filter((entry) => entry.state === 'ready').length
+      const memoryAlgorithmCount = memoryAlgorithmCountOf(memory)
+      const compressionAlgorithm = compressionAlgorithmOf(compression)
+      const models = []
+
+      models.push({
+        id: 'compression',
+        title: t('compression'),
+        intro: t('introCompression'),
+        tone: compression === null ? 'bad' : compressionAutoOn ? 'ok' : 'none',
+        status: compression === null ? t('notAvailable') : compressionAutoOn ? t('enabled') : t('disabled'),
+        summary: compression === null
+          ? []
+          : [
+              `${t('algorithm')}: ${compressionAlgorithm ?? t('none')}`,
+              `${t('runs')}: ${Array.isArray(compression.runs) ? compression.runs.length : 0}`,
+            ],
+        detail: compression === null
+          ? h('div', { style: styles.muted }, t('notAvailable'))
+          : h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
+              h('table', { style: styles.table }, h('tbody', null,
+                h(KV, { label: t('algorithm') }, compressionAlgorithm ?? t('none')),
+                h(KV, { label: t('runs') }, String(Array.isArray(compression.runs) ? compression.runs.length : 0)),
+              )),
+              compression.policy ? h('pre', { style: styles.pre }, json(compression.policy, null)) : null,
+            ),
+        raw: compression ?? undefined,
+        ...(configs.compression !== undefined ? { config: configs.compression } : {}),
+      })
+
+      models.push({
+        id: 'memory',
+        title: t('memory'),
+        intro: t('introMemory'),
+        tone: memory === null ? 'bad' : memoryRecallOn || memoryExtractOn ? 'ok' : 'none',
+        status: memory === null ? t('notAvailable') : memoryRecallOn || memoryExtractOn ? t('enabled') : t('disabled'),
+        summary: memory === null
+          ? []
+          : [
+              `${t('claims')}: ${memory.claimCount ?? 0}`,
+              `${t('algorithms')}: ${memoryAlgorithmCount}`,
+            ],
+        detail: memory === null
+          ? h('div', { style: styles.muted }, t('notAvailable'))
+          : h('table', { style: styles.table }, h('tbody', null,
+              h(KV, { label: t('claims') }, String(memory.claimCount ?? 0)),
+              h(KV, { label: t('algorithms') }, String(memoryAlgorithmCount)),
+            )),
+        raw: memory ?? undefined,
+        ...(configs.memory !== undefined ? { config: configs.memory } : {}),
+      })
+
+      models.push({
+        id: 'provider',
+        title: t('provider'),
+        intro: t('introProvider'),
+        tone: provider === null ? 'bad' : 'ok',
+        status: provider === null ? t('notAvailable') : `${providerReadyCount}/${providerRows.length} ${t('ready')}`,
+        summary: provider === null
+          ? []
+          : [
+              `${t('providers')}: ${providerRows.length} ${t('configured')}`,
+              `${t('idle')}: ${Math.round((Number(provider.idleMs) || 0) / 1000)}s`,
+            ],
+        detail: provider === null
+          ? h('div', { style: styles.muted }, t('notAvailable'))
+          : h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
+              h('table', { style: styles.table }, h('tbody', null,
+                h(KV, { label: t('idle') }, `${Math.round((Number(provider.idleMs) || 0) / 1000)}s`),
+                h(KV, { label: t('providers') }, providerRows.length === 0 ? t('none') : String(providerRows.length)),
+              )),
+              providerRows.length === 0
+                ? h('div', { style: styles.muted }, t('noProviders'))
+                : h('div', null, providerRows.map((entry) => h('div', { key: entry.id, style: styles.providerRow },
+                    h('div', { style: styles.row },
+                      h(Dot, { tone: entry.state === 'ready' ? 'ok' : entry.state === 'failed' ? 'bad' : 'none' }),
+                      h('strong', null, entry.id),
+                      h('span', { style: styles.muted }, `${entry.scope} · ${entry.state}`),
+                    ),
+                    entry.lastError ? h('div', { style: styles.warningLine }, entry.lastError) : null,
+                  ))),
+            ),
+        raw: provider ?? undefined,
+        ...(configs.provider !== undefined ? { config: configs.provider } : {}),
+      })
+
+      models.push({
+        id: 'toolOutput',
+        title: t('toolOutput'),
+        intro: t('introToolOutput'),
+        tone: toolOutput === null ? 'bad' : hookEnabledOn ? 'ok' : 'none',
+        status: toolOutput === null ? t('notAvailable') : hookEnabledOn ? t('enabled') : t('disabled'),
+        summary: toolOutput === null
+          ? []
+          : [
+              `${t('interceptors')}: ${interceptors.length}`,
+              `${t('stats')}: ${stats ? `saved ${stats.savedChars} chars` : t('none')}`,
+            ],
+        detail: toolOutput === null
+          ? h('div', { style: styles.muted }, t('notAvailable'))
+          : h('table', { style: styles.table }, h('tbody', null,
+              h(KV, { label: t('interceptors') }, interceptors.length > 0 ? interceptors.map((entry) => `${entry.id}@${entry.order}`).join(', ') : t('none')),
+              h(KV, { label: t('hookEnabled') }, hookEnabledOn ? t('yes') : t('no')),
+              h(KV, { label: t('contextModeEnabled') }, toolConfig && toolConfig.contextMode && toolConfig.contextMode.enabled === true ? t('yes') : t('no')),
+              h(KV, { label: t('stats') }, stats ? `processed ${stats.processed} · changed ${stats.changed} · errors ${stats.errors} · saved ${stats.savedChars} chars` : t('none')),
+            )),
+        raw: toolOutput ?? undefined,
+        ...(configs.toolOutput !== undefined ? { config: configs.toolOutput } : {}),
+      })
+
+      if (options.includeSystem) {
+        const readyCount = services.filter((service) => service.present === true).length
+        const missingCount = Array.isArray(data.missing) ? data.missing.length : 0
+        const needsAttention = conflicts.length > 0 || missingCount > 0
+        models.push({
+          id: 'system',
+          title: t('system'),
+          intro: t('introSystem'),
+          tone: needsAttention ? 'bad' : 'ok',
+          status: needsAttention ? t('healthDegraded') : t('healthReady'),
+          summary: [
+            `${t('healthSummary')}: ${readyCount}/${services.length}`,
+            `${t('phases')}: ${phases.length}`,
+            `${t('conflicts')}: ${conflicts.length}`,
+          ],
+          detail: h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } },
+            h('div', { style: styles.grid }, services.map((service) => h(ServiceCard, { key: service.id, service, t }))),
+            h('div', { style: { marginTop: '2px' } },
+              h('span', { style: styles.muted }, `${t('phases')}: `),
+              phases.length > 0
+                ? phases.map((phase) => h('span', { key: phase.id, style: styles.chip }, `${phase.id}@${phase.order}`))
+                : h('span', { style: styles.muted }, t('none')),
+            ),
+            h('div', { style: { marginTop: '2px' } },
+              h('span', { style: styles.muted }, `${t('activePlugins')}: ${activePlugins.length}`),
+            ),
+            h('section', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
+              h('h3', { style: { ...styles.sectionTitle, margin: 0 } }, t('writers')),
+              writers.length > 0
+                ? h('table', { style: styles.table }, h('tbody', null,
+                    writers.map((claim, index) => h('tr', { key: `${claim.kind}-${claim.sessionId}-${index}` },
+                      h('td', { style: styles.td }, claim.kind),
+                      h('td', { style: styles.td }, claim.owner),
+                      h('td', { style: styles.tdValue }, claim.sessionId),
+                    )),
+                  ))
+                : h('div', { style: styles.muted }, t('noWriters')),
+            ),
+          ),
+        })
+      }
+      return { models, services, conflicts, features }
+    }
+
+    function buildSessionModels(data, t) {
+      const compression = asRecord(data.compression) || {}
+      const memory = asRecord(data.memory) || {}
+      const provider = asRecord(data.provider) || {}
+      const toolOutput = asRecord(data.toolOutput) || {}
+      const runs = Array.isArray(compression.runs) ? compression.runs : []
+      const providerRows = Array.isArray(provider.providers) ? provider.providers : []
+      const toolStats = asRecord(toolOutput.stats)
+      const usage = asRecord(data.usage)
+      const lastRecall = asRecord(memory.lastRecall)
+      const lastExtract = asRecord(memory.lastExtract)
+      const usageText = usage ? `${usage.promptTokens ?? '—'} / ${usage.windowTokens ?? '—'}` : t('usageUnavailable')
+      const models = [
+        {
+          id: 'usage',
+          title: t('usage'),
+          intro: t('introUsage'),
+          tone: usage ? 'ok' : 'none',
+          status: usage ? t('sessionScope') : t('usageUnavailable'),
+          summary: [usageText, usage && typeof data.usageAt === 'number' ? `${t('updated')} ${clockOf(data.usageAt)}` : null].filter(Boolean),
+          detail: h('table', { style: styles.table }, h('tbody', null,
+            h(KV, { label: t('usage') }, usageText),
+            h(KV, { label: t('updated') }, usage && typeof data.usageAt === 'number' ? clockOf(data.usageAt) : t('none')),
+          )),
+          raw: data.usage ?? undefined,
+        },
+        {
+          id: 'compression',
+          title: t('compression'),
+          intro: t('introCompression'),
+          tone: compression.available === true ? 'ok' : 'bad',
+          status: compression.available === true ? t('ready') : t('notAvailable'),
+          summary: compression.available === true
+            ? [`${t('algorithm')}: ${compression.algorithmId ?? t('none')}`, `${t('runs')}: ${runs.length}`]
+            : [],
+          detail: compression.available === true
+            ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
+                h('table', { style: styles.table }, h('tbody', null,
+                  h(KV, { label: t('algorithm') }, compression.algorithmId ?? t('none')),
+                  h(KV, { label: t('runs') }, String(runs.length)),
+                )),
+                runs.length === 0
+                  ? h('div', { style: styles.muted }, t('noRuns'))
+                  : h('div', { style: { display: 'flex', flexDirection: 'column', gap: '3px' } }, runs.map((run, index) => h('div', { key: `${run.at}-${index}`, style: styles.mono },
+                      `${clockOf(run.at)} · ${run.ok ? t('healthReady') : run.reason ?? 'failed'} · ${run.algorithm ?? '—'} · -${run.removedTokens ?? 0}/+${run.digestTokens ?? 0}`,
+                    ))),
+              )
+            : h('div', { style: styles.muted }, t('notAvailable')),
+          raw: compression,
+        },
+        {
+          id: 'memory',
+          title: t('memory'),
+          intro: t('introMemory'),
+          tone: memory.available === true ? 'ok' : 'bad',
+          status: memory.available === true ? t('ready') : t('notAvailable'),
+          summary: memory.available === true
+            ? [
+                `${t('scope')}: ${memory.scopeKey ?? '—'}`,
+                `${t('claims')}: ${memory.claimCount ?? '—'}`,
+                lastRecall ? `${t('lastRecall')}: ${lastRecall.hits ?? 0} ${t('hits')}` : `${t('lastRecall')}: ${t('noActivity')}`,
+              ]
+            : [],
+          detail: memory.available === true
+            ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
+                h('table', { style: styles.table }, h('tbody', null,
+                  h(KV, { label: t('scope') }, memory.scopeKey ?? '—'),
+                  h(KV, { label: t('claims') }, String(memory.claimCount ?? '—')),
+                  h(KV, { label: t('algorithms') }, String(memory.algorithmCount ?? memoryAlgorithmCountOf(memory))),
+                  h(KV, { label: t('lastRecall') }, lastRecall ? `${clockOf(lastRecall.at)} · ${lastRecall.hits ?? 0} ${t('hits')}` : t('noActivity')),
+                  h(KV, { label: t('lastExtract') }, lastExtract ? (lastExtract.ok ? `${lastExtract.claims ?? 0} ${t('extracted')}` : lastExtract.error ?? 'failed') : t('noActivity')),
+                )),
+              )
+            : h('div', { style: styles.muted }, t('notAvailable')),
+          raw: memory,
+        },
+        {
+          id: 'provider',
+          title: t('provider'),
+          intro: t('introProvider'),
+          tone: provider.available === true ? 'ok' : 'bad',
+          status: provider.available === true ? `${providerRows.length} · ${provider.sessionScoped === false ? t('globalScope') : t('sessionScope')}` : t('notAvailable'),
+          summary: provider.available === true
+            ? [`${t('providers')}: ${providerRows.length}`, ...providerRows.slice(0, 2).map((entry) => `${entry.id} · ${entry.state ?? '—'}`)]
+            : [],
+          detail: provider.available === true
+            ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
+                h('div', { style: styles.muted }, `${t('providers')}: ${providerRows.length} · ${provider.sessionScoped === false ? t('globalScope') : t('sessionScope')}`),
+                providerRows.length === 0
+                  ? h('div', { style: styles.muted }, t('noProviders'))
+                  : h('div', null, providerRows.map((entry, index) => h('div', { key: `${entry.id}-${index}`, style: styles.mono },
+                      `${entry.id} · ${entry.scope ?? '—'} · ${entry.state ?? '—'}`,
+                    ))),
+              )
+            : h('div', { style: styles.muted }, t('notAvailable')),
+          raw: provider,
+        },
+        {
+          id: 'toolOutput',
+          title: t('toolOutput'),
+          intro: t('introToolOutput'),
+          tone: toolOutput.available === true ? (toolOutput.hookEnabled ? 'ok' : 'none') : 'bad',
+          status: toolOutput.available === true ? (toolOutput.hookEnabled ? t('enabled') : t('disabled')) : t('notAvailable'),
+          summary: toolOutput.available === true
+            ? [
+                `${t('hookEnabled')}: ${toolOutput.hookEnabled ? t('yes') : t('no')}`,
+                `${t('stats')}: ${toolStats ? `saved ${toolStats.savedChars} chars` : t('none')}`,
+              ]
+            : [],
+          detail: toolOutput.available === true
+            ? h('table', { style: styles.table }, h('tbody', null,
+                h(KV, { label: t('hookEnabled') }, toolOutput.hookEnabled ? t('yes') : t('no')),
+                h(KV, { label: t('contextModeEnabled') }, toolOutput.contextModeEnabled ? t('yes') : t('no')),
+                h(KV, { label: t('stats') }, toolStats ? `saved ${toolStats.savedChars} chars` : t('none')),
+                h(KV, { label: t('scope') }, toolOutput.sessionScoped === false ? t('globalScope') : t('sessionScope')),
+              ))
+            : h('div', { style: styles.muted }, t('notAvailable')),
+          raw: toolOutput,
+        },
+      ]
+      return models
     }
 
     function SuiteSettings({ t }) {
@@ -313,6 +728,7 @@ window.__ModuleLoader__.load({
       const [at, setAt] = useState(null)
       const [busy, setBusy] = useState(null)
       const [actionError, setActionError] = useState(null)
+      const [selected, setSelected] = useState(null)
       const alive = useRef(true)
 
       const load = useCallback(async () => {
@@ -387,90 +803,102 @@ window.__ModuleLoader__.load({
 
       const services = Array.isArray(data.services) ? data.services : []
       const conflicts = Array.isArray(data.conflicts) ? data.conflicts : []
-      const writers = Array.isArray(data.writers) ? data.writers : []
-      const details = data.details && typeof data.details === 'object' ? data.details : {}
-      const phases = Array.isArray(details.phases) ? details.phases : []
-      const compression = details.compression && typeof details.compression === 'object' ? details.compression : null
-      const memory = details.memory && typeof details.memory === 'object' ? details.memory : null
-      const provider = details.provider && typeof details.provider === 'object' ? details.provider : null
-      const toolOutput = details.toolOutput && typeof details.toolOutput === 'object' ? details.toolOutput : null
-      const activePlugins = Array.isArray(data.activePlugins) ? data.activePlugins : []
+      const details = asRecord(data.details) || {}
+      const compression = asRecord(details.compression)
+      const memory = asRecord(details.memory)
+      const provider = asRecord(details.provider)
+      const toolOutput = asRecord(details.toolOutput)
       const providerRows = provider && Array.isArray(provider.providers) ? provider.providers : []
-      const interceptors = toolOutput && Array.isArray(toolOutput.interceptors) ? toolOutput.interceptors : []
-      const stats = toolOutput && toolOutput.stats && typeof toolOutput.stats === 'object' ? toolOutput.stats : null
-      const toolConfig = toolOutput && toolOutput.config && typeof toolOutput.config === 'object' ? toolOutput.config : null
-      const memoryConfig = memory && memory.config && typeof memory.config === 'object' ? memory.config : null
-      const compressionAuto = !!(compression && compression.policy && compression.policy.enabled === true)
-      const memoryRecall = !!(memoryConfig && memoryConfig.recallEnabled === true)
-      const memoryExtract = !!(memoryConfig && memoryConfig.extractOnTurnEnd === true)
-      const hookEnabled = !!(toolConfig && toolConfig.hook && toolConfig.hook.enabled === true)
+      const toolConfig = toolOutput && asRecord(toolOutput.config)
+      const memoryConfig = memory && asRecord(memory.config)
       const features = Array.isArray(data.features)
         ? data.features
         : [
-            { id: 'compression.auto', enabled: compressionAuto, available: compression !== null },
-            { id: 'memory.recall', enabled: memoryRecall, available: memory !== null },
-            { id: 'memory.extract', enabled: memoryExtract, available: memory !== null },
-            { id: 'toolOutput.hook', enabled: hookEnabled, available: toolOutput !== null },
+            { id: 'compression.auto', enabled: !!(compression && compression.policy && compression.policy.enabled === true), available: compression !== null },
+            { id: 'memory.recall', enabled: !!(memoryConfig && memoryConfig.recallEnabled === true), available: memory !== null },
+            { id: 'memory.extract', enabled: !!(memoryConfig && memoryConfig.extractOnTurnEnd === true), available: memory !== null },
+            { id: 'toolOutput.hook', enabled: !!(toolConfig && toolConfig.hook && toolConfig.hook.enabled === true), available: toolOutput !== null },
           ]
       const featureEnabled = (id, fallback) => {
         const found = features.find((entry) => entry && entry.id === id)
         return found && typeof found.enabled === 'boolean' ? found.enabled : fallback
       }
-      const compressionAutoOn = featureEnabled('compression.auto', compressionAuto)
-      const memoryRecallOn = featureEnabled('memory.recall', memoryRecall)
-      const memoryExtractOn = featureEnabled('memory.extract', memoryExtract)
-      const hookEnabledOn = featureEnabled('toolOutput.hook', hookEnabled)
-      const readyCount = services.filter((service) => service.present === true).length
-      const enabledCount = features.filter((feature) => feature && feature.enabled === true).length
-      const availableCount = features.filter((feature) => feature && feature.available === true).length
+      const compressionAutoOn = featureEnabled('compression.auto', !!(compression && compression.policy && compression.policy.enabled === true))
+      const memoryRecallOn = featureEnabled('memory.recall', !!(memoryConfig && memoryConfig.recallEnabled === true))
+      const memoryExtractOn = featureEnabled('memory.extract', !!(memoryConfig && memoryConfig.extractOnTurnEnd === true))
+      const hookEnabledOn = featureEnabled('toolOutput.hook', !!(toolConfig && toolConfig.hook && toolConfig.hook.enabled === true))
       const missingCount = Array.isArray(data.missing) ? data.missing.length : 0
       const needsAttention = conflicts.length > 0 || missingCount > 0
-      const providerReadyCount = providerRows.filter((entry) => entry.state === 'ready').length
-      const memoryAlgorithmCount = memory && memory.algorithms && typeof memory.algorithms === 'object'
-        ? (Array.isArray(memory.algorithms)
-            ? memory.algorithms.length
-            : (Array.isArray(memory.algorithms.extractors) ? memory.algorithms.extractors.length : 0) +
-              (Array.isArray(memory.algorithms.recallers) ? memory.algorithms.recallers.length : 0))
-        : 0
-      const compressionAlgorithm = compression
-        ? (compression.algorithmId || (Array.isArray(compression.algorithms) && compression.algorithms.length > 0 ? compression.algorithms[0].id : null))
-        : null
 
       const setSetting = (setting, current) => {
         const value = current ? 'false' : 'true'
         void mutate(`setting:${setting}`, `/context-suite/api/settings?setting=${encodeURIComponent(setting)}&value=${value}`)
       }
 
-      return h('div', { style: styles.root },
-        h('div', { style: styles.header },
-          h('div', null,
-            h('div', { style: styles.titleRow },
-              h('h1', { style: styles.title }, t('title')),
-              h('span', { style: styles.version }, `v${data.version ?? '?'}`),
-            ),
-            h('p', { style: styles.subtitle }, t('subtitle')),
-          ),
-          h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 } },
-            at !== null ? h('span', { style: styles.muted }, `${t('updated')} ${at.toLocaleTimeString()}`) : null,
-            h('button', { type: 'button', style: styles.button, disabled: loading, onClick: () => { void load() } }, loading ? t('refreshing') : t('refresh')),
-          ),
+      const configs = {
+        compression: h(SettingRow, {
+          label: t('compressionAuto'),
+          value: compressionAutoOn,
+          busy: busy === 'setting:compression.auto',
+          disabled: busy !== null || compression === null,
+          onToggle: () => setSetting('compression.auto', compressionAutoOn),
+          t,
+        }),
+        memory: h(React.Fragment, null,
+          h(SettingRow, {
+            label: t('memoryRecall'),
+            value: memoryRecallOn,
+            busy: busy === 'setting:memory.recall',
+            disabled: busy !== null || memory === null,
+            onToggle: () => setSetting('memory.recall', memoryRecallOn),
+            t,
+          }),
+          h(SettingRow, {
+            label: t('memoryExtract'),
+            value: memoryExtractOn,
+            busy: busy === 'setting:memory.extract',
+            disabled: busy !== null || memory === null,
+            onToggle: () => setSetting('memory.extract', memoryExtractOn),
+            t,
+          }),
         ),
+        provider: h('div', { style: { ...styles.muted, paddingTop: '6px' } }, t('providerConfigHint')),
+        toolOutput: h(SettingRow, {
+          label: t('toolOutputHook'),
+          value: hookEnabledOn,
+          busy: busy === 'setting:toolOutput.hook',
+          disabled: busy !== null || toolOutput === null,
+          onToggle: () => setSetting('toolOutput.hook', hookEnabledOn),
+          t,
+        }),
+      }
+      const { models } = buildOverviewModels(data, t, { configs, includeSystem: true })
+      const selectedModel = selected !== null ? models.find((model) => model.id === selected) : null
 
+      const header = h(SurfaceHeader, {
+        t,
+        title: t('title'),
+        subtitle: t('subtitle'),
+        version: data.version,
+        at,
+        loading,
+        onRefresh: load,
+      })
+
+      if (selectedModel) {
+        return h('div', { style: styles.root },
+          header,
+          error !== null ? h(ErrorBanner, { error, t, onRetry: () => { void load() } }) : null,
+          actionError !== null ? h('div', { style: styles.warningLine }, `${t('actionFailed')}: ${actionError}`) : null,
+          h(CapabilityDetail, { model: selectedModel, t, onBack: () => setSelected(null) }),
+        )
+      }
+
+      return h('div', { style: styles.root },
+        header,
         error !== null ? h(ErrorBanner, { error, t, onRetry: () => { void load() } }) : null,
         actionError !== null ? h('div', { style: styles.warningLine }, `${t('actionFailed')}: ${actionError}`) : null,
-
-        h('section', { style: { ...styles.card, ...styles.healthCard } },
-          h('div', null,
-            h('h2', { style: styles.sectionTitle }, t('health')),
-            h('div', { style: needsAttention ? styles.warningLine : styles.muted }, needsAttention ? t('healthDegraded') : t('healthReady')),
-          ),
-          h('div', { style: styles.healthValues },
-            h('span', null, `${t('healthSummary')}: ${readyCount}/${services.length}`),
-            h('span', null, `${t('featuresSummary')}: ${enabledCount}/${availableCount}`),
-            h('span', { style: needsAttention ? styles.warningLine : styles.ok }, `${t('conflicts')}: ${conflicts.length}`),
-          ),
-        ),
-
+        h(HealthCard, { t, services, features, conflicts, needsAttention }),
         conflicts.length > 0
           ? h('div', { style: styles.warn },
               h('div', { style: { fontWeight: 600, color: styles.bad.color } }, t('conflicts')),
@@ -493,153 +921,9 @@ window.__ModuleLoader__.load({
               }),
             )
           : h('div', { style: { ...styles.card, padding: '10px 14px' } }, h('span', { style: styles.ok }, `✓ ${t('noConflicts')}`)),
-
-        h('section', { style: styles.card },
-          h('h2', { style: styles.sectionTitle }, t('switches')),
-          h('div', { style: styles.muted }, t('settingsHint')),
-          h(SettingRow, {
-            label: t('compressionAuto'),
-            value: compressionAutoOn,
-            busy: busy === 'setting:compression.auto',
-            disabled: busy !== null || compression === null,
-            onToggle: () => setSetting('compression.auto', compressionAutoOn),
-            t,
-          }),
-          h(SettingRow, {
-            label: t('memoryRecall'),
-            value: memoryRecallOn,
-            busy: busy === 'setting:memory.recall',
-            disabled: busy !== null || memory === null,
-            onToggle: () => setSetting('memory.recall', memoryRecallOn),
-            t,
-          }),
-          h(SettingRow, {
-            label: t('memoryExtract'),
-            value: memoryExtractOn,
-            busy: busy === 'setting:memory.extract',
-            disabled: busy !== null || memory === null,
-            onToggle: () => setSetting('memory.extract', memoryExtractOn),
-            t,
-          }),
-          h(SettingRow, {
-            label: t('toolOutputHook'),
-            value: hookEnabledOn,
-            busy: busy === 'setting:toolOutput.hook',
-            disabled: busy !== null || toolOutput === null,
-            onToggle: () => setSetting('toolOutput.hook', hookEnabledOn),
-            t,
-          }),
+        h('div', { style: styles.cardGrid },
+          models.map((model) => h(ContextCard, { key: model.id, model, t, onOpen: () => setSelected(model.id) })),
         ),
-
-        h('section', { style: styles.card },
-          h('h2', { style: styles.sectionTitle }, t('subsystems')),
-          h('div', { style: styles.subsystemGrid },
-            h(SubsystemCard, { title: t('compression'), available: compression !== null, t },
-              compression === null ? null : h('div', null,
-                h('div', null, `${t('algorithm')}: ${compressionAlgorithm ?? t('none')}`),
-                h('div', null, `${t('runs')}: ${Array.isArray(compression.runs) ? compression.runs.length : 0}`),
-              ),
-            ),
-            h(SubsystemCard, { title: t('memory'), available: memory !== null, t },
-              memory === null ? null : h('div', null,
-                h('div', null, `${t('claims')}: ${memory.claimCount ?? 0}`),
-                h('div', null, `${t('algorithms')}: ${memoryAlgorithmCount}`),
-              ),
-            ),
-            h(SubsystemCard, { title: t('provider'), available: provider !== null, t },
-              provider === null ? null : h('div', null,
-                h('div', null, `${t('providers')}: ${providerRows.length} ${t('configured')} / ${providerReadyCount} ${t('ready')}`),
-                h('div', null, `${t('idle')}: ${Math.round((Number(provider.idleMs) || 0) / 1000)}s`),
-              ),
-            ),
-            h(SubsystemCard, { title: t('toolOutput'), available: toolOutput !== null, t },
-              toolOutput === null ? null : h('div', null,
-                h('div', null, `${t('hookEnabled')}: ${hookEnabledOn ? t('yes') : t('no')}`),
-                h('div', null, `${t('contextModeEnabled')}: ${toolConfig && toolConfig.contextMode && toolConfig.contextMode.enabled === true ? t('yes') : t('no')}`),
-                h('div', null, `${t('interceptors')}: ${interceptors.length}`),
-                h('div', null, `${t('stats')}: ${stats ? `processed ${stats.processed} · changed ${stats.changed} · saved ${stats.savedChars}` : t('none')}`),
-              ),
-            ),
-          ),
-        ),
-
-        h('details', { style: { ...styles.card, display: 'block' } },
-          h('summary', { style: { ...styles.summary, fontSize: '13px', fontWeight: 600 } }, t('advanced')),
-          h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '10px' } },
-            h('section', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
-              h('h2', { style: styles.sectionTitle }, t('services')),
-              h('div', { style: styles.grid }, services.map((service) => h(ServiceCard, { key: service.id, service, t }))),
-              h('div', { style: { marginTop: '2px' } },
-                h('span', { style: styles.muted }, `${t('phases')}: `),
-                phases.length > 0
-                  ? phases.map((phase) => h('span', { key: phase.id, style: styles.chip }, `${phase.id}@${phase.order}`))
-                  : h('span', { style: styles.muted }, t('none')),
-              ),
-              h('div', { style: { marginTop: '2px' } },
-                h('span', { style: styles.muted }, `${t('activePlugins')}: ${activePlugins.length}`),
-              ),
-            ),
-            h('section', { style: styles.card },
-              h('h2', { style: styles.sectionTitle }, t('writers')),
-          writers.length > 0
-            ? h('table', { style: styles.table }, h('tbody', null,
-                writers.map((claim, index) => h('tr', { key: `${claim.kind}-${claim.sessionId}-${index}` },
-                  h('td', { style: styles.td }, claim.kind),
-                  h('td', { style: styles.td }, claim.owner),
-                  h('td', { style: styles.tdValue }, claim.sessionId),
-                )),
-              ))
-            : h('div', { style: styles.muted }, t('noWriters')),
-        ),
-
-        h('section', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } },
-          h('h2', { style: { ...styles.sectionTitle, margin: '4px 0 0' } }, t('details')),
-
-          details.compression === null ? null : h(DetailSection, { title: t('compression'), t, raw: compression },
-            h('table', { style: styles.table }, h('tbody', null,
-              h(KV, { label: t('algorithm') }, compressionAlgorithm ?? t('none')),
-              h(KV, { label: t('runs') }, String(Array.isArray(compression.runs) ? compression.runs.length : 0)),
-              h(KV, { label: t('policy') }, h('span', { style: styles.muted }, compression.policy ? 'JSON' : t('none'))),
-            )),
-            compression.policy ? h('pre', { style: styles.pre }, json(compression.policy, null)) : null,
-          ),
-
-          details.memory === null ? null : h(DetailSection, { title: t('memory'), t, raw: memory },
-            h('table', { style: styles.table }, h('tbody', null,
-              h(KV, { label: t('claims') }, String(memory.claimCount ?? 0)),
-              h(KV, { label: t('algorithms') }, String(memoryAlgorithmCount)),
-            )),
-          ),
-
-          details.provider === null ? null : h(DetailSection, { title: t('provider'), t, raw: provider },
-            h('table', { style: styles.table }, h('tbody', null,
-              h(KV, { label: t('idle') }, `${Math.round((Number(provider.idleMs) || 0) / 1000)}s`),
-              h(KV, { label: t('providers') }, providerRows.length === 0 ? t('none') : `${providerRows.length}`),
-            )),
-            providerRows.length === 0
-              ? h('div', { style: styles.muted }, t('noProviders'))
-              : h('div', null, providerRows.map((entry) => h('div', { key: entry.id, style: styles.providerRow },
-                  h('div', { style: styles.row },
-                    h(Dot, { tone: entry.state === 'ready' ? 'ok' : entry.state === 'failed' ? 'bad' : 'none' }),
-                    h('strong', null, entry.id),
-                    h('span', { style: { ...styles.muted } }, `${entry.scope} · ${entry.state}`),
-                  ),
-                  entry.lastError ? h('div', { style: styles.warningLine }, entry.lastError) : null,
-                ))),
-          ),
-
-          details.toolOutput === null ? null : h(DetailSection, { title: t('toolOutput'), t, raw: toolOutput },
-            h('table', { style: styles.table }, h('tbody', null,
-              h(KV, { label: t('interceptors') }, interceptors.length > 0 ? interceptors.map((entry) => `${entry.id}@${entry.order}`).join(', ') : t('none')),
-              h(KV, { label: t('hookEnabled') }, toolConfig && toolConfig.hook && toolConfig.hook.enabled === true ? t('yes') : t('no')),
-              h(KV, { label: t('contextModeEnabled') }, toolConfig && toolConfig.contextMode && toolConfig.contextMode.enabled === true ? t('yes') : t('no')),
-              h(KV, { label: t('stats') }, stats ? `processed ${stats.processed} · changed ${stats.changed} · errors ${stats.errors} · saved ${stats.savedChars} chars` : t('none')),
-            )),
-          ),
-        ),
-          ),
-        ),
-
         h('div', { style: styles.muted }, t('configHint')),
       )
     }
@@ -774,6 +1058,7 @@ window.__ModuleLoader__.load({
 
     function ContextSuitePanel({ t }) {
       const { data, error, loading, at, load } = useOverviewData()
+      const [selected, setSelected] = useState(null)
       if (data === null && error !== null) {
         return h('div', { style: styles.root },
           h('div', { style: styles.warningLine }, `${t('loadError')}: ${error}`),
@@ -783,59 +1068,45 @@ window.__ModuleLoader__.load({
       if (data === null) {
         return h('div', { style: styles.root }, h('div', { style: styles.muted }, t('loading')))
       }
-      const services = Array.isArray(data.services) ? data.services : []
-      const conflicts = Array.isArray(data.conflicts) ? data.conflicts : []
-      const details = asRecord(data.details) || {}
-      const compression = asRecord(details.compression)
-      const memory = asRecord(details.memory)
-      const provider = asRecord(details.provider)
-      const toolOutput = asRecord(details.toolOutput)
-      const providerRows = provider && Array.isArray(provider.providers) ? provider.providers : []
-      const toolConfig = toolOutput && asRecord(toolOutput.config)
-      const toolStats = toolOutput && asRecord(toolOutput.stats)
-      const features = Array.isArray(data.features) ? data.features : []
-      const readyCount = services.filter((service) => service.present === true).length
-      const enabledCount = features.filter((feature) => feature && feature.enabled === true).length
-      const availableCount = features.filter((feature) => feature && feature.available === true).length
-      const providerReadyCount = providerRows.filter((entry) => entry.state === 'ready').length
+      const { models, services, conflicts, features } = buildOverviewModels(data, t, {})
+      const missingCount = Array.isArray(data.missing) ? data.missing.length : 0
+      const needsAttention = conflicts.length > 0 || missingCount > 0
+      const selectedModel = selected !== null ? models.find((model) => model.id === selected) : null
+      const header = h(SurfaceHeader, {
+        t,
+        title: t('title'),
+        subtitle: t('subtitle'),
+        version: data.version,
+        at,
+        loading,
+        onRefresh: load,
+        actions: [
+          h('button', {
+            key: 'open-settings',
+            type: 'button',
+            style: styles.button,
+            title: 'Ctrl+Alt+,',
+            onClick: () => {
+              try {
+                window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', code: 'Comma', ctrlKey: true, altKey: true, bubbles: true, cancelable: true }))
+              } catch {
+                /* the shortcut remains the documented fallback */
+              }
+            },
+          }, t('openSettings')),
+        ],
+      })
+      if (selectedModel) {
+        return h('div', { style: styles.root },
+          header,
+          error !== null ? h(ErrorBanner, { error, t, onRetry: () => { void load() } }) : null,
+          h(CapabilityDetail, { model: selectedModel, t, onBack: () => setSelected(null) }),
+        )
+      }
       return h('div', { style: styles.root },
-        h('div', { style: styles.header },
-          h('div', null,
-            h('div', { style: styles.titleRow },
-              h('h1', { style: styles.title }, t('title')),
-              h('span', { style: styles.version }, `v${data.version ?? '?'}`),
-            ),
-            h('p', { style: styles.subtitle }, t('subtitle')),
-          ),
-          h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 } },
-            at !== null ? h('span', { style: styles.muted }, `${t('updated')} ${at.toLocaleTimeString()}`) : null,
-            h('button', {
-              type: 'button',
-              style: styles.button,
-              title: 'Ctrl+Alt+,',
-              onClick: () => {
-                try {
-                  window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', code: 'Comma', ctrlKey: true, altKey: true, bubbles: true, cancelable: true }))
-                } catch {
-                  /* the shortcut remains the documented fallback */
-                }
-              },
-            }, t('openSettings')),
-            h('button', { type: 'button', style: styles.button, disabled: loading, onClick: () => { void load() } }, loading ? t('refreshing') : t('refresh')),
-          ),
-        ),
+        header,
         error !== null ? h(ErrorBanner, { error, t, onRetry: () => { void load() } }) : null,
-        h('section', { style: { ...styles.card, ...styles.healthCard } },
-          h('div', null,
-            h('h2', { style: styles.sectionTitle }, t('health')),
-            h('div', { style: conflicts.length > 0 ? styles.warningLine : styles.muted }, conflicts.length > 0 ? t('healthDegraded') : t('healthReady')),
-          ),
-          h('div', { style: styles.healthValues },
-            h('span', null, `${t('healthSummary')}: ${readyCount}/${services.length}`),
-            h('span', null, `${t('featuresSummary')}: ${enabledCount}/${availableCount}`),
-            h('span', { style: conflicts.length > 0 ? styles.warningLine : styles.ok }, `${t('conflicts')}: ${conflicts.length}`),
-          ),
-        ),
+        h(HealthCard, { t, services, features, conflicts, needsAttention }),
         conflicts.length > 0
           ? h('div', { style: styles.warn },
               h('div', { style: { fontWeight: 600, color: styles.bad.color } }, t('conflicts')),
@@ -845,35 +1116,8 @@ window.__ModuleLoader__.load({
               )),
             )
           : null,
-        h('section', { style: styles.card },
-          h('h2', { style: styles.sectionTitle }, t('subsystems')),
-          h('div', { style: styles.subsystemGrid },
-            h(SubsystemCard, { title: t('compression'), available: compression !== null, t },
-              compression === null ? null : h('div', null,
-                h('div', null, `${t('algorithm')}: ${compressionAlgorithmOf(compression) ?? t('none')}`),
-                h('div', null, `${t('runs')}: ${Array.isArray(compression.runs) ? compression.runs.length : 0}`),
-              ),
-            ),
-            h(SubsystemCard, { title: t('memory'), available: memory !== null, t },
-              memory === null ? null : h('div', null,
-                h('div', null, `${t('claims')}: ${memory.claimCount ?? 0}`),
-                h('div', null, `${t('algorithms')}: ${memoryAlgorithmCountOf(memory)}`),
-              ),
-            ),
-            h(SubsystemCard, { title: t('provider'), available: provider !== null, t },
-              provider === null ? null : h('div', null,
-                h('div', null, `${t('providers')}: ${providerRows.length} ${t('configured')} / ${providerReadyCount} ${t('ready')}`),
-                h('div', null, `${t('idle')}: ${Math.round((Number(provider.idleMs) || 0) / 1000)}s`),
-              ),
-            ),
-            h(SubsystemCard, { title: t('toolOutput'), available: toolOutput !== null, t },
-              toolOutput === null ? null : h('div', null,
-                h('div', null, `${t('hookEnabled')}: ${toolConfig && asRecord(toolConfig.hook) && asRecord(toolConfig.hook).enabled === true ? t('yes') : t('no')}`),
-                h('div', null, `${t('contextModeEnabled')}: ${toolConfig && asRecord(toolConfig.contextMode) && asRecord(toolConfig.contextMode).enabled === true ? t('yes') : t('no')}`),
-                h('div', null, `${t('stats')}: ${toolStats ? `processed ${toolStats.processed} · changed ${toolStats.changed} · saved ${toolStats.savedChars}` : t('none')}`),
-              ),
-            ),
-          ),
+        h('div', { style: styles.cardGrid },
+          models.map((model) => h(ContextCard, { key: model.id, model, t, onOpen: () => setSelected(model.id) })),
         ),
         h('div', { style: styles.muted }, t('panelHint')),
       )
@@ -882,6 +1126,10 @@ window.__ModuleLoader__.load({
     function ContextTabView({ t, sessionId }) {
       const { data, error, loading, at, load } = useSessionData(sessionId)
       const [copyState, setCopyState] = useState(null)
+      const [selected, setSelected] = useState(null)
+      useEffect(() => {
+        setSelected(null)
+      }, [sessionId])
       if (data === null && error !== null) {
         return h('div', { style: styles.viewRoot },
           h('div', { style: styles.warningLine }, `${t('loadError')}: ${error}`),
@@ -891,19 +1139,6 @@ window.__ModuleLoader__.load({
       if (data === null) {
         return h('div', { style: styles.viewRoot }, h('div', { style: styles.muted }, t('loading')))
       }
-      const compression = asRecord(data.compression) || {}
-      const memory = asRecord(data.memory) || {}
-      const provider = asRecord(data.provider) || {}
-      const toolOutput = asRecord(data.toolOutput) || {}
-      const runs = Array.isArray(compression.runs) ? compression.runs : []
-      const providerRows = Array.isArray(provider.providers) ? provider.providers : []
-      const toolStats = asRecord(toolOutput.stats)
-      const usage = asRecord(data.usage)
-      const lastRecall = asRecord(memory.lastRecall)
-      const lastExtract = asRecord(memory.lastExtract)
-      const usageText = usage
-        ? `${usage.promptTokens ?? '—'} / ${usage.windowTokens ?? '—'}`
-        : t('usageUnavailable')
       const copy = async () => {
         try {
           await navigator.clipboard.writeText(JSON.stringify({ sessionId, data }, null, 2))
@@ -912,78 +1147,29 @@ window.__ModuleLoader__.load({
           setCopyState('failed')
         }
       }
+      const models = buildSessionModels(data, t)
+      const selectedModel = selected !== null ? models.find((model) => model.id === selected) : null
+      const header = h(SurfaceHeader, {
+        t,
+        title: t('tabLabel'),
+        subtitle: sessionId,
+        at,
+        loading,
+        onRefresh: load,
+        actions: [
+          h('button', { key: 'copy', type: 'button', style: styles.button, onClick: () => { void copy() } },
+            copyState === 'copied' ? t('copied') : copyState === 'failed' ? t('copyFailed') : t('copyDiagnostics'),
+          ),
+        ],
+      })
       return h('div', { style: styles.viewRoot },
-        h('div', { style: styles.header },
-          h('div', null,
-            h('div', { style: styles.titleRow },
-              h('h1', { style: styles.title }, t('tabLabel')),
-            ),
-            h('p', { style: styles.subtitle }, sessionId),
-          ),
-          h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', flexShrink: 0 } },
-            at !== null ? h('span', { style: styles.muted }, `${t('updated')} ${at.toLocaleTimeString()}`) : null,
-            h('button', { type: 'button', style: styles.button, onClick: () => { void copy() } },
-              copyState === 'copied' ? t('copied') : copyState === 'failed' ? t('copyFailed') : t('copyDiagnostics')),
-            h('button', { type: 'button', style: styles.button, disabled: loading, onClick: () => { void load() } }, loading ? t('refreshing') : t('refresh')),
-          ),
-        ),
+        header,
         error !== null ? h(ErrorBanner, { error, t, onRetry: () => { void load() } }) : null,
-        h('section', { style: { ...styles.card, ...styles.viewBanner } },
-          h('div', null,
-            h('strong', null, t('usage')),
-            usage && typeof data.usageAt === 'number'
-              ? h('div', { style: styles.mono }, `${t('updated')} ${clockOf(data.usageAt)}`)
-              : null,
-          ),
-          h('span', { style: usage ? undefined : styles.muted }, usageText),
-        ),
-        h('section', { style: styles.card },
-          h('h2', { style: styles.sectionTitle }, t('subsystems')),
-          h('div', { style: styles.subsystemGrid },
-            h(SubsystemCard, { title: t('compression'), available: compression.available === true, t },
-              compression.available === true ? h('div', null,
-                h('div', null, `${t('algorithm')}: ${compression.algorithmId ?? t('none')}`),
-                runs.length === 0
-                  ? h('div', { style: styles.muted }, t('noRuns'))
-                  : runs.map((run, index) => h('div', { key: `${run.at}-${index}`, style: styles.mono },
-                      `${clockOf(run.at)} · ${run.ok ? t('healthReady') : run.reason ?? 'failed'} · ${run.algorithm ?? '—'} · -${run.removedTokens ?? 0}/+${run.digestTokens ?? 0}`,
-                    )),
-              ) : null,
+        selectedModel
+          ? h(CapabilityDetail, { model: selectedModel, t, onBack: () => setSelected(null) })
+          : h('div', { style: styles.cardGrid },
+              models.map((model) => h(ContextCard, { key: model.id, model, t, onOpen: () => setSelected(model.id) })),
             ),
-            h(SubsystemCard, { title: t('memory'), available: memory.available === true, t },
-              memory.available === true ? h('div', null,
-                h('div', null, `${t('scope')}: ${memory.scopeKey ?? '—'}`),
-                h('div', null, `${t('claims')}: ${memory.claimCount ?? '—'}`),
-                h('div', null, `${t('algorithms')}: ${memory.algorithmCount ?? memoryAlgorithmCountOf(memory)}`),
-                h('div', { style: styles.mono },
-                  lastRecall
-                    ? `${t('lastRecall')}: ${clockOf(lastRecall.at)} · ${lastRecall.hits ?? 0} ${t('hits')}`
-                    : `${t('lastRecall')}: ${t('noActivity')}`,
-                ),
-                h('div', { style: styles.mono },
-                  lastExtract
-                    ? `${t('lastExtract')}: ${lastExtract.ok ? `${lastExtract.claims ?? 0} ${t('extracted')}` : lastExtract.error ?? 'failed'}`
-                    : `${t('lastExtract')}: ${t('noActivity')}`,
-                ),
-              ) : null,
-            ),
-            h(SubsystemCard, { title: t('provider'), available: provider.available === true, t },
-              provider.available === true ? h('div', null,
-                h('div', null, `${t('providers')}: ${providerRows.length} · ${provider.sessionScoped === false ? t('globalScope') : t('sessionScope')}`),
-                providerRows.slice(0, 5).map((entry, index) => h('div', { key: `${entry.id}-${index}`, style: styles.mono },
-                  `${entry.id} · ${entry.scope ?? '—'} · ${entry.state ?? '—'}`,
-                )),
-              ) : null,
-            ),
-            h(SubsystemCard, { title: t('toolOutput'), available: toolOutput.available === true, t },
-              toolOutput.available === true ? h('div', null,
-                h('div', null, `${t('hookEnabled')}: ${toolOutput.hookEnabled ? t('yes') : t('no')}`),
-                h('div', null, `${t('contextModeEnabled')}: ${toolOutput.contextModeEnabled ? t('yes') : t('no')}`),
-                h('div', null, `${t('stats')}: ${toolStats ? `saved ${toolStats.savedChars} chars` : t('none')} · ${toolOutput.sessionScoped === false ? t('globalScope') : t('sessionScope')}`),
-              ) : null,
-            ),
-          ),
-        ),
       )
     }
 
