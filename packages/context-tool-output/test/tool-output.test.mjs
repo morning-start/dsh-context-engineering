@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   apply,
+  createToolPostExecuteHook,
   ToolOutputPipeline,
   truncateOutput,
   createToolOutputService,
@@ -62,4 +63,63 @@ test('plugin row provides contextToolOutput', () => {
   const service = services.get('contextToolOutput')
   assert.ok(service)
   assert.equal(service.version, '0.1.0')
+})
+
+test('post-execute hook truncates accepted results, keeps non-text blocks and respects exclusions', async () => {
+  const service = createToolOutputService({ config: { truncate: { maxChars: 100, mode: 'head' } } })
+  const hook = createToolPostExecuteHook({ service, excludeTools: ['skipme'] })
+  const big = 'x'.repeat(500)
+  const content = [{ type: 'text', text: big }, { type: 'image', data: 'img' }]
+  const result = { content, isError: false }
+  const decision = { kind: 'accept', content, additionalContexts: [{ text: 'keep' }] }
+  const out = await hook({ name: 'pwsh', callId: 'c1' }, result, async () => decision)
+  assert.equal(out.kind, 'accept')
+  assert.equal(out.content.length, 2)
+  assert.match(out.content[0].text, /tool output truncated/)
+  assert.ok(out.content[0].text.length < big.length)
+  assert.deepEqual(out.content[1], { type: 'image', data: 'img' })
+  assert.deepEqual(out.additionalContexts, decision.additionalContexts)
+  assert.equal(service.status().stats.processed, 1)
+  assert.equal(service.status().stats.changed, 1)
+  assert.ok(service.status().stats.savedChars > 0)
+
+  const small = await hook({ name: 'pwsh' }, { content: [{ type: 'text', text: 'ok' }] }, async () => ({ kind: 'accept', content: [{ type: 'text', text: 'ok' }] }))
+  assert.equal(small.content[0].text, 'ok')
+  const skipped = await hook({ name: 'skipme' }, result, async () => decision)
+  assert.equal(skipped, decision)
+  const denied = await hook({ name: 'pwsh' }, result, async () => ({ kind: 'deny', reason: 'no' }))
+  assert.equal(denied.kind, 'deny')
+})
+
+test('plugin registers a tools/post-execute listener and honors hook.enabled=false', async () => {
+  const services = new Map()
+  const listeners = new Map()
+  const ctx = {
+    provide: (name, value) => services.set(name, value),
+    get: (name) => services.get(name),
+    on: (event, listener) => {
+      listeners.set(event, listener)
+      return () => listeners.delete(event)
+    },
+  }
+  apply(ctx, { truncate: { maxChars: 20, mode: 'head' } })
+  const hook = listeners.get('tools/post-execute')
+  assert.equal(typeof hook, 'function')
+  const out = await hook(
+    { name: 'read' },
+    { content: [{ type: 'text', text: 'y'.repeat(100) }], isError: false },
+    async () => ({ kind: 'accept', content: [{ type: 'text', text: 'y'.repeat(100) }] }),
+  )
+  assert.match(out.content[0].text, /tool output truncated/)
+
+  const services2 = new Map()
+  const ctx2 = {
+    provide: (name, value) => services2.set(name, value),
+    get: (name) => services2.get(name),
+    on: () => {
+      throw new Error('must not register when hook.enabled=false')
+    },
+  }
+  apply(ctx2, { hook: { enabled: false } })
+  assert.ok(services2.get('contextToolOutput'))
 })

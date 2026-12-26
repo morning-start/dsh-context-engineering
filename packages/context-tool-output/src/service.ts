@@ -4,6 +4,13 @@ import { DEFAULT_TRUNCATE_MODE, truncateOutput, type TruncateMode } from './trun
 export const CONTEXT_TOOL_OUTPUT_SERVICE = 'contextToolOutput'
 export const TOOL_OUTPUT_VERSION = '0.1.0'
 
+export interface ToolOutputStats {
+  readonly processed: number
+  readonly changed: number
+  readonly errors: number
+  readonly savedChars: number
+}
+
 export interface ToolOutputConfig {
   readonly truncate: {
     readonly enabled: boolean
@@ -11,10 +18,16 @@ export interface ToolOutputConfig {
     readonly maxLines: number
     readonly mode: TruncateMode
   }
+  readonly hook: {
+    readonly enabled: boolean
+    /** Tool names whose results must never be rewritten by the hook. */
+    readonly excludeTools: readonly string[]
+  }
 }
 
 export const DEFAULT_TOOL_OUTPUT_CONFIG: ToolOutputConfig = Object.freeze({
   truncate: Object.freeze({ enabled: true, maxChars: 40_000, maxLines: 2_000, mode: DEFAULT_TRUNCATE_MODE }),
+  hook: Object.freeze({ enabled: true, excludeTools: Object.freeze([]) }),
 })
 
 function intOr(value: unknown, fallback: number, min: number): number {
@@ -25,12 +38,20 @@ export function readToolOutputConfig(input: unknown): ToolOutputConfig {
   const raw = input !== null && typeof input === 'object' && !Array.isArray(input) ? (input as Record<string, unknown>) : {}
   const truncate = raw['truncate'] !== null && typeof raw['truncate'] === 'object' && !Array.isArray(raw['truncate']) ? (raw['truncate'] as Record<string, unknown>) : raw
   const mode = truncate['mode'] === 'head' || truncate['mode'] === 'tail' || truncate['mode'] === 'head-tail' ? truncate['mode'] : DEFAULT_TOOL_OUTPUT_CONFIG.truncate.mode
+  const hook = raw['hook'] !== null && typeof raw['hook'] === 'object' && !Array.isArray(raw['hook']) ? (raw['hook'] as Record<string, unknown>) : {}
+  const excludeTools = Array.isArray(hook['excludeTools'])
+    ? hook['excludeTools'].filter((name): name is string => typeof name === 'string' && name.trim() !== '')
+    : DEFAULT_TOOL_OUTPUT_CONFIG.hook.excludeTools
   return {
     truncate: {
       enabled: typeof truncate['enabled'] === 'boolean' ? (truncate['enabled'] as boolean) : DEFAULT_TOOL_OUTPUT_CONFIG.truncate.enabled,
       maxChars: intOr(truncate['maxChars'], DEFAULT_TOOL_OUTPUT_CONFIG.truncate.maxChars, 1),
       maxLines: intOr(truncate['maxLines'], DEFAULT_TOOL_OUTPUT_CONFIG.truncate.maxLines, 1),
       mode,
+    },
+    hook: {
+      enabled: typeof hook['enabled'] === 'boolean' ? (hook['enabled'] as boolean) : DEFAULT_TOOL_OUTPUT_CONFIG.hook.enabled,
+      excludeTools,
     },
   }
 }
@@ -40,8 +61,14 @@ export interface ToolOutputService {
   readonly pipeline: ToolOutputPipeline
   readonly config: ToolOutputConfig
   registerInterceptor(interceptor: ToolOutputInterceptor): () => void
+  /** Apply the interceptor pipeline to one tool output. */
   process(input: { readonly toolName: string; readonly text: string; readonly meta?: Readonly<Record<string, unknown>> }): Promise<{ readonly text: string; readonly changed: boolean; readonly errors: readonly { readonly interceptorId: string; readonly message: string }[] }>
-  status(): { readonly version: string; readonly config: ToolOutputConfig; readonly interceptors: readonly { readonly id: string; readonly order: number }[] }
+  status(): {
+    readonly version: string
+    readonly config: ToolOutputConfig
+    readonly interceptors: readonly { readonly id: string; readonly order: number }[]
+    readonly stats: ToolOutputStats
+  }
 }
 
 export interface CreateToolOutputServiceOptions {
@@ -52,6 +79,7 @@ export interface CreateToolOutputServiceOptions {
 export function createToolOutputService(options: CreateToolOutputServiceOptions = {}): ToolOutputService {
   const config = readToolOutputConfig(options.config)
   const pipeline = options.pipeline ?? new ToolOutputPipeline()
+  const stats = { processed: 0, changed: 0, errors: 0, savedChars: 0 }
   if (config.truncate.enabled) {
     pipeline.register({
       id: 'truncate',
@@ -71,11 +99,19 @@ export function createToolOutputService(options: CreateToolOutputServiceOptions 
     pipeline,
     config,
     registerInterceptor: (interceptor) => pipeline.register(interceptor),
-    process: (input) => pipeline.apply(input),
+    process: async (input) => {
+      const result = await pipeline.apply(input)
+      stats.processed += 1
+      if (result.changed) stats.changed += 1
+      stats.errors += result.errors.length
+      if (result.text.length < input.text.length) stats.savedChars += input.text.length - result.text.length
+      return result
+    },
     status: () => ({
       version: TOOL_OUTPUT_VERSION,
       config,
       interceptors: pipeline.list().map((interceptor) => ({ id: interceptor.id, order: interceptor.order })),
+      stats: { ...stats },
     }),
   }
 }
