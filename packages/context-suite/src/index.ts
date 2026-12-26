@@ -372,8 +372,150 @@ function collectDetails(ctx: DshPluginContext): Record<string, unknown> {
   }
 }
 
+function recordOf(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
+}
+
+export type SuiteFeatureId = 'compression.auto' | 'memory.recall' | 'memory.extract' | 'toolOutput.hook'
+
+export interface SuiteFeatureSnapshot {
+  readonly id: SuiteFeatureId
+  readonly enabled: boolean
+  readonly available: boolean
+}
+
+/** Derived feature switches shared by the settings page and the other UI surfaces. */
+export function deriveSuiteFeatures(details: Record<string, unknown>): readonly SuiteFeatureSnapshot[] {
+  const compression = details['compression']
+  const memory = details['memory']
+  const toolOutput = details['toolOutput']
+  const compressionPolicy = recordOf(recordOf(compression)['policy'])
+  const memoryConfig = recordOf(recordOf(memory)['config'])
+  const toolConfig = recordOf(recordOf(toolOutput)['config'])
+  return [
+    { id: 'compression.auto', enabled: recordOf(compression)['policy'] !== null && compressionPolicy['enabled'] === true, available: compression !== null && compression !== undefined },
+    { id: 'memory.recall', enabled: memoryConfig['recallEnabled'] === true, available: memory !== null && memory !== undefined },
+    { id: 'memory.extract', enabled: memoryConfig['extractOnTurnEnd'] === true, available: memory !== null && memory !== undefined },
+    { id: 'toolOutput.hook', enabled: recordOf(toolConfig['hook'])['enabled'] === true, available: toolOutput !== null && toolOutput !== undefined },
+  ]
+}
+
+/** Unified global snapshot. Legacy `/api` stays available; new UI reads this shape. */
+export function buildSuiteOverview(service: ContextSuiteService, ctx: DshPluginContext): Record<string, unknown> {
+  const activePlugins = readActivePluginIds(ctx)
+  const status = service.status(activePlugins)
+  const details = collectDetails(ctx)
+  return {
+    ...status,
+    activePlugins,
+    details,
+    features: deriveSuiteFeatures(details),
+    generatedAt: new Date().toISOString(),
+  }
+}
+
+interface MemorySnapshotSource {
+  readonly config?: { readonly defaultScopeKey?: unknown }
+  listClaims?(filter?: Record<string, unknown>): readonly unknown[]
+}
+
 /**
- * GET  /context-suite/api                      read-only status
+ * Unified session read model. Fields the current services cannot attribute to a
+ * session are returned as null or explicitly marked global instead of being
+ * silently guessed from global counters.
+ */
+export function buildSuiteSessionSnapshot(ctx: DshPluginContext, sessionId: string): Record<string, unknown> {
+  const details = collectDetails(ctx)
+  const compression = recordOf(details['compression'])
+  const memory = recordOf(details['memory'])
+  const provider = recordOf(details['provider'])
+  const toolOutput = recordOf(details['toolOutput'])
+  const rawRuns = Array.isArray(compression['runs']) ? compression['runs'] : []
+  const runs = rawRuns
+    .map((raw) => recordOf(raw))
+    .filter((run) => run['sessionId'] === sessionId)
+    .map((run) => {
+      const result = recordOf(run['result'])
+      return {
+        at: typeof run['at'] === 'number' ? run['at'] : null,
+        manual: run['manual'] === true,
+        ok: result['ok'] === true,
+        reason: typeof result['reason'] === 'string' ? result['reason'] : null,
+        algorithm: typeof result['algorithm'] === 'string' ? result['algorithm'] : null,
+        removedTokens: typeof result['removedTokens'] === 'number' ? result['removedTokens'] : null,
+        digestTokens: typeof result['digestTokens'] === 'number' ? result['digestTokens'] : null,
+      }
+    })
+    .slice(-5)
+    .reverse()
+
+  const memoryService = getService<MemorySnapshotSource>(ctx, CONTEXT_MEMORY_SERVICE)
+  const memoryConfig = recordOf(memory['config'])
+  const scopeKey = typeof memoryConfig['defaultScopeKey'] === 'string' && memoryConfig['defaultScopeKey'] !== ''
+    ? memoryConfig['defaultScopeKey']
+    : typeof memoryService?.config?.defaultScopeKey === 'string' && memoryService.config.defaultScopeKey !== ''
+      ? memoryService.config.defaultScopeKey
+      : '*'
+  let claimCount: number | null = null
+  if (typeof memoryService?.listClaims === 'function') {
+    try {
+      claimCount = memoryService.listClaims().filter((claim) => {
+        const record = recordOf(claim)
+        return record['scopeKey'] === scopeKey || record['scopeKey'] === '*'
+      }).length
+    } catch {
+      claimCount = null
+    }
+  }
+
+  const providerRows = Array.isArray(provider['providers']) ? provider['providers'] : []
+  const toolConfig = recordOf(toolOutput['config'])
+  const interceptors = Array.isArray(toolOutput['interceptors']) ? toolOutput['interceptors'] : []
+  const memoryAlgorithms = recordOf(memory['algorithms'])
+  const memoryAlgorithmCount = Array.isArray(memory['algorithms'])
+    ? memory['algorithms'].length
+    : (Array.isArray(memoryAlgorithms['extractors']) ? memoryAlgorithms['extractors'].length : 0) +
+      (Array.isArray(memoryAlgorithms['recallers']) ? memoryAlgorithms['recallers'].length : 0)
+  return {
+    ok: true,
+    sessionId,
+    generatedAt: new Date().toISOString(),
+    usage: null,
+    usageUnavailable: true,
+    compression: {
+      available: details['compression'] !== null && details['compression'] !== undefined,
+      algorithmId: typeof compression['algorithmId'] === 'string' ? compression['algorithmId'] : null,
+      runs,
+    },
+    memory: {
+      available: details['memory'] !== null && details['memory'] !== undefined,
+      scopeKey,
+      claimCount,
+      algorithmCount: memoryAlgorithmCount,
+      config: memoryConfig,
+      lastRecall: null,
+      lastExtract: null,
+    },
+    provider: {
+      available: details['provider'] !== null && details['provider'] !== undefined,
+      providers: providerRows,
+      sessionScoped: false,
+    },
+    toolOutput: {
+      available: details['toolOutput'] !== null && details['toolOutput'] !== undefined,
+      hookEnabled: recordOf(toolConfig['hook'])['enabled'] === true,
+      contextModeEnabled: recordOf(toolConfig['contextMode'])['enabled'] === true,
+      interceptors,
+      stats: toolOutput['stats'] ?? null,
+      sessionScoped: false,
+    },
+  }
+}
+
+/**
+ * GET  /context-suite/api                      read-only status (legacy shape)
+ * GET  /context-suite/api/overview             unified global snapshot
+ * GET  /context-suite/api/session?sessionId=   unified session snapshot
  * POST /context-suite/api/settings            whitelisted row config switch
  * POST /context-suite/api/conflicts/disable   disable one active competing plugin
  */
@@ -405,6 +547,27 @@ export function createSuiteStatusHandler(service: ContextSuiteService, ctx: DshP
       sendJson(res, 405, { ok: false, error: { code: 'suite/method-not-allowed', message: 'GET only' } })
       return
     }
+    if (subpath === '/overview') {
+      try {
+        sendJson(res, 200, buildSuiteOverview(service, ctx))
+      } catch (error) {
+        sendJson(res, 500, { ok: false, error: { code: 'suite/internal', message: error instanceof Error ? error.message : String(error) } })
+      }
+      return
+    }
+    if (subpath === '/session') {
+      const sessionId = typeof url.searchParams.get('sessionId') === 'string' ? url.searchParams.get('sessionId')?.trim() ?? '' : ''
+      if (sessionId === '') {
+        sendJson(res, 400, { ok: false, error: { code: 'suite/session-id-required', message: 'sessionId query parameter is required' } })
+        return
+      }
+      try {
+        sendJson(res, 200, buildSuiteSessionSnapshot(ctx, sessionId))
+      } catch (error) {
+        sendJson(res, 500, { ok: false, error: { code: 'suite/internal', message: error instanceof Error ? error.message : String(error) } })
+      }
+      return
+    }
     if (subpath !== '' && subpath !== '/') {
       sendJson(res, 404, { ok: false, error: { code: 'suite/not-found', message: 'unknown API path' } })
       return
@@ -412,7 +575,8 @@ export function createSuiteStatusHandler(service: ContextSuiteService, ctx: DshP
     try {
       const activePlugins = readActivePluginIds(ctx)
       const status = service.status(activePlugins)
-      sendJson(res, 200, { ...status, activePlugins, details: collectDetails(ctx) })
+      const details = collectDetails(ctx)
+      sendJson(res, 200, { ...status, activePlugins, details, features: deriveSuiteFeatures(details) })
     } catch (error) {
       sendJson(res, 500, { ok: false, error: { code: 'suite/internal', message: error instanceof Error ? error.message : String(error) } })
     }

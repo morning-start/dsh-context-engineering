@@ -131,6 +131,48 @@ test('status handler reads active plugins from the loader and reports conflicts'
   assert.deepEqual(payload.conflicts.map((hit) => hit.known), ['dsh-headroom', 'dsh-context-forge'])
 })
 
+test('overview and session endpoints expose the unified read model', async () => {
+  const host = createHost()
+  applyCore(host.ctx)
+  applyCompression(host.ctx, {})
+  applyMemory(host.ctx, { persist: false })
+  applyProvider(host.ctx, {})
+  applyToolOutput(host.ctx, {})
+  applySuite(host.ctx)
+  host.services.get('contextMemory').remember({ text: '必须使用 pnpm', kind: 'rule' })
+  const handler = createSuiteStatusHandler(host.services.get(CONTEXT_SUITE_SERVICE), host.ctx)
+  const call = async (method, url) => {
+    const res = { statusCode: 0, headers: {}, body: '', setHeader(name, value) { this.headers[name] = value }, end(body) { this.body = body } }
+    await handler({ method, url }, res)
+    return { res, payload: JSON.parse(res.body) }
+  }
+
+  const overview = await call('GET', `${SUITE_API_PATH}/overview`)
+  assert.equal(overview.res.statusCode, 200)
+  assert.equal(overview.payload.ok, true)
+  assert.equal(overview.payload.features.length, 4)
+  assert.deepEqual(overview.payload.features.map((feature) => feature.id), ['compression.auto', 'memory.recall', 'memory.extract', 'toolOutput.hook'])
+  assert.ok(overview.payload.features.every((feature) => typeof feature.enabled === 'boolean' && typeof feature.available === 'boolean'))
+  assert.ok(overview.payload.generatedAt)
+
+  const session = await call('GET', `${SUITE_API_PATH}/session?sessionId=s-1`)
+  assert.equal(session.res.statusCode, 200)
+  assert.equal(session.payload.sessionId, 's-1')
+  assert.equal(session.payload.usage, null)
+  assert.equal(session.payload.compression.available, true)
+  assert.equal(session.payload.memory.available, true)
+  assert.equal(session.payload.memory.scopeKey, '*')
+  assert.equal(session.payload.memory.claimCount, 1)
+  assert.ok(session.payload.memory.algorithmCount >= 1)
+  assert.equal(Array.isArray(session.payload.provider.providers), true)
+  assert.equal(session.payload.provider.sessionScoped, false)
+  assert.equal(session.payload.toolOutput.sessionScoped, false)
+
+  const missingId = await call('GET', `${SUITE_API_PATH}/session`)
+  assert.equal(missingId.res.statusCode, 400)
+  assert.equal(missingId.payload.error.code, 'suite/session-id-required')
+})
+
 test('settings write and conflict disable update row config/disabled through the loader', async () => {
   const host = createHost()
   applyCore(host.ctx)

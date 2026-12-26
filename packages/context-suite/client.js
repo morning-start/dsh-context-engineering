@@ -50,6 +50,18 @@ window.__ModuleLoader__.load({
       configHint: '此页显示当前生效配置；开关会写入对应 Host row 的配置并触发重载，其他值请编辑 row 配置。',
       settings: '设置',
       settingsHint: '开关会写入对应 Host row 的配置；保存后该 row 会重载。',
+      switches: '功能开关',
+      health: '健康状态',
+      healthReady: '就绪',
+      healthDegraded: '需要处理',
+      healthSummary: '服务就绪',
+      featuresSummary: '功能启用',
+      subsystems: '子系统状态',
+      advanced: '高级：生效配置与运行状态',
+      notAvailable: '未启用或服务缺失',
+      lastRuns: '最近运行',
+      configured: '已配置',
+      ready: '就绪',
       compressionAuto: '自动压缩',
       memoryRecall: '记忆召回',
       memoryExtract: '回合结束提取记忆',
@@ -105,6 +117,18 @@ window.__ModuleLoader__.load({
       configHint: 'This page shows the effective values; switches write the Host row configuration and reload it, edit other values in the row config.',
       settings: 'Settings',
       settingsHint: 'Switches write the Host row configuration and reload that row.',
+      switches: 'Feature switches',
+      health: 'Health',
+      healthReady: 'Ready',
+      healthDegraded: 'Needs attention',
+      healthSummary: 'Services ready',
+      featuresSummary: 'Features enabled',
+      subsystems: 'Subsystems',
+      advanced: 'Advanced: effective configuration and runtime state',
+      notAvailable: 'Not enabled or service missing',
+      lastRuns: 'Recent runs',
+      configured: 'configured',
+      ready: 'ready',
       compressionAuto: 'Auto compression',
       memoryRecall: 'Memory recall',
       memoryExtract: 'Extract claims at turn end',
@@ -151,6 +175,10 @@ window.__ModuleLoader__.load({
       settingRow: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '14px', padding: '8px 0', borderTop: '1px solid var(--dsw-alias-border-l2, #e2e2e2)' },
       conflictRow: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '10px' },
       smallButton: { padding: '3px 9px', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l2, #ccc)', background: 'transparent', color: 'inherit', cursor: 'pointer', fontSize: '11px', flexShrink: 0 },
+      healthCard: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' },
+      healthValues: { display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap', fontSize: '12px' },
+      subsystemGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px' },
+      subsystemCard: { border: '1px solid var(--dsw-alias-border-l2, #d5d5d5)', borderRadius: 'var(--dsw-radius-md, 10px)', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '6px' },
     }
 
     function json(value, fallback) {
@@ -213,6 +241,17 @@ window.__ModuleLoader__.load({
       )
     }
 
+    function SubsystemCard({ title, available, t, children }) {
+      return h('div', { style: styles.subsystemCard },
+        h('div', { style: styles.row },
+          h(Dot, { tone: available ? 'ok' : 'none' }),
+          h('strong', null, title),
+          available ? null : h('span', { style: styles.muted }, t('notAvailable')),
+        ),
+        children ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '12px' } }, children) : null,
+      )
+    }
+
     function SuiteSettings({ t }) {
       const [data, setData] = useState(null)
       const [error, setError] = useState(null)
@@ -225,7 +264,7 @@ window.__ModuleLoader__.load({
       const load = useCallback(async () => {
         setLoading(true)
         try {
-          const response = await fetch('/context-suite/api', {
+          const response = await fetch('/context-suite/api/overview', {
             method: 'GET',
             credentials: 'same-origin',
             headers: { accept: 'application/json' },
@@ -247,10 +286,11 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         alive.current = true
         void load()
-        const timer = setInterval(() => { void load() }, 15000)
+        const onFocus = () => { void load() }
+        window.addEventListener('focus', onFocus)
         return () => {
           alive.current = false
-          clearInterval(timer)
+          window.removeEventListener('focus', onFocus)
         }
       }, [load])
 
@@ -310,6 +350,37 @@ window.__ModuleLoader__.load({
       const memoryRecall = !!(memoryConfig && memoryConfig.recallEnabled === true)
       const memoryExtract = !!(memoryConfig && memoryConfig.extractOnTurnEnd === true)
       const hookEnabled = !!(toolConfig && toolConfig.hook && toolConfig.hook.enabled === true)
+      const features = Array.isArray(data.features)
+        ? data.features
+        : [
+            { id: 'compression.auto', enabled: compressionAuto, available: compression !== null },
+            { id: 'memory.recall', enabled: memoryRecall, available: memory !== null },
+            { id: 'memory.extract', enabled: memoryExtract, available: memory !== null },
+            { id: 'toolOutput.hook', enabled: hookEnabled, available: toolOutput !== null },
+          ]
+      const featureEnabled = (id, fallback) => {
+        const found = features.find((entry) => entry && entry.id === id)
+        return found && typeof found.enabled === 'boolean' ? found.enabled : fallback
+      }
+      const compressionAutoOn = featureEnabled('compression.auto', compressionAuto)
+      const memoryRecallOn = featureEnabled('memory.recall', memoryRecall)
+      const memoryExtractOn = featureEnabled('memory.extract', memoryExtract)
+      const hookEnabledOn = featureEnabled('toolOutput.hook', hookEnabled)
+      const readyCount = services.filter((service) => service.present === true).length
+      const enabledCount = features.filter((feature) => feature && feature.enabled === true).length
+      const availableCount = features.filter((feature) => feature && feature.available === true).length
+      const missingCount = Array.isArray(data.missing) ? data.missing.length : 0
+      const needsAttention = conflicts.length > 0 || missingCount > 0
+      const providerReadyCount = providerRows.filter((entry) => entry.state === 'ready').length
+      const memoryAlgorithmCount = memory && memory.algorithms && typeof memory.algorithms === 'object'
+        ? (Array.isArray(memory.algorithms)
+            ? memory.algorithms.length
+            : (Array.isArray(memory.algorithms.extractors) ? memory.algorithms.extractors.length : 0) +
+              (Array.isArray(memory.algorithms.recallers) ? memory.algorithms.recallers.length : 0))
+        : 0
+      const compressionAlgorithm = compression
+        ? (compression.algorithmId || (Array.isArray(compression.algorithms) && compression.algorithms.length > 0 ? compression.algorithms[0].id : null))
+        : null
 
       const setSetting = (setting, current) => {
         const value = current ? 'false' : 'true'
@@ -333,6 +404,18 @@ window.__ModuleLoader__.load({
 
         error !== null ? h('div', { style: styles.warningLine }, `${t('loadError')}: ${error}`) : null,
         actionError !== null ? h('div', { style: styles.warningLine }, `${t('actionFailed')}: ${actionError}`) : null,
+
+        h('section', { style: { ...styles.card, ...styles.healthCard } },
+          h('div', null,
+            h('h2', { style: styles.sectionTitle }, t('health')),
+            h('div', { style: needsAttention ? styles.warningLine : styles.muted }, needsAttention ? t('healthDegraded') : t('healthReady')),
+          ),
+          h('div', { style: styles.healthValues },
+            h('span', null, `${t('healthSummary')}: ${readyCount}/${services.length}`),
+            h('span', null, `${t('featuresSummary')}: ${enabledCount}/${availableCount}`),
+            h('span', { style: needsAttention ? styles.warningLine : styles.ok }, `${t('conflicts')}: ${conflicts.length}`),
+          ),
+        ),
 
         conflicts.length > 0
           ? h('div', { style: styles.warn },
@@ -358,58 +441,92 @@ window.__ModuleLoader__.load({
           : h('div', { style: { ...styles.card, padding: '10px 14px' } }, h('span', { style: styles.ok }, `✓ ${t('noConflicts')}`)),
 
         h('section', { style: styles.card },
-          h('h2', { style: styles.sectionTitle }, t('services')),
-          h('div', { style: styles.grid }, services.map((service) => h(ServiceCard, { key: service.id, service, t }))),
-          h('div', { style: { marginTop: '10px' } },
-            h('span', { style: styles.muted }, `${t('phases')}: `),
-            phases.length > 0
-              ? phases.map((phase) => h('span', { key: phase.id, style: styles.chip }, `${phase.id}@${phase.order}`))
-              : h('span', { style: styles.muted }, t('none')),
-          ),
-          h('div', { style: { marginTop: '4px' } },
-            h('span', { style: styles.muted }, `${t('activePlugins')}: ${activePlugins.length}`),
-          ),
-        ),
-
-        h('section', { style: styles.card },
-          h('h2', { style: styles.sectionTitle }, t('settings')),
+          h('h2', { style: styles.sectionTitle }, t('switches')),
           h('div', { style: styles.muted }, t('settingsHint')),
           h(SettingRow, {
             label: t('compressionAuto'),
-            value: compressionAuto,
+            value: compressionAutoOn,
             busy: busy === 'setting:compression.auto',
             disabled: busy !== null || compression === null,
-            onToggle: () => setSetting('compression.auto', compressionAuto),
+            onToggle: () => setSetting('compression.auto', compressionAutoOn),
             t,
           }),
           h(SettingRow, {
             label: t('memoryRecall'),
-            value: memoryRecall,
+            value: memoryRecallOn,
             busy: busy === 'setting:memory.recall',
             disabled: busy !== null || memory === null,
-            onToggle: () => setSetting('memory.recall', memoryRecall),
+            onToggle: () => setSetting('memory.recall', memoryRecallOn),
             t,
           }),
           h(SettingRow, {
             label: t('memoryExtract'),
-            value: memoryExtract,
+            value: memoryExtractOn,
             busy: busy === 'setting:memory.extract',
             disabled: busy !== null || memory === null,
-            onToggle: () => setSetting('memory.extract', memoryExtract),
+            onToggle: () => setSetting('memory.extract', memoryExtractOn),
             t,
           }),
           h(SettingRow, {
             label: t('toolOutputHook'),
-            value: hookEnabled,
+            value: hookEnabledOn,
             busy: busy === 'setting:toolOutput.hook',
             disabled: busy !== null || toolOutput === null,
-            onToggle: () => setSetting('toolOutput.hook', hookEnabled),
+            onToggle: () => setSetting('toolOutput.hook', hookEnabledOn),
             t,
           }),
         ),
 
         h('section', { style: styles.card },
-          h('h2', { style: styles.sectionTitle }, t('writers')),
+          h('h2', { style: styles.sectionTitle }, t('subsystems')),
+          h('div', { style: styles.subsystemGrid },
+            h(SubsystemCard, { title: t('compression'), available: compression !== null, t },
+              compression === null ? null : h('div', null,
+                h('div', null, `${t('algorithm')}: ${compressionAlgorithm ?? t('none')}`),
+                h('div', null, `${t('runs')}: ${Array.isArray(compression.runs) ? compression.runs.length : 0}`),
+              ),
+            ),
+            h(SubsystemCard, { title: t('memory'), available: memory !== null, t },
+              memory === null ? null : h('div', null,
+                h('div', null, `${t('claims')}: ${memory.claimCount ?? 0}`),
+                h('div', null, `${t('algorithms')}: ${memoryAlgorithmCount}`),
+              ),
+            ),
+            h(SubsystemCard, { title: t('provider'), available: provider !== null, t },
+              provider === null ? null : h('div', null,
+                h('div', null, `${t('providers')}: ${providerRows.length} ${t('configured')} / ${providerReadyCount} ${t('ready')}`),
+                h('div', null, `${t('idle')}: ${Math.round((Number(provider.idleMs) || 0) / 1000)}s`),
+              ),
+            ),
+            h(SubsystemCard, { title: t('toolOutput'), available: toolOutput !== null, t },
+              toolOutput === null ? null : h('div', null,
+                h('div', null, `${t('hookEnabled')}: ${hookEnabledOn ? t('yes') : t('no')}`),
+                h('div', null, `${t('contextModeEnabled')}: ${toolConfig && toolConfig.contextMode && toolConfig.contextMode.enabled === true ? t('yes') : t('no')}`),
+                h('div', null, `${t('interceptors')}: ${interceptors.length}`),
+                h('div', null, `${t('stats')}: ${stats ? `processed ${stats.processed} · changed ${stats.changed} · saved ${stats.savedChars}` : t('none')}`),
+              ),
+            ),
+          ),
+        ),
+
+        h('details', { style: { ...styles.card, display: 'block' } },
+          h('summary', { style: { ...styles.summary, fontSize: '13px', fontWeight: 600 } }, t('advanced')),
+          h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '10px' } },
+            h('section', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
+              h('h2', { style: styles.sectionTitle }, t('services')),
+              h('div', { style: styles.grid }, services.map((service) => h(ServiceCard, { key: service.id, service, t }))),
+              h('div', { style: { marginTop: '2px' } },
+                h('span', { style: styles.muted }, `${t('phases')}: `),
+                phases.length > 0
+                  ? phases.map((phase) => h('span', { key: phase.id, style: styles.chip }, `${phase.id}@${phase.order}`))
+                  : h('span', { style: styles.muted }, t('none')),
+              ),
+              h('div', { style: { marginTop: '2px' } },
+                h('span', { style: styles.muted }, `${t('activePlugins')}: ${activePlugins.length}`),
+              ),
+            ),
+            h('section', { style: styles.card },
+              h('h2', { style: styles.sectionTitle }, t('writers')),
           writers.length > 0
             ? h('table', { style: styles.table }, h('tbody', null,
                 writers.map((claim, index) => h('tr', { key: `${claim.kind}-${claim.sessionId}-${index}` },
@@ -426,7 +543,7 @@ window.__ModuleLoader__.load({
 
           details.compression === null ? null : h(DetailSection, { title: t('compression'), t, raw: compression },
             h('table', { style: styles.table }, h('tbody', null,
-              h(KV, { label: t('algorithm') }, compression.algorithmId ?? t('none')),
+              h(KV, { label: t('algorithm') }, compressionAlgorithm ?? t('none')),
               h(KV, { label: t('runs') }, String(Array.isArray(compression.runs) ? compression.runs.length : 0)),
               h(KV, { label: t('policy') }, h('span', { style: styles.muted }, compression.policy ? 'JSON' : t('none'))),
             )),
@@ -436,7 +553,7 @@ window.__ModuleLoader__.load({
           details.memory === null ? null : h(DetailSection, { title: t('memory'), t, raw: memory },
             h('table', { style: styles.table }, h('tbody', null,
               h(KV, { label: t('claims') }, String(memory.claimCount ?? 0)),
-              h(KV, { label: t('algorithms') }, String(Array.isArray(memory.algorithms) ? memory.algorithms.length : 0)),
+              h(KV, { label: t('algorithms') }, String(memoryAlgorithmCount)),
             )),
           ),
 
@@ -464,6 +581,8 @@ window.__ModuleLoader__.load({
               h(KV, { label: t('contextModeEnabled') }, toolConfig && toolConfig.contextMode && toolConfig.contextMode.enabled === true ? t('yes') : t('no')),
               h(KV, { label: t('stats') }, stats ? `processed ${stats.processed} · changed ${stats.changed} · errors ${stats.errors} · saved ${stats.savedChars} chars` : t('none')),
             )),
+          ),
+        ),
           ),
         ),
 
