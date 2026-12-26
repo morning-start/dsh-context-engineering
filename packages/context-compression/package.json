@@ -1,0 +1,33 @@
+{
+  "name": "@morning-start/dsh-context-compression",
+  "version": "0.1.0",
+  "description": "Session-history compression engine for the Context Suite bundle: algorithm registry, pressure policy, a deterministic built-in algorithm and the contextCompression service.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@morning-start/dsh-context-compression-sdk": "workspace:^",
+    "@morning-start/dsh-context-core": "workspace:^"
+  },
+  "devDependencies": {
+    "typescript": "^7.1.2"
+  }
+}
