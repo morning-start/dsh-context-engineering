@@ -24,7 +24,7 @@ DeepSeek Harness（DSH）的上下文工程套件。
 | `@morning-start/dsh-context-compression` | `packages/context-compression` | 压缩算法注册表、压力策略、内置 `window-digest`、引擎 | 已接线：`compression:auto` phase、`context_compress_now`、surface replace；已做沙盒验证 |
 | `@morning-start/dsh-context-memory` | `packages/context-memory` | claim store（JSON 持久化）、提取/召回注册表、内置 `ruled-extractor` / `lexical-recall`、召回注入 phase | 已接线：`agent/turn-stopping` 提取、`memory_search` / `memory_mark` / `memory_extract_now`；已做沙盒验证 |
 | `@morning-start/dsh-context-provider` | `packages/context-provider` | Provider 注册表 + 懒启动/空闲回收生命周期 | 已接线：MCP via 宿主 `mcpClientHost`、内置 manifest 清单（opt-in）、自动启动与定时回收；skills-only 驱动未接 |
-| `@morning-start/dsh-context-tool-output` | `packages/context-tool-output` | 工具输出拦截器管线 + 截断 | 已接线：`tools/post-execute` 钩子（截断 + 非文本块保留）；Context Mode 索引拦截器未迁移 |
+| `@morning-start/dsh-context-tool-output` | `packages/context-tool-output` | 工具输出拦截器管线 + 截断 | 已接线：`tools/post-execute` 钩子、截断 + 非文本块保留、Context Mode `ctx_index`/`ctx_search` 外置（可选） |
 | `@morning-start/dsh-context-compression-sdk` | `sdk/compression-sdk` | 压缩算法契约 + `defineCompressionAlgorithm` + 校验 | 已完成（`private`，暂不单独发版） |
 | `@morning-start/dsh-context-memory-sdk` | `sdk/memory-sdk` | Claim / store 端口 / 提取器 / 召回器契约 | 已完成（`private`，暂不单独发版） |
 | `@morning-start/dsh-context-provider-sdk` | `sdk/provider-sdk` | Provider manifest / scope×transport 规则 | 已完成（`private`，暂不单独发版） |
@@ -53,18 +53,19 @@ dsh_project_check packages/context-suite
 - `dsh_sandbox create suite-check --plugin packages/context-suite`（`link:` 安装）→ `start` 后 6 个 row 全部提供 service；`GET /context-suite/api` 返回 `ok: true`，`phases = compression:auto@10, memory:recall@20`。
 - 用 `tmp/` 下的本地 mock OpenAI 服务 + 沙盒内 `sb-headless` profile 跑真实 headless 回合：首轮在 `agent/turn-stopping` 提取 claim 并写入 `<DSH_HOME>/context-suite/memory/claims.json`；新会话的 pre-step 把 claim 以 `[context-memory · recall]` 注入模型请求；`--session-id` 续跑后自动压缩把旧消息折成 `[context-compression · window-digest]` digest（下一次压缩会跳过已有 digest 做增量折叠）。
 - tools/post-execute：mock 模型让 agent 调 `read` 读一个 443,889 字节 / 5000 行的文件；`context-tool-output` 把工具结果截到 40,060 字符（含 `tool output truncated: 14188 chars / 152 lines omitted` 标记），下一轮模型请求里看到的就是截断后的内容。
+- Context Mode 外置：在沙盒配置里开启 `contextMode.enabled` 并把 `serverName` 指向本地探针 MCP 后，`read` 的 54,188 字节结果经 `mcp__probe__ctx_index` 索引，下一轮模型请求里的工具结果变成 300 字符指针（指向 `mcp__probe__ctx_search`，不再携带全文）。
 - context-provider：在沙盒 headless profile 里补上 `mcp-manager` / `credentials` row 后，内联 `probe` provider 经 `mcpClientHost` 挂载本地 stdio MCP server；第 2 步模型请求的工具列表出现 `mcp__probe__echo`，agent 调用它并收到 `echo:provider-probe-ok`，随后 provider 正常 dispose。
+- 沙盒实测暴露并修复：memory / compression / tool-output 在插件 apply 时 `tools` 服务可能尚未激活，直接 `get('tools')` 会静默漏注册工具；改用 `ctx.inject(['tools'])` 等待后，模型请求的工具列表确认出现 `context_compress_now`、`memory_search`、`memory_mark`、`memory_extract_now`。
 - 沙盒实测暴露并修复：注入的 `user/message` 与 digest 消息必须带 `id`，否则持久化的 session 在 `--session-id` 恢复时校验失败（`lacks an identified message`）。
 - 需要真实模型能力时在沙盒里配一次 model；全局测试模型目前只有 refs、没有 `magpie` 私有记录，沙盒不会自动带上真实 key。
 
 ## 尚未完成（下一步）
 
 1. **补 context-provider 的 skills 驱动**：skills-only provider 目前明确失败 `skills-driver-unavailable`；MCP 驱动、内置 MCP 清单与空闲回收已接线；
-2. **迁移 context-tool-output 的 Context Mode 索引拦截器**：大输出经 `ctx_index` 外置并用搜索指针替换（截断 hook 已接线）；
-3. **suite 设置页 / 冲突提示 UI**（状态 API 已有，页面/设置读写还没做）；
-4. **迁移两个旧项目剩余实现**：forge 的 model 压缩器与更多记忆提取器、lighten 的 provider 驱动；
-5. **长会话与多模型验证**：当前沙盒数据面用本地 mock OpenAI 验证，真实模型下的长对话行为还没跑；
-6. **发布前打包决策**：SDK 与内部实现包当前 `private`，不单独发版；bundle 发布需要决定依赖内联/打包策略。
+2. **suite 设置页 / 冲突提示 UI**（状态 API 已有，页面/设置读写还没做）；
+3. **迁移两个旧项目剩余实现**：forge 的 model 压缩器与更多记忆提取器、lighten 的 provider 剩余驱动（skills 之外）；
+4. **长会话与多模型验证**：当前沙盒数据面用本地 mock OpenAI 验证，真实模型下的长对话行为还没跑；
+5. **发布前打包决策**：SDK 与内部实现包当前 `private`，不单独发版；bundle 发布需要决定依赖内联/打包策略。
 
 ## 发布
 
