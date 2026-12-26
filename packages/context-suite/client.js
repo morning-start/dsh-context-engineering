@@ -68,6 +68,11 @@ window.__ModuleLoader__.load({
       usage: '上下文用量',
       usageUnavailable: '暂无会话用量数据',
       scope: '范围',
+      lastRecall: '最近召回',
+      lastExtract: '最近提取',
+      hits: '命中',
+      extracted: '抽取',
+      noActivity: '暂无记录',
       lastRun: '最近一次',
       noRuns: '暂无运行记录',
       copyDiagnostics: '复制诊断',
@@ -148,6 +153,11 @@ window.__ModuleLoader__.load({
       usage: 'Context usage',
       usageUnavailable: 'No session usage data',
       scope: 'Scope',
+      lastRecall: 'Last recall',
+      lastExtract: 'Last extract',
+      hits: 'hits',
+      extracted: 'claims',
+      noActivity: 'no activity',
       lastRun: 'Last run',
       noRuns: 'No runs yet',
       copyDiagnostics: 'Copy diagnostics',
@@ -874,6 +884,8 @@ window.__ModuleLoader__.load({
       const providerRows = Array.isArray(provider.providers) ? provider.providers : []
       const toolStats = asRecord(toolOutput.stats)
       const usage = asRecord(data.usage)
+      const lastRecall = asRecord(memory.lastRecall)
+      const lastExtract = asRecord(memory.lastExtract)
       const usageText = usage
         ? `${usage.promptTokens ?? '—'} / ${usage.windowTokens ?? '—'}`
         : t('usageUnavailable')
@@ -902,7 +914,12 @@ window.__ModuleLoader__.load({
         ),
         error !== null ? h('div', { style: styles.warningLine }, `${t('loadError')}: ${error}`) : null,
         h('section', { style: { ...styles.card, ...styles.viewBanner } },
-          h('strong', null, t('usage')),
+          h('div', null,
+            h('strong', null, t('usage')),
+            usage && typeof data.usageAt === 'number'
+              ? h('div', { style: styles.mono }, `${t('updated')} ${clockOf(data.usageAt)}`)
+              : null,
+          ),
           h('span', { style: usage ? undefined : styles.muted }, usageText),
         ),
         h('section', { style: styles.card },
@@ -923,6 +940,16 @@ window.__ModuleLoader__.load({
                 h('div', null, `${t('scope')}: ${memory.scopeKey ?? '—'}`),
                 h('div', null, `${t('claims')}: ${memory.claimCount ?? '—'}`),
                 h('div', null, `${t('algorithms')}: ${memory.algorithmCount ?? memoryAlgorithmCountOf(memory)}`),
+                h('div', { style: styles.mono },
+                  lastRecall
+                    ? `${t('lastRecall')}: ${clockOf(lastRecall.at)} · ${lastRecall.hits ?? 0} ${t('hits')}`
+                    : `${t('lastRecall')}: ${t('noActivity')}`,
+                ),
+                h('div', { style: styles.mono },
+                  lastExtract
+                    ? `${t('lastExtract')}: ${lastExtract.ok ? `${lastExtract.claims ?? 0} ${t('extracted')}` : lastExtract.error ?? 'failed'}`
+                    : `${t('lastExtract')}: ${t('noActivity')}`,
+                ),
               ) : null,
             ),
             h(SubsystemCard, { title: t('provider'), available: provider.available === true, t },

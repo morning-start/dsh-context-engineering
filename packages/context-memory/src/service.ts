@@ -90,6 +90,26 @@ export interface ExtractOutcome {
   readonly error?: string
 }
 
+export interface MemoryLastRecall {
+  readonly at: number
+  readonly query: string
+  readonly hits: number
+  readonly claimIds: readonly string[]
+}
+
+export interface MemoryLastExtract {
+  readonly at: number
+  readonly ok: boolean
+  readonly claims: number
+  readonly extractor?: { readonly id: string; readonly version: number }
+  readonly error?: string
+}
+
+export interface MemorySessionActivity {
+  readonly lastRecall: MemoryLastRecall | null
+  readonly lastExtract: MemoryLastExtract | null
+}
+
 export interface IngestOutcome {
   readonly ok: boolean
   readonly added: readonly Claim[]
@@ -98,6 +118,7 @@ export interface IngestOutcome {
 
 export interface RecallInput {
   readonly query: string
+  readonly sessionId?: string
   readonly scopeKey?: string
   readonly limit?: number
   readonly budgetTokens?: number
@@ -120,7 +141,9 @@ export interface MemoryService {
   ingestUnique(input: ExtractInput): Promise<IngestOutcome>
   recall(input: RecallInput): Promise<readonly RecallHit[]>
   /** Ready-to-inject recall message, or null when nothing matched / recall is disabled. */
-  recallInjection(query: string, scopeKey?: string): Promise<Injection | null>
+  recallInjection(query: string, scopeKey?: string, sessionId?: string): Promise<Injection | null>
+  /** Last recall/extract observed for a session; null fields mean no recorded activity. */
+  sessionActivity(sessionId: string): MemorySessionActivity
   listClaims(filter?: ClaimFilter): readonly Claim[]
   mark(id: string, state: ClaimState): Claim | undefined
   claimWriter(sessionId?: string): { readonly ok: true; readonly claim: WriterClaim } | { readonly ok: false; readonly heldBy: WriterClaim }
@@ -157,6 +180,16 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
   const core = options.core
   const now = options.now ?? (() => Date.now())
   let disposePhase: (() => void) | undefined
+  const lastRecalls = new Map<string, MemoryLastRecall>()
+  const lastExtracts = new Map<string, MemoryLastExtract>()
+  const rememberSession = <T>(map: Map<string, T>, sessionId: string, record: T): void => {
+    if (sessionId === '') return
+    map.set(sessionId, record)
+    if (map.size > 100) {
+      const oldest = map.keys().next().value
+      if (oldest !== undefined) map.delete(oldest)
+    }
+  }
 
   const service: MemoryService = {
     version: MEMORY_VERSION,
@@ -199,6 +232,21 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
         },
         options.ports,
       )
+      const extractRecord: MemoryLastExtract = outcome.ok
+        ? {
+            at: now(),
+            ok: true,
+            claims: outcome.result.claims.length,
+            extractor: { id: extractor.id, version: extractor.version },
+          }
+        : {
+            at: now(),
+            ok: false,
+            claims: 0,
+            extractor: { id: extractor.id, version: extractor.version },
+            error: outcome.message,
+          }
+      rememberSession(lastExtracts, input.sessionId, extractRecord)
       if (!outcome.ok) return { ok: false, claims: [], extractor: { id: extractor.id, version: extractor.version }, error: outcome.message }
       return { ok: true, claims: outcome.result.claims, extractor: { id: extractor.id, version: extractor.version } }
     },
@@ -268,13 +316,27 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
         store,
         options.ports,
       )
-      return outcome.ok ? outcome.result.hits : []
+      const hits = outcome.ok ? outcome.result.hits : []
+      if (input.sessionId !== undefined && input.sessionId !== '') {
+        rememberSession(lastRecalls, input.sessionId, {
+          at: now(),
+          query: input.query,
+          hits: hits.length,
+          claimIds: hits.map((hit) => hit.claim.id),
+        })
+      }
+      return hits
     },
 
-    async recallInjection(query: string, scopeKey?: string): Promise<Injection | null> {
+    async recallInjection(query: string, scopeKey?: string, sessionId?: string): Promise<Injection | null> {
       if (!config.recallEnabled || query.trim() === '') return null
       const scope = scopeKey ?? config.defaultScopeKey
-      const hits = await service.recall({ query, scopeKey: scope, budgetTokens: config.recallBudgetTokens })
+      const hits = await service.recall({
+        query,
+        scopeKey: scope,
+        budgetTokens: config.recallBudgetTokens,
+        ...(sessionId !== undefined ? { sessionId } : {}),
+      })
       if (hits.length === 0) return null
       const lines = [
         `[context-memory · recall · scope=${scope}]`,
@@ -304,6 +366,11 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
       })
     },
 
+    sessionActivity: (sessionId: string): MemorySessionActivity => ({
+      lastRecall: lastRecalls.get(sessionId) ?? null,
+      lastExtract: lastExtracts.get(sessionId) ?? null,
+    }),
+
     listClaims: (filter) => store.list(filter),
     mark: (id, state) => store.mark(id, state),
     claimWriter: (sessionId) => core.writers.acquire('memory', MEMORY_OWNER, sessionId !== undefined ? { sessionId } : {}),
@@ -327,7 +394,7 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
       order: 20,
       async run(context) {
         if (!config.recallEnabled || context.query.trim() === '') return {}
-        const injection = await service.recallInjection(context.query, config.defaultScopeKey)
+        const injection = await service.recallInjection(context.query, config.defaultScopeKey, context.sessionId)
         return injection === null ? {} : { injections: [injection] }
       },
     })

@@ -94,6 +94,8 @@ export interface ToolOutputService {
     readonly interceptors: readonly { readonly id: string; readonly order: number }[]
     readonly stats: ToolOutputStats
   }
+  /** Per-session counters; null when that session has no processed output yet. */
+  sessionStats(sessionId: string): ToolOutputStats | null
 }
 
 export interface CreateToolOutputServiceOptions {
@@ -105,6 +107,7 @@ export function createToolOutputService(options: CreateToolOutputServiceOptions 
   const config = readToolOutputConfig(options.config)
   const pipeline = options.pipeline ?? new ToolOutputPipeline()
   const stats = { processed: 0, changed: 0, errors: 0, savedChars: 0 }
+  const bySession = new Map<string, ToolOutputStats>()
   if (config.truncate.enabled) {
     pipeline.register({
       id: 'truncate',
@@ -130,6 +133,21 @@ export function createToolOutputService(options: CreateToolOutputServiceOptions 
       if (result.changed) stats.changed += 1
       stats.errors += result.errors.length
       if (result.text.length < input.text.length) stats.savedChars += input.text.length - result.text.length
+      const sessionId = sessionIdOfMeta(input.meta)
+      if (sessionId !== '') {
+        const current = bySession.get(sessionId) ?? { processed: 0, changed: 0, errors: 0, savedChars: 0 }
+        const next = {
+          processed: current.processed + 1,
+          changed: current.changed + (result.changed ? 1 : 0),
+          errors: current.errors + result.errors.length,
+          savedChars: current.savedChars + Math.max(0, input.text.length - result.text.length),
+        }
+        bySession.set(sessionId, next)
+        if (bySession.size > 100) {
+          const oldest = bySession.keys().next().value
+          if (oldest !== undefined) bySession.delete(oldest)
+        }
+      }
       return result
     },
     status: () => ({
@@ -138,5 +156,23 @@ export function createToolOutputService(options: CreateToolOutputServiceOptions 
       interceptors: pipeline.list().map((interceptor) => ({ id: interceptor.id, order: interceptor.order })),
       stats: { ...stats },
     }),
+    sessionStats: (sessionId: string): ToolOutputStats | null => {
+      const value = bySession.get(sessionId)
+      return value === undefined ? null : { ...value }
+    },
   }
+}
+
+function sessionIdOfMeta(meta: Readonly<Record<string, unknown>> | undefined): string {
+  if (meta === undefined || meta === null) return ''
+  const agent = meta['agent']
+  if (agent === null || typeof agent !== 'object' || Array.isArray(agent)) return ''
+  const record = agent as Record<string, unknown>
+  if (typeof record['id'] === 'string' && record['id'] !== '') return record['id']
+  const session = record['session']
+  if (session !== null && typeof session === 'object' && !Array.isArray(session)) {
+    const id = (session as Record<string, unknown>)['id']
+    if (typeof id === 'string') return id
+  }
+  return ''
 }

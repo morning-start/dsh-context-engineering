@@ -180,3 +180,15 @@ test('host model port rejects when no default model is selected or the stream fa
   assert.ok(failingPort)
   await assert.rejects(() => failingPort.complete({ user: 'hi' }), /model call failed: boom/)
 })
+
+test('core remembers the last real usage for each session', async () => {
+  const core = createContextCore({ readUsage: () => ({ promptTokens: 120, windowTokens: 1000 }) })
+  const decision = { kind: 'enter', messages: [] }
+  await core.applyPreStep({ agent: { id: 's1', session: {} }, messages: [] }, decision)
+  const record = core.lastUsage('s1')
+  assert.ok(record)
+  assert.equal(record.usage.promptTokens, 120)
+  assert.equal(record.usage.windowTokens, 1000)
+  assert.equal(typeof record.at, 'number')
+  assert.equal(core.lastUsage('other'), null)
+})

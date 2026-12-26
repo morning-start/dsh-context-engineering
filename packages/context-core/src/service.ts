@@ -80,6 +80,8 @@ export interface ContextCore {
   runPhases(context: Omit<PreStepRunContext, 'core' | 'budgetTokens'> & { readonly budgetTokens?: number }): Promise<PhaseReport>
   /** The unified pipeline: call it with the host decision, get the decision back. */
   applyPreStep(payload: unknown, decision: unknown): Promise<unknown>
+  /** Last real usage observed for a session, when a pre-step carried one. */
+  lastUsage(sessionId: string): { readonly at: number; readonly usage: UsageSnapshot } | null
 }
 
 export interface CreateContextCoreOptions {
@@ -101,6 +103,7 @@ export function createContextCore(options: CreateContextCoreOptions = {}): Conte
   const config = readCoreConfig(options.config)
   const writers = new WriterRegistry()
   const phases: { phase: PreStepPhase; sequence: number }[] = []
+  const usageBySession = new Map<string, { readonly at: number; readonly usage: UsageSnapshot }>()
   let sequence = 0
 
   const listPhases = (): readonly PreStepPhase[] =>
@@ -154,6 +157,11 @@ export function createContextCore(options: CreateContextCoreOptions = {}): Conte
       }
     },
 
+    lastUsage(sessionId: string): { readonly at: number; readonly usage: UsageSnapshot } | null {
+      if (sessionId === '') return null
+      return usageBySession.get(sessionId) ?? null
+    },
+
     async applyPreStep(payload: unknown, decision: unknown): Promise<unknown> {
       try {
         if (!isDecisionEnter(decision)) return decision
@@ -166,6 +174,13 @@ export function createContextCore(options: CreateContextCoreOptions = {}): Conte
           usage = options.readUsage?.(payload) ?? null
         } catch {
           usage = null
+        }
+        if (usage !== null) {
+          usageBySession.set(sessionId, { at: Date.now(), usage })
+          if (usageBySession.size > 100) {
+            const oldest = usageBySession.keys().next().value
+            if (oldest !== undefined) usageBySession.delete(oldest)
+          }
         }
         const report = await core.runPhases({
           sessionId,

@@ -417,6 +417,7 @@ export function buildSuiteOverview(service: ContextSuiteService, ctx: DshPluginC
 interface MemorySnapshotSource {
   readonly config?: { readonly defaultScopeKey?: unknown }
   listClaims?(filter?: Record<string, unknown>): readonly unknown[]
+  sessionActivity?(sessionId: string): { readonly lastRecall?: unknown; readonly lastExtract?: unknown }
 }
 
 /**
@@ -426,6 +427,8 @@ interface MemorySnapshotSource {
  */
 export function buildSuiteSessionSnapshot(ctx: DshPluginContext, sessionId: string): Record<string, unknown> {
   const details = collectDetails(ctx)
+  const core = getService<ContextCore>(ctx, CONTEXT_CORE_SERVICE)
+  const usageRecord = core !== undefined && typeof core.lastUsage === 'function' ? core.lastUsage(sessionId) : null
   const compression = recordOf(details['compression'])
   const memory = recordOf(details['memory'])
   const provider = recordOf(details['provider'])
@@ -467,8 +470,11 @@ export function buildSuiteSessionSnapshot(ctx: DshPluginContext, sessionId: stri
       claimCount = null
     }
   }
+  const memoryActivity = typeof memoryService?.sessionActivity === 'function' ? memoryService.sessionActivity(sessionId) : null
 
   const providerRows = Array.isArray(provider['providers']) ? provider['providers'] : []
+  const toolOutputService = getService<{ sessionStats?(sessionId: string): unknown }>(ctx, CONTEXT_TOOL_OUTPUT_SERVICE)
+  const sessionToolStats = typeof toolOutputService?.sessionStats === 'function' ? toolOutputService.sessionStats(sessionId) : null
   const toolConfig = recordOf(toolOutput['config'])
   const interceptors = Array.isArray(toolOutput['interceptors']) ? toolOutput['interceptors'] : []
   const memoryAlgorithms = recordOf(memory['algorithms'])
@@ -480,8 +486,9 @@ export function buildSuiteSessionSnapshot(ctx: DshPluginContext, sessionId: stri
     ok: true,
     sessionId,
     generatedAt: new Date().toISOString(),
-    usage: null,
-    usageUnavailable: true,
+    usage: usageRecord !== null && usageRecord !== undefined ? usageRecord.usage : null,
+    usageAt: usageRecord !== null && usageRecord !== undefined ? usageRecord.at : null,
+    usageUnavailable: usageRecord === null || usageRecord === undefined,
     compression: {
       available: details['compression'] !== null && details['compression'] !== undefined,
       algorithmId: typeof compression['algorithmId'] === 'string'
@@ -497,8 +504,8 @@ export function buildSuiteSessionSnapshot(ctx: DshPluginContext, sessionId: stri
       claimCount,
       algorithmCount: memoryAlgorithmCount,
       config: memoryConfig,
-      lastRecall: null,
-      lastExtract: null,
+      lastRecall: memoryActivity?.lastRecall ?? null,
+      lastExtract: memoryActivity?.lastExtract ?? null,
     },
     provider: {
       available: details['provider'] !== null && details['provider'] !== undefined,
@@ -510,8 +517,8 @@ export function buildSuiteSessionSnapshot(ctx: DshPluginContext, sessionId: stri
       hookEnabled: recordOf(toolConfig['hook'])['enabled'] === true,
       contextModeEnabled: recordOf(toolConfig['contextMode'])['enabled'] === true,
       interceptors,
-      stats: toolOutput['stats'] ?? null,
-      sessionScoped: false,
+      stats: sessionToolStats !== null && sessionToolStats !== undefined ? sessionToolStats : toolOutput['stats'] ?? null,
+      sessionScoped: sessionToolStats !== null && sessionToolStats !== undefined,
     },
   }
 }

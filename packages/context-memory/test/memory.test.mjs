@@ -266,3 +266,21 @@ test('model evidence extractor accepts only quotes grounded in the cited message
   assert.equal(outcome.claims[0].scopeKey, 'project:x')
   service.dispose()
 })
+
+test('memory service records last extract and recall per session', async () => {
+  const core = createContextCore()
+  const service = createMemoryService({ core })
+  await service.extract({
+    sessionId: 's1',
+    scopeKey: '*',
+    messages: [{ seq: 1, role: 'user', text: '必须使用 pnpm 跑测试' }],
+  })
+  service.remember({ text: '必须使用 pnpm', kind: 'rule', scopeKey: '*' })
+  await service.recall({ query: 'pnpm', sessionId: 's1', scopeKey: '*' })
+  const activity = service.sessionActivity('s1')
+  assert.equal(activity.lastExtract?.ok, true)
+  assert.ok((activity.lastExtract?.claims ?? 0) >= 1)
+  assert.ok((activity.lastRecall?.hits ?? 0) >= 1)
+  assert.deepEqual(service.sessionActivity('other'), { lastRecall: null, lastExtract: null })
+  service.dispose()
+})

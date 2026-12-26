@@ -173,6 +173,45 @@ test('overview and session endpoints expose the unified read model', async () =>
   assert.equal(missingId.payload.error.code, 'suite/session-id-required')
 })
 
+test('session endpoint exposes real usage, memory activity and per-session tool-output stats', async () => {
+  const host = createHost()
+  applyCore(host.ctx, { injectionBudgetTokens: 300 })
+  applyCompression(host.ctx, {})
+  applyMemory(host.ctx, { persist: false })
+  applyToolOutput(host.ctx, {})
+  applySuite(host.ctx)
+  host.services.set('tokenMeter', { contextPressure: () => ({ pressureTokens: 120, contextWindow: 1000 }) })
+  const core = host.services.get('contextCore')
+  await core.applyPreStep({ agent: { id: 's1', session: {} }, messages: [] }, { kind: 'enter', messages: [] })
+
+  const memory = host.services.get('contextMemory')
+  await memory.extract({
+    sessionId: 's1',
+    scopeKey: '*',
+    messages: [{ seq: 1, role: 'user', text: '必须使用 pnpm 跑测试' }],
+  })
+  memory.remember({ text: '必须使用 pnpm', kind: 'rule', scopeKey: '*' })
+  await memory.recall({ query: 'pnpm', sessionId: 's1', scopeKey: '*' })
+  await host.services.get('contextToolOutput').process({
+    toolName: 'read',
+    text: 'x'.repeat(500),
+    meta: { agent: { id: 's1' } },
+  })
+
+  const handler = createSuiteStatusHandler(host.services.get(CONTEXT_SUITE_SERVICE), host.ctx)
+  const res = { statusCode: 0, headers: {}, body: '', setHeader(name, value) { this.headers[name] = value }, end(body) { this.body = body } }
+  await handler({ method: 'GET', url: `${SUITE_API_PATH}/session?sessionId=s1` }, res)
+  const payload = JSON.parse(res.body)
+  assert.equal(res.statusCode, 200)
+  assert.equal(payload.usage.promptTokens, 120)
+  assert.equal(payload.usage.windowTokens, 1000)
+  assert.equal(typeof payload.usageAt, 'number')
+  assert.equal(payload.memory.lastExtract.ok, true)
+  assert.ok(payload.memory.lastRecall.hits >= 1)
+  assert.equal(payload.toolOutput.sessionScoped, true)
+  assert.ok(payload.toolOutput.stats.processed >= 1)
+})
+
 test('settings write and conflict disable update row config/disabled through the loader', async () => {
   const host = createHost()
   applyCore(host.ctx)

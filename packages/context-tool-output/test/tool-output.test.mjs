@@ -195,3 +195,17 @@ test('plugin registers context-mode interceptor when enabled and tools service e
   assert.match(out.content[0].text, /ctx_search/)
   assert.equal(calls.length, 1)
 })
+
+test('tool-output service tracks per-session counters from the agent metadata', async () => {
+  const service = createToolOutputService({ config: { truncate: { maxChars: 10, mode: 'head' } } })
+  await service.process({ toolName: 'read', text: 'a'.repeat(500), meta: { agent: { id: 's1' } } })
+  await service.process({ toolName: 'read', text: 'a'.repeat(500), meta: { agent: { session: { id: 's2' } } } })
+  const first = service.sessionStats('s1')
+  assert.ok(first)
+  assert.equal(first.processed, 1)
+  assert.equal(first.changed, 1)
+  assert.ok(first.savedChars > 0)
+  assert.equal(service.sessionStats('s2')?.processed, 1)
+  assert.equal(service.sessionStats('other'), null)
+  assert.equal(service.status().stats.processed, 2)
+})
