@@ -10,6 +10,8 @@ import {
   DEFAULT_COMPRESSION_POLICY,
   evaluateCompressionPolicy,
   failureFirstExtractiveAlgorithm,
+  goalFailureConstraintAlgorithm,
+  goalRecentDecisionsAlgorithm,
   modelSummaryAlgorithm,
   observationMaskingAlgorithm,
   planSurfaceReplacement,
@@ -193,7 +195,7 @@ test('engine: success, empty digest, unknown seqs and the automatic plan', async
 test('service registers built-ins, claims the compression writer, and the plugin row provides the service', () => {
   const core = createContextCore()
   const service = createCompressionService({ core })
-  assert.deepEqual(service.listAlgorithms().map((a) => a.id), ['window-digest', 'user-constraint-first', 'failure-first-extractive', 'tool-output-compact', 'observation-masking', 'model-summary'])
+  assert.deepEqual(service.listAlgorithms().map((a) => a.id), ['window-digest', 'user-constraint-first', 'failure-first-extractive', 'tool-output-compact', 'observation-masking', 'goal-and-recent-decisions', 'goal-failure-constraint', 'model-summary'])
   const claim = service.claimWriter('s1')
   assert.equal(claim.ok, true)
   const conflict = core.writers.acquire('compression', 'another-plugin', { sessionId: 's1' })
@@ -372,4 +374,41 @@ test('observation-masking masks old tool output but keeps anchors and recent fai
   assert.doesNotMatch(result.digest, /old output body/)
   assert.equal(result.meta.maskedToolEvents, 1)
   assert.equal(result.meta.oldFailureAnchors, 1)
+})
+
+test('goal-and-recent-decisions keeps the initial goal and latest assistant decisions', async () => {
+  const input = [
+    { seq: 1, role: 'user', text: 'Initial goal: migrate the suite.' },
+    { seq: 2, role: 'assistant', text: 'Decision one: keep the contract.' },
+    { seq: 3, role: 'assistant', text: 'Decision two: add the tests.' },
+    { seq: 4, role: 'user', text: 'Please continue.' },
+  ]
+  const result = await goalRecentDecisionsAlgorithm.run({
+    sessionId: 's',
+    messages: input,
+    settings: { recentAssistantMessages: 1, budgetTokens: 1000 },
+  })
+  assert.deepEqual(result.replacedSeqs, [1, 2, 3, 4])
+  assert.match(result.digest, /\[seq 1 · user\] Initial goal: migrate the suite\./)
+  assert.match(result.digest, /\[seq 3 · decision\] Decision two: add the tests\./)
+  assert.doesNotMatch(result.digest, /Decision one/)
+})
+
+test('goal-failure-constraint keeps the goal, failure line and recent user message', async () => {
+  const input = [
+    { seq: 1, role: 'user', text: 'Initial goal: fix the build.' },
+    { seq: 2, role: 'assistant', text: 'Run step\nError: ENOENT not found\nDone.' },
+    { seq: 3, role: 'user', text: 'Please keep the change small.' },
+    { seq: 4, role: 'assistant', text: 'Unrelated chatter.' },
+  ]
+  const result = await goalFailureConstraintAlgorithm.run({
+    sessionId: 's',
+    messages: input,
+    settings: { recentUserMessages: 1, budgetTokens: 1000 },
+  })
+  assert.deepEqual(result.replacedSeqs, [1, 2, 3, 4])
+  assert.match(result.digest, /\[seq 1 · user\] Initial goal: fix the build\./)
+  assert.match(result.digest, /\[seq 2 · failure\] Error: ENOENT not found/)
+  assert.match(result.digest, /\[seq 3 · user\] Please keep the change small\./)
+  assert.doesNotMatch(result.digest, /Unrelated chatter/)
 })

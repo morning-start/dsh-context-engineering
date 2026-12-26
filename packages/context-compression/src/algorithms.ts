@@ -502,6 +502,147 @@ export const observationMaskingAlgorithm: CompressionAlgorithm = defineCompressi
   },
 })
 
+const GRD_SCHEMA = {
+  fields: {
+    maxQuoteChars: { type: 'number' as const, default: 200, min: 20, max: 2000, description: 'Maximum characters kept from each quote.' },
+    recentAssistantMessages: { type: 'number' as const, default: 2, min: 0, max: 10, description: 'Number of recent assistant messages kept as decisions.' },
+    budgetTokens: { type: 'number' as const, default: 500, min: 40, max: 40000, description: 'Token budget for the goal and decisions.' },
+  },
+}
+
+/**
+ * Port of forge's goal-and-recent-decisions (GRD): the earliest user goal and
+ * the latest assistant decisions, both as verbatim normalized prefixes.
+ */
+export const goalRecentDecisionsAlgorithm: CompressionAlgorithm = defineCompressionAlgorithm({
+  id: 'goal-and-recent-decisions',
+  version: 1,
+  title: 'Goal and recent decisions',
+  description: 'Keeps the initial user goal and the most recent assistant decisions as verbatim prefixes. Deterministic and offline.',
+  deterministic: true,
+  usesModel: false,
+  settings: GRD_SCHEMA,
+  run(request: CompressionRequest): CompressionResult {
+    const settings = normalizeSettings(GRD_SCHEMA, request.settings)
+    const maxQuoteChars = Number(settings['maxQuoteChars'] ?? 200)
+    const recentAssistantMessages = Number(settings['recentAssistantMessages'] ?? 2)
+    const budgetTokens = Number(settings['budgetTokens'] ?? 500)
+    const messages = [...request.messages].sort((a, b) => a.seq - b.seq)
+    if (messages.length === 0) return { digest: '', replacedSeqs: [], meta: { kept: 0 } }
+    const users = messages.filter((message) => message.role === 'user')
+    const assistants = messages.filter((message) => message.role === 'assistant')
+    const goalMessage = users[0]
+    const items: { seq: number; role: 'user' | 'decision'; reason: string; text: string }[] = []
+    if (goalMessage !== undefined) {
+      const text = clipChars(normalizeQuoteText(goalMessage.text), maxQuoteChars)
+      if (text !== '') items.push({ seq: goalMessage.seq, role: 'user', reason: 'initial-goal', text })
+    }
+    const decisions = (recentAssistantMessages <= 0 ? [] : assistants.slice(-recentAssistantMessages))
+      .map((message) => ({ seq: message.seq, role: 'decision' as const, reason: 'recent-assistant', text: clipChars(normalizeQuoteText(message.text), maxQuoteChars) }))
+      .filter((item) => item.text !== '')
+    const render = (list: readonly { seq: number; role: string; text: string }[]): string =>
+      list.map((item) => `[seq ${item.seq} · ${item.role}] ${item.text}`).join('\n')
+    const kept: { seq: number; role: 'user' | 'decision'; reason: string; text: string }[] = []
+    const droppedUsers: number[] = []
+    const droppedDecisions: number[] = []
+    const tryAdd = (item: { seq: number; role: 'user' | 'decision'; reason: string; text: string }, dropped: number[]): void => {
+      if (kept.some((existing) => existing.seq === item.seq)) return
+      const next = [...kept, item].sort((a, b) => a.seq - b.seq)
+      if (estimateTokens(render(next)) <= budgetTokens) kept.push(item)
+      else dropped.push(item.seq)
+    }
+    const goal = items.find((item) => item.reason === 'initial-goal')
+    if (goal !== undefined) tryAdd(goal, droppedUsers)
+    for (const item of [...decisions].reverse()) tryAdd(item, droppedDecisions)
+    if (kept.length === 0) return { digest: '', replacedSeqs: [], meta: { goal: false, assistantCandidates: assistants.length, kept: 0 } }
+    kept.sort((a, b) => a.seq - b.seq)
+    return {
+      digest: [
+        `[context-compression · goal-and-recent-decisions] kept ${kept.length} item(s); dropped ${droppedUsers.length + droppedDecisions.length}.`,
+        render(kept),
+      ].join('\n'),
+      replacedSeqs: messages.map((message) => message.seq),
+      meta: { goal: goal !== undefined, assistantCandidates: assistants.length, kept: kept.length, droppedUsers, droppedDecisions },
+    }
+  },
+})
+
+const GFC_SCHEMA = {
+  fields: {
+    maxQuoteChars: { type: 'number' as const, default: 200, min: 20, max: 2000, description: 'Maximum characters kept from each quote.' },
+    recentUserMessages: { type: 'number' as const, default: 2, min: 0, max: 10, description: 'Recent user messages kept besides the initial goal.' },
+    budgetTokens: { type: 'number' as const, default: 500, min: 40, max: 40000, description: 'Token budget for goal, failure lines and recent user messages.' },
+  },
+}
+
+/**
+ * Port of forge's goal-failure-constraint (GFC). The legacy graph failure
+ * edges are adapted to error-like message lines; goal and recent user
+ * messages remain verbatim prefixes.
+ */
+export const goalFailureConstraintAlgorithm: CompressionAlgorithm = defineCompressionAlgorithm({
+  id: 'goal-failure-constraint',
+  version: 1,
+  title: 'Goal, failure and constraint',
+  description: 'Keeps the initial user goal, error-like failure lines and recent user messages. Deterministic and offline.',
+  deterministic: true,
+  usesModel: false,
+  settings: GFC_SCHEMA,
+  run(request: CompressionRequest): CompressionResult {
+    const settings = normalizeSettings(GFC_SCHEMA, request.settings)
+    const maxQuoteChars = Number(settings['maxQuoteChars'] ?? 200)
+    const recentUserMessages = Number(settings['recentUserMessages'] ?? 2)
+    const budgetTokens = Number(settings['budgetTokens'] ?? 500)
+    const messages = [...request.messages].sort((a, b) => a.seq - b.seq)
+    if (messages.length === 0) return { digest: '', replacedSeqs: [], meta: { kept: 0 } }
+    const users = messages.filter((message) => message.role === 'user')
+    const goalMessage = users[0]
+    const goalText = goalMessage !== undefined ? clipChars(normalizeQuoteText(goalMessage.text), maxQuoteChars) : ''
+    const failures: { seq: number; role: 'failure'; reason: string; text: string }[] = []
+    for (const message of messages) {
+      if (goalMessage !== undefined && message.seq === goalMessage.seq) continue
+      const lines = message.text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+      if (!lines.some((line) => FFE_ERROR_LINE_RE.test(line))) continue
+      const text = quoteLineOf(message.text, maxQuoteChars)
+      if (text !== '') failures.push({ seq: message.seq, role: 'failure', reason: 'failure-line', text })
+    }
+    const recentUsers = (recentUserMessages <= 0 ? [] : users.filter((message) => goalMessage === undefined || message.seq !== goalMessage.seq).slice(-recentUserMessages))
+      .map((message) => ({ seq: message.seq, role: 'user' as const, reason: 'recent-user', text: clipChars(normalizeQuoteText(message.text), maxQuoteChars) }))
+      .filter((item) => item.text !== '')
+    const render = (list: readonly { seq: number; role: string; text: string }[]): string =>
+      list.map((item) => `[seq ${item.seq} · ${item.role}] ${item.text}`).join('\n')
+    const kept: { seq: number; role: 'user' | 'failure'; reason: string; text: string }[] = []
+    const droppedFailures: number[] = []
+    const droppedUsers: number[] = []
+    const tryAdd = (item: { seq: number; role: 'user' | 'failure'; reason: string; text: string }, dropped: number[]): void => {
+      if (kept.some((existing) => existing.seq === item.seq)) return
+      const next = [...kept, item].sort((a, b) => a.seq - b.seq)
+      if (estimateTokens(render(next)) <= budgetTokens) kept.push(item)
+      else dropped.push(item.seq)
+    }
+    if (goalMessage !== undefined && goalText !== '') tryAdd({ seq: goalMessage.seq, role: 'user', reason: 'initial-goal', text: goalText }, droppedUsers)
+    for (const item of [...failures].reverse()) tryAdd(item, droppedFailures)
+    for (const item of [...recentUsers].reverse()) tryAdd(item, droppedUsers)
+    if (kept.length === 0) return { digest: '', replacedSeqs: [], meta: { goal: false, failureCandidates: failures.length, kept: 0 } }
+    kept.sort((a, b) => a.seq - b.seq)
+    return {
+      digest: [
+        `[context-compression · goal-failure-constraint] kept ${kept.length} item(s); dropped ${droppedFailures.length + droppedUsers.length}.`,
+        render(kept),
+      ].join('\n'),
+      replacedSeqs: messages.map((message) => message.seq),
+      meta: {
+        goal: goalMessage !== undefined && goalText !== '',
+        failureCandidates: failures.length,
+        userCandidates: users.length,
+        kept: kept.length,
+        droppedFailures,
+        droppedUsers,
+      },
+    }
+  },
+})
+
 function transcriptOf(messages: CompressionRequest['messages'], maxChars: number): string {
   const lines = messages.map((message) => `[seq ${message.seq} · ${message.role}] ${clipChars(normalizeQuoteText(message.text), 800)}`)
   const joined = lines.join('\n')
@@ -575,5 +716,7 @@ export const BUILTIN_COMPRESSION_ALGORITHMS: readonly CompressionAlgorithm[] = O
   failureFirstExtractiveAlgorithm,
   toolOutputCompactAlgorithm,
   observationMaskingAlgorithm,
+  goalRecentDecisionsAlgorithm,
+  goalFailureConstraintAlgorithm,
   modelSummaryAlgorithm,
 ])
