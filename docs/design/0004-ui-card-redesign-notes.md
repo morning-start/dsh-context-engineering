@@ -42,4 +42,5 @@
 - 新配置保存验证：通过 UI 保存记忆提取器 `user-constraint-extractive` 后 overview 回读一致；保存工具输出截断模式 `tail` 后回读一致；两项均恢复到原值（提取器 `null`、截断模式 `head-tail`）。过程中发现 SelectSetting 在值为空的默认选项下禁用保存，导致无法恢复「默认（不指定）」，已修复并复验恢复成功。
 - 数值配置保存验证：召回优先级保存为 `-5`、Context Mode 替换阈值保存为 `8192`、错误预览保存为 `0`，overview 均回读一致；随后经 API 恢复 `20 / 4096 / 300`。
 - 独立详情页：`/context-suite/detail` 为只读 HTML 页面，`view=overview` 读设置总览、`view=session&sessionId=...` 读会话状态，按 capability 展示运行详情与原始状态；三处详情提供「在新页面打开」链接。沙盒验证 overview 压缩页、session 记忆页可渲染，缺少 `sessionId` 显示「读取失败：缺少 sessionId 参数」。
+- 保存反馈：设置页开关/数值/下拉保存成功后显示绿色「已保存」`role="status"` 提示，2.6 秒后自动消失；失败时只显示原有「操作失败」提示；保存或刷新会重置旧提示。
 - 仍未做：设置弹窗在 390px 下导航本身横向滚动，未做逐项截图确认；更多配置项仍待补。
