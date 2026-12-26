@@ -270,7 +270,7 @@ test('settings write and conflict disable update row config/disabled through the
   host.services.set('contextMemory', {
     status: () => ({
       algorithms: {
-        extractors: [{ id: 'ruled-extractor' }],
+        extractors: [{ id: 'ruled-extractor' }, { id: 'user-constraint-extractive' }],
         recallers: [{ id: 'lexical-recall' }, { id: 'hybrid-recall' }],
       },
       config: {},
@@ -351,6 +351,25 @@ test('settings write and conflict disable update row config/disabled through the
     entryId: 'dsh-context-memory',
     config: { recall: { limit: 7 }, extractOnTurnEnd: true, recallerId: '' },
   })
+
+  const extractor = await call('POST', `${SUITE_API_PATH}/config?setting=memory.extractorId&value=user-constraint-extractive`)
+  assert.equal(extractor.statusCode, 200)
+  assert.deepEqual(updates[9], {
+    entryId: 'dsh-context-memory',
+    config: { recall: { limit: 7 }, extractOnTurnEnd: true, extractorId: 'user-constraint-extractive' },
+  })
+
+  const truncateMode = await call('POST', `${SUITE_API_PATH}/config?setting=toolOutput.truncateMode&value=tail`)
+  assert.equal(truncateMode.statusCode, 200)
+  assert.deepEqual(updates[10], { entryId: 'dsh-context-tool-output', config: { truncate: { mode: 'tail' } } })
+
+  const badExtractor = await call('POST', `${SUITE_API_PATH}/config?setting=memory.extractorId&value=not-real`)
+  assert.equal(badExtractor.statusCode, 400)
+  assert.equal(JSON.parse(badExtractor.body).error.code, 'suite/invalid-value')
+
+  const badTruncateMode = await call('POST', `${SUITE_API_PATH}/config?setting=toolOutput.truncateMode&value=middle`)
+  assert.equal(badTruncateMode.statusCode, 400)
+  assert.equal(JSON.parse(badTruncateMode.body).error.code, 'suite/invalid-value')
 
   const unknownConfig = await call('POST', `${SUITE_API_PATH}/config?setting=memory.unknown&value=1`)
   assert.equal(unknownConfig.statusCode, 400)

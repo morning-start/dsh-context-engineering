@@ -119,6 +119,11 @@ window.__ModuleLoader__.load({
       scopeKey: '默认范围',
       memoryRecaller: '默认召回算法',
       defaultAlgorithm: '默认（不指定）',
+      memoryExtractor: '默认提取算法',
+      truncateMode: '截断模式',
+      truncateHead: '保留头部',
+      truncateTail: '保留尾部',
+      truncateHeadTail: '保留头尾',
     }
     const en = {
       title: 'Context Suite',
@@ -229,6 +234,11 @@ window.__ModuleLoader__.load({
       scopeKey: 'Default scope',
       memoryRecaller: 'Default recaller',
       defaultAlgorithm: 'Default (unset)',
+      memoryExtractor: 'Default extractor',
+      truncateMode: 'Truncate mode',
+      truncateHead: 'Keep head',
+      truncateTail: 'Keep tail',
+      truncateHeadTail: 'Keep head and tail',
     }
 
     const styles = {
@@ -1025,6 +1035,16 @@ window.__ModuleLoader__.load({
             }
           }).filter(Boolean)
         : []
+      const memoryExtractors = memory && memory.algorithms && !Array.isArray(memory.algorithms) && Array.isArray(memory.algorithms.extractors)
+        ? memory.algorithms.extractors.map((entry) => {
+            const record = asRecord(entry)
+            if (!record || typeof record.id !== 'string') return null
+            return {
+              value: record.id,
+              label: typeof record.title === 'string' && record.title !== '' ? `${record.id} · ${record.title}` : record.id,
+            }
+          }).filter(Boolean)
+        : []
       const detailSettings = {
         compression: compression === null
           ? null
@@ -1078,6 +1098,17 @@ window.__ModuleLoader__.load({
         memory: memory === null
           ? null
           : h(React.Fragment, null,
+              memoryExtractors.length > 0
+                ? h(SelectSetting, {
+                    label: t('memoryExtractor'),
+                    value: memoryConfig && typeof memoryConfig.extractorId === 'string' ? memoryConfig.extractorId : '',
+                    options: [{ value: '', label: t('defaultAlgorithm') }, ...memoryExtractors],
+                    busy: busy === 'config:memory.extractorId',
+                    disabled: busy !== null,
+                    onSave: (value) => saveConfig('memory.extractorId', value),
+                    t,
+                  })
+                : null,
               memoryRecallers.length > 0
                 ? h(SelectSetting, {
                     label: t('memoryRecaller'),
@@ -1140,6 +1171,19 @@ window.__ModuleLoader__.load({
         toolOutput: toolOutput === null
           ? null
           : h(React.Fragment, null,
+              h(SelectSetting, {
+                label: t('truncateMode'),
+                value: toolTruncate && typeof toolTruncate.mode === 'string' ? toolTruncate.mode : 'head-tail',
+                options: [
+                  { value: 'head', label: t('truncateHead') },
+                  { value: 'tail', label: t('truncateTail') },
+                  { value: 'head-tail', label: t('truncateHeadTail') },
+                ],
+                busy: busy === 'config:toolOutput.truncateMode',
+                disabled: busy !== null,
+                onSave: (value) => saveConfig('toolOutput.truncateMode', value),
+                t,
+              }),
               h(NumberSetting, {
                 label: t('truncateMaxChars'),
                 value: Number(toolTruncate && toolTruncate.maxChars !== undefined ? toolTruncate.maxChars : 40000),

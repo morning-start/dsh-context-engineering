@@ -310,6 +310,20 @@ const STRING_PATCHES: Readonly<Record<string, SuiteStringPatch>> = Object.freeze
       config['recallerId'] = value
     },
   },
+  'memory.extractorId': {
+    rowId: 'dsh-context-memory',
+    rowName: '@morning-start/dsh-context-memory',
+    apply: (config, value) => {
+      config['extractorId'] = value
+    },
+  },
+  'toolOutput.truncateMode': {
+    rowId: 'dsh-context-tool-output',
+    rowName: '@morning-start/dsh-context-tool-output',
+    apply: (config, value) => {
+      section(config, 'truncate')['mode'] = value
+    },
+  },
 })
 
 function findRowEntry(loader: LoaderLike, rowId: string, rowName: string): LoaderEntryLike | undefined {
@@ -387,7 +401,7 @@ async function handleWriteRequest(
           sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: 'value must be a non-empty scope key without spaces' } })
           return
         }
-      } else if (setting === 'memory.recallerId') {
+      } else if (setting === 'memory.recallerId' || setting === 'memory.extractorId') {
         if (value !== '' && (value.length > 80 || !kebab.test(value))) {
           sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: 'value must be empty or a kebab-case algorithm id' } })
           return
@@ -416,6 +430,21 @@ async function handleWriteRequest(
           sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: `unknown memory recaller: ${value}` } })
           return
         }
+      }
+      if (setting === 'memory.extractorId' && value !== '') {
+        const details = collectDetails(ctx)
+        const memory = recordOf(details['memory'])
+        const algorithms = recordOf(memory['algorithms'])
+        const extractors = Array.isArray(algorithms['extractors']) ? algorithms['extractors'] : []
+        const allowed = extractors.map((entry) => recordOf(entry)['id']).filter((id): id is string => typeof id === 'string')
+        if (allowed.length > 0 && !allowed.includes(value)) {
+          sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: `unknown memory extractor: ${value}` } })
+          return
+        }
+      }
+      if (setting === 'toolOutput.truncateMode' && value !== 'head' && value !== 'tail' && value !== 'head-tail') {
+        sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: 'value must be head, tail or head-tail' } })
+        return
       }
       const textEntry = findRowEntry(loader, textPatch.rowId, textPatch.rowName)
       if (textEntry === undefined || textEntry.options === undefined) {
