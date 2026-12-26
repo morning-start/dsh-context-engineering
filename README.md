@@ -19,7 +19,7 @@ DeepSeek Harness（DSH）的上下文工程套件。
 
 | 包 | 路径 | 角色 | v0 状态 |
 |---|---|---|---|
-| `@morning-start/dsh-context-suite` | `packages/context-suite` | 唯一安装入口 bundle（6 个 Host row）+ `contextSuite` 状态/冲突检测 | 已接线；`/api/overview`、`/api/session` 统一快照 + 设置页（健康、冲突、4 个配置开关、子系统卡、高级折叠）；侧边栏/会话 Tab 待做 |
+| `@morning-start/dsh-context-suite` | `packages/context-suite` | 唯一安装入口 bundle（6 个 Host row）+ `contextSuite` 状态/冲突检测 | 已接线；统一快照 + 设置页、侧边栏只读总览、会话 `Context` View tab |
 | `@morning-start/dsh-context-core` | `packages/context-core` | 注入协议/仲裁、single-writer、冲突清单、统一 `agent/pre-step` 管线 | 已实现并接线；含 Host model port（`llm` + `agentDefaultModel`） |
 | `@morning-start/dsh-context-compression` | `packages/context-compression` | 压缩算法注册表、压力策略、内置 `window-digest` / `user-constraint-first` / `model-summary`、引擎 | 已接线：`compression:auto` phase、`context_compress_now`、surface replace；已做沙盒验证；新算法为样例迁移，单测覆盖 |
 | `@morning-start/dsh-context-memory` | `packages/context-memory` | claim store（JSON 持久化）、提取/召回注册表、内置 `ruled-extractor` / `user-constraint-extractive` / `user-model-evidence-extraction` / `lexical-recall`、召回注入 phase | 已接线：`agent/turn-stopping` 提取、`memory_search` / `memory_mark` / `memory_extract_now`；已做沙盒验证；新算法为样例迁移，单测覆盖 |
@@ -60,13 +60,15 @@ dsh_project_check packages/context-suite
 - suite 设置写入：通过设置页/API 关闭再开启 `toolOutput.hook`，对应 profile patch 写入 `config.hook.enabled` 且 row 重载后状态正确；把 `memory.extract` 设为 `false` 后跨重启仍生效。行重载暴露了 memory/compression phase 未释放导致 duplicate phase 的缺陷，已改为 `service.dispose()` + `ctx.effect` 清理；随后再切回 `true` 时 memory 服务正常恢复。
 - suite 冲突快捷操作：重新放入 dummy `dsh-context-enhance` 后调用 `POST /context-suite/api/conflicts/disable`，经宿主 `pluginManager.setPluginEnabled()` 返回 `applied`，冲突清零并在 profile patch 持久化 `disabled: true`；随后清理 dummy 与沙盒配置。
 - suite 设置页信息架构收口：在沙盒浏览器打开「设置 → Context Suite」，页面改读 `/context-suite/api/overview`，显示健康横幅（服务 5/5、功能 4/4、冲突 0）、4 个开关、压缩/记忆/Provider/工具输出四张子系统卡；服务、phase、writer 与原始状态收进「高级：生效配置与运行状态」折叠区。
+- suite 侧边栏面板：沙盒侧边栏出现 `Context Suite` 入口，点开后显示全局只读总览：服务就绪 5/5、功能启用 4/4、冲突 0，压缩 `window-digest`、记忆 `Claim 数量: 3` / `算法数量: 4`；「打开设置」按钮可打开设置界面。
+- suite 会话 Context tab：非空会话头部出现第三个 `Context` tab（与「对话」「轨迹」并列）；点开后显示当前 sessionId、`window-digest`、记忆 Claim 3 / 算法 4 与 Provider/工具输出摘要；切换会话后 sessionId 与内容刷新，空白新会话不显示任何 View tabs。
 - 沙盒实测暴露并修复：memory / compression / tool-output 在插件 apply 时 `tools` 服务可能尚未激活，直接 `get('tools')` 会静默漏注册工具；改用 `ctx.inject(['tools'])` 等待后，模型请求的工具列表确认出现 `context_compress_now`、`memory_search`、`memory_mark`、`memory_extract_now`。
 - 沙盒实测暴露并修复：注入的 `user/message` 与 digest 消息必须带 `id`，否则持久化的 session 在 `--session-id` 恢复时校验失败（`lacks an identified message`）。
 - 需要真实模型能力时在沙盒里配一次 model；全局测试模型目前只有 refs、没有 `magpie` 私有记录，沙盒不会自动带上真实 key。
 
 ## 尚未完成（下一步）
 
-1. **按 0002 设计落地剩余 UI**：Batch A（全局/会话快照 API + 设置页收口）已完成；继续做左侧边栏 `Context Suite` 面板与会话 `Context` View tab；
+1. **UI 视觉验收与数据补齐**：三处 UI 已落地；补窄屏/键盘/加载错误态视觉验收，以及会话级 usage、最近召回/提取、会话级工具输出数据源；
 2. **继续样例迁移**：forge 其余压缩/记忆算法，MEE 需要的助手/工具消息自动输入，lighten 的 provider/工具输出剩余管线；
 3. **长会话与多模型验证**：当前沙盒数据面用本地 mock OpenAI 验证，真实模型下的长话行为与模型摘要/提取质量还没跑；
 4. **发布前打包决策**：SDK 与内部实现包当前 `private`，不单独发版；bundle 发布需要决定依赖内联/打包策略。

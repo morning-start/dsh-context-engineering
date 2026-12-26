@@ -1,6 +1,6 @@
 # 0002 三处 UI 的管理设计
 
-状态：Batch A 已实现（统一全局/会话快照 API + 设置页信息架构收口）；Batch B（侧边栏面板）与 Batch C（会话 Context tab）待做  
+状态：Batch A/B/C 已实现（统一快照 API、设置页收口、侧边栏只读总览、会话 `Context` View tab）  
 范围：Context Suite 在 DSH Web / Desktop 客户端的三处入口  
 假设：本文的「会话顶部的 Tab UI」指会话头部的 View tabs（Chat、Trajectory 等切换主视图的那排 Tab）。如果实际指的是绘画/画布，请先纠正这一条，其余管理原则不变。
 
@@ -138,6 +138,7 @@
 - 注册一个 View Definition（建议 id `context-suite`，标签 `Context`），并通过会话的 View 渲染入口显示；不直接改 header DOM。
 - DSH 负责 View tab 的排布、选中、持久化与空会话隐藏；本套件不维护第二份 tab 顺序/选中状态，不注册多个功能 Tab。
 - 只对已有会话显示；空白会话沿用 DSH 的「不渲染 View tabs」行为。选中这个 Tab 时主区域显示会话上下文面板，不覆盖 Chat 的输入与滚动逻辑，不把设置表单搬进来。
+- 实现备注：会话 `usage` 目前暂无服务端数据，页面显示空态；Provider 与工具输出在服务端标记 `sessionScoped: false` 时，卡片明确标「全局统计」。侧边栏「打开设置」在没有公开客户端 API 的情况下触发 DSH 设置快捷键（Ctrl+Alt+,），按钮同样带该快捷键提示。
 - 不默认同时加一套 Session panel 区块：会话级责任只放在这一处，避免同一信息出现两次；如果以后发现用户更需要「不离开 Chat」的旁栏，再把同一快照接到 Session panel，同时从 Tab 移除，不能两边并存。
 
 ### 会话快照面板内容
