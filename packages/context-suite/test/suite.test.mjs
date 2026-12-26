@@ -267,6 +267,16 @@ test('settings write and conflict disable update row config/disabled through the
       runs: [],
     }),
   })
+  host.services.set('contextMemory', {
+    status: () => ({
+      algorithms: {
+        extractors: [{ id: 'ruled-extractor' }],
+        recallers: [{ id: 'lexical-recall' }, { id: 'hybrid-recall' }],
+      },
+      config: {},
+      claimCount: 0,
+    }),
+  })
   host.services.set('pluginManager', {
     listPlugins: async () => [{ entryId: 'headroom-entry', moduleName: '@acme/dsh-headroom', enabled: true }],
     setPluginEnabled: async (id, enabled) => {
@@ -316,6 +326,31 @@ test('settings write and conflict disable update row config/disabled through the
   const algorithm = await call('POST', `${SUITE_API_PATH}/config?setting=compression.algorithmId&value=model-summary`)
   assert.equal(algorithm.statusCode, 200)
   assert.deepEqual(updates[5], { entryId: 'dsh-context-compression', config: { algorithmId: 'model-summary' } })
+
+  const scopeKey = await call('POST', `${SUITE_API_PATH}/config?setting=memory.scopeKey&value=project:p1`)
+  assert.equal(scopeKey.statusCode, 200)
+  assert.deepEqual(updates[6], {
+    entryId: 'dsh-context-memory',
+    config: { recall: { limit: 7 }, extractOnTurnEnd: true, scopeKey: 'project:p1' },
+  })
+
+  const badRecaller = await call('POST', `${SUITE_API_PATH}/config?setting=memory.recallerId&value=not-real`)
+  assert.equal(badRecaller.statusCode, 400)
+  assert.equal(JSON.parse(badRecaller.body).error.code, 'suite/invalid-value')
+
+  const recaller = await call('POST', `${SUITE_API_PATH}/config?setting=memory.recallerId&value=hybrid-recall`)
+  assert.equal(recaller.statusCode, 200)
+  assert.deepEqual(updates[7], {
+    entryId: 'dsh-context-memory',
+    config: { recall: { limit: 7 }, extractOnTurnEnd: true, recallerId: 'hybrid-recall' },
+  })
+
+  const resetRecaller = await call('POST', `${SUITE_API_PATH}/config?setting=memory.recallerId&value=`)
+  assert.equal(resetRecaller.statusCode, 200)
+  assert.deepEqual(updates[8], {
+    entryId: 'dsh-context-memory',
+    config: { recall: { limit: 7 }, extractOnTurnEnd: true, recallerId: '' },
+  })
 
   const unknownConfig = await call('POST', `${SUITE_API_PATH}/config?setting=memory.unknown&value=1`)
   assert.equal(unknownConfig.statusCode, 400)

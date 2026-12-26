@@ -296,6 +296,20 @@ const STRING_PATCHES: Readonly<Record<string, SuiteStringPatch>> = Object.freeze
       config['algorithmId'] = value
     },
   },
+  'memory.scopeKey': {
+    rowId: 'dsh-context-memory',
+    rowName: '@morning-start/dsh-context-memory',
+    apply: (config, value) => {
+      config['scopeKey'] = value
+    },
+  },
+  'memory.recallerId': {
+    rowId: 'dsh-context-memory',
+    rowName: '@morning-start/dsh-context-memory',
+    apply: (config, value) => {
+      config['recallerId'] = value
+    },
+  },
 })
 
 function findRowEntry(loader: LoaderLike, rowId: string, rowName: string): LoaderEntryLike | undefined {
@@ -367,7 +381,18 @@ async function handleWriteRequest(
       }
       const rawText = url.searchParams.get('value')
       const value = rawText !== null ? rawText.trim() : ''
-      if (value === '' || value.length > 80 || !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(value)) {
+      const kebab = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
+      if (setting === 'memory.scopeKey') {
+        if (value === '' || value.length > 160 || /\s/.test(value)) {
+          sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: 'value must be a non-empty scope key without spaces' } })
+          return
+        }
+      } else if (setting === 'memory.recallerId') {
+        if (value !== '' && (value.length > 80 || !kebab.test(value))) {
+          sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: 'value must be empty or a kebab-case algorithm id' } })
+          return
+        }
+      } else if (value === '' || value.length > 80 || !kebab.test(value)) {
         sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: 'value must be a kebab-case algorithm id' } })
         return
       }
@@ -378,6 +403,17 @@ async function handleWriteRequest(
         const allowed = algorithms.map((entry) => recordOf(entry)['id']).filter((id): id is string => typeof id === 'string')
         if (allowed.length > 0 && !allowed.includes(value)) {
           sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: `unknown compression algorithm: ${value}` } })
+          return
+        }
+      }
+      if (setting === 'memory.recallerId' && value !== '') {
+        const details = collectDetails(ctx)
+        const memory = recordOf(details['memory'])
+        const algorithms = recordOf(memory['algorithms'])
+        const recallers = Array.isArray(algorithms['recallers']) ? algorithms['recallers'] : []
+        const allowed = recallers.map((entry) => recordOf(entry)['id']).filter((id): id is string => typeof id === 'string')
+        if (allowed.length > 0 && !allowed.includes(value)) {
+          sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: `unknown memory recaller: ${value}` } })
           return
         }
       }

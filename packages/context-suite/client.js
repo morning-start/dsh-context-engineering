@@ -116,6 +116,9 @@ window.__ModuleLoader__.load({
       truncateMaxLines: '截断行数上限',
       idleMs: '空闲回收 (ms)',
       algorithmSetting: '默认压缩算法',
+      scopeKey: '默认范围',
+      memoryRecaller: '默认召回算法',
+      defaultAlgorithm: '默认（不指定）',
     }
     const en = {
       title: 'Context Suite',
@@ -223,6 +226,9 @@ window.__ModuleLoader__.load({
       truncateMaxLines: 'Max lines',
       idleMs: 'Idle recycle (ms)',
       algorithmSetting: 'Default compression algorithm',
+      scopeKey: 'Default scope',
+      memoryRecaller: 'Default recaller',
+      defaultAlgorithm: 'Default (unset)',
     }
 
     const styles = {
@@ -389,6 +395,38 @@ window.__ModuleLoader__.load({
             style: styles.smallButton,
             disabled: disabled || busy || draft === '',
             onClick: () => onSave(draft),
+          }, busy ? t('saving') : t('save')),
+        ),
+      )
+    }
+
+    function TextSetting({ label, value, maxLength, busy, disabled, onSave, t }) {
+      const [draft, setDraft] = useState(value ?? '')
+      useEffect(() => {
+        setDraft(value ?? '')
+      }, [value])
+      const trimmed = draft.trim()
+      const valid = trimmed !== '' && !/\s/.test(trimmed) && trimmed.length <= maxLength
+      return h('div', { style: styles.settingRow },
+        h('div', { style: { minWidth: 0 } },
+          h('div', null, label),
+          h('div', { style: styles.muted }, `≤ ${maxLength}`),
+        ),
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 } },
+          h('input', {
+            type: 'text',
+            value: draft,
+            maxLength,
+            disabled: disabled || busy,
+            style: { ...styles.input, width: '160px', maxWidth: '48vw' },
+            'aria-label': label,
+            onChange: (event) => setDraft(event.target.value),
+          }),
+          h('button', {
+            type: 'button',
+            style: styles.smallButton,
+            disabled: disabled || busy || !valid,
+            onClick: () => onSave(trimmed),
           }, busy ? t('saving') : t('save')),
         ),
       )
@@ -977,6 +1015,16 @@ window.__ModuleLoader__.load({
             }
           }).filter(Boolean)
         : []
+      const memoryRecallers = memory && memory.algorithms && !Array.isArray(memory.algorithms) && Array.isArray(memory.algorithms.recallers)
+        ? memory.algorithms.recallers.map((entry) => {
+            const record = asRecord(entry)
+            if (!record || typeof record.id !== 'string') return null
+            return {
+              value: record.id,
+              label: typeof record.title === 'string' && record.title !== '' ? `${record.id} · ${record.title}` : record.id,
+            }
+          }).filter(Boolean)
+        : []
       const detailSettings = {
         compression: compression === null
           ? null
@@ -1030,6 +1078,26 @@ window.__ModuleLoader__.load({
         memory: memory === null
           ? null
           : h(React.Fragment, null,
+              memoryRecallers.length > 0
+                ? h(SelectSetting, {
+                    label: t('memoryRecaller'),
+                    value: memoryConfig && typeof memoryConfig.recallerId === 'string' ? memoryConfig.recallerId : '',
+                    options: [{ value: '', label: t('defaultAlgorithm') }, ...memoryRecallers],
+                    busy: busy === 'config:memory.recallerId',
+                    disabled: busy !== null,
+                    onSave: (value) => saveConfig('memory.recallerId', value),
+                    t,
+                  })
+                : null,
+              h(TextSetting, {
+                label: t('scopeKey'),
+                value: memoryConfig && typeof memoryConfig.defaultScopeKey === 'string' ? memoryConfig.defaultScopeKey : '*',
+                maxLength: 160,
+                busy: busy === 'config:memory.scopeKey',
+                disabled: busy !== null,
+                onSave: (value) => saveConfig('memory.scopeKey', value),
+                t,
+              }),
               h(NumberSetting, {
                 label: t('recallLimit'),
                 value: Number(memoryConfig && memoryConfig.recallLimit !== undefined ? memoryConfig.recallLimit : 5),
