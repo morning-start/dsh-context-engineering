@@ -7,3 +7,7 @@ tmp/
 .env
 .env.*
 !.env.example
+graphify-out/
+/.codegraph/
+/.serena/
+/.sidegraph/
