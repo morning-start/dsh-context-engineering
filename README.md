@@ -20,16 +20,16 @@ DeepSeek Harness（DSH）的上下文工程套件。
 | 包 | 路径 | 角色 | v0 状态 |
 |---|---|---|---|
 | `@morning-start/dsh-context-suite` | `packages/context-suite` | 唯一安装入口 bundle（6 个 Host row）+ `contextSuite` 状态/冲突检测 | 已接线；状态 API + 设置页（服务状态、冲突横幅、4 个配置开关、冲突一键禁用） |
-| `@morning-start/dsh-context-core` | `packages/context-core` | 注入协议/仲裁、single-writer、冲突清单、统一 `agent/pre-step` 管线 | 已实现并接线 |
-| `@morning-start/dsh-context-compression` | `packages/context-compression` | 压缩算法注册表、压力策略、内置 `window-digest`、引擎 | 已接线：`compression:auto` phase、`context_compress_now`、surface replace；已做沙盒验证 |
-| `@morning-start/dsh-context-memory` | `packages/context-memory` | claim store（JSON 持久化）、提取/召回注册表、内置 `ruled-extractor` / `lexical-recall`、召回注入 phase | 已接线：`agent/turn-stopping` 提取、`memory_search` / `memory_mark` / `memory_extract_now`；已做沙盒验证 |
+| `@morning-start/dsh-context-core` | `packages/context-core` | 注入协议/仲裁、single-writer、冲突清单、统一 `agent/pre-step` 管线 | 已实现并接线；含 Host model port（`llm` + `agentDefaultModel`） |
+| `@morning-start/dsh-context-compression` | `packages/context-compression` | 压缩算法注册表、压力策略、内置 `window-digest` / `user-constraint-first` / `model-summary`、引擎 | 已接线：`compression:auto` phase、`context_compress_now`、surface replace；已做沙盒验证；新算法为样例迁移，单测覆盖 |
+| `@morning-start/dsh-context-memory` | `packages/context-memory` | claim store（JSON 持久化）、提取/召回注册表、内置 `ruled-extractor` / `user-constraint-extractive` / `user-model-evidence-extraction` / `lexical-recall`、召回注入 phase | 已接线：`agent/turn-stopping` 提取、`memory_search` / `memory_mark` / `memory_extract_now`；已做沙盒验证；新算法为样例迁移，单测覆盖 |
 | `@morning-start/dsh-context-provider` | `packages/context-provider` | Provider 注册表 + 懒启动/空闲回收生命周期 | 已接线：MCP via `mcpClientHost`、skills（SKILL.md 目录/已存在技能名）via `skills`、内置 manifest 清单（opt-in）、自动启动与定时回收 |
 | `@morning-start/dsh-context-tool-output` | `packages/context-tool-output` | 工具输出拦截器管线 + 截断 | 已接线：`tools/post-execute` 钩子、截断 + 非文本块保留、Context Mode `ctx_index`/`ctx_search` 外置（可选） |
 | `@morning-start/dsh-context-compression-sdk` | `sdk/compression-sdk` | 压缩算法契约 + `defineCompressionAlgorithm` + 校验 | 已完成（`private`，暂不单独发版） |
 | `@morning-start/dsh-context-memory-sdk` | `sdk/memory-sdk` | Claim / store 端口 / 提取器 / 召回器契约 | 已完成（`private`，暂不单独发版） |
 | `@morning-start/dsh-context-provider-sdk` | `sdk/provider-sdk` | Provider manifest / scope×transport 规则 | 已完成（`private`，暂不单独发版） |
 
-详细决策见 [docs/design/0001-architecture.md](docs/design/0001-architecture.md)。
+详细决策见 [docs/design/0001-architecture.md](docs/design/0001-architecture.md)；三处 UI 管理设计见 [docs/design/0002-ui-management.md](docs/design/0002-ui-management.md)；样例迁移进度见 [docs/migration-status.md](docs/migration-status.md)。
 
 ## 命令
 
@@ -65,9 +65,9 @@ dsh_project_check packages/context-suite
 
 ## 尚未完成（下一步）
 
-1. **suite 设置写入的覆盖范围**：已支持 4 个开关与 competing 插件禁用；阈值/算法等更多配置项写入与 bundle 级冲突操作还没做；
-2. **迁移两个旧项目剩余实现**：forge 的 model 压缩器与更多记忆提取器、lighten 的 provider 剩余驱动；
-3. **长会话与多模型验证**：当前沙盒数据面用本地 mock OpenAI 验证，真实模型下的长对话行为还没跑；
+1. **按 0002 设计落地 UI**：统一全局/会话快照 API、设置页信息架构收口、左侧边栏 `Context Suite` 面板、会话 `Context` View tab；
+2. **继续样例迁移**：forge 其余压缩/记忆算法，MEE 需要的助手/工具消息自动输入，lighten 的 provider/工具输出剩余管线；
+3. **长会话与多模型验证**：当前沙盒数据面用本地 mock OpenAI 验证，真实模型下的长话行为与模型摘要/提取质量还没跑；
 4. **发布前打包决策**：SDK 与内部实现包当前 `private`，不单独发版；bundle 发布需要决定依赖内联/打包策略。
 
 ## 发布

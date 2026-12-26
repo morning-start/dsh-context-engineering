@@ -1,0 +1,18 @@
+# 迁移进度：样例切片
+
+目标：不一次搬完某个旧工程，而是每个领域先迁移一小块，验证「契约 → 算法/驱动 → 宿主接线 → 测试」整条链路都成立。
+
+| 领域 | 之前已迁移 | 本轮新增（样例） | 验证 | 仍未迁移 |
+|---|---|---|---|---|
+| 压缩 | `window-digest` 确定性折叠 | `user-constraint-first`（forge UCF 的 SDK 适配）；`model-summary`（forge structured/hierarchical model-summary 族的简化模型摘要 + 确定性回退） | 压缩包测试 15 项；UCF 预算/角色过滤；模型端口成功/缺失/失败回退 | self-governing-context、structured-handoff、hierarchical tree、recoverable-cascade、observation-masking、failure-first 等 |
+| 记忆 | `ruled-extractor`、`lexical-recall` | `user-constraint-extractive`（forge UCE）；`user-model-evidence-extraction`（forge MEE）；Host model port 与 service ports 接线 | 记忆包测试 12 项；问句/引用过滤；quote 必须来自引用消息；模型输出校验 | hybrid/tiered/intent/rule-recency/evidence-consensus/graph-anchored 召回；reconcile/consolidate 等写侧流程 |
+| Provider | MCP 驱动、内置清单、空闲回收；上一轮的 skills 驱动（SKILL.md / 已存在技能名） | 本轮不新增（上一轮已打通 MCP 与 skills 两类） | provider 测试 11 项；沙盒 headless skills E2E 已通过 | 旧工程的 tools.deny / 会话级工具管线、bootstrap、direct runtime 等细节 |
+| 工具输出 | Hook 截断、Context Mode 外置 | 本轮不新增 | tool-output 测试 10 项 | lighten context-mode 的会话级工具管线与其余 hook 行为 |
+| Suite / UI | 设置页、4 个开关写入、冲突禁用、README/检查门禁 | 本轮新增三处 UI 管理设计（`docs/design/0002-ui-management.md`） | 设计评审；尚未实现客户端 | 统一读模型/会话快照、左侧边栏面板、会话 Context tab |
+
+## 本轮适配判断
+
+- **压缩**：算法层不需要改 SDK 契约即可接入；`model-summary` 走已有 `CompressionPorts.model`，服务层新增 ports 透传，插件层用 Host model port。旧算法直接读事件对象的部分（如 `source.kind`、provider state、restore slot）需要宿主适配，不能原样复制。
+- **记忆**：`ExtractionRequest` 只带 seq/role/text，UCE/MEE 的说法与校验可完整保留；MEE 的自动触发当前只拿得到真实用户消息，助手结论/工具报错还没有进入自动提取输入，这是下一步需要补的事件适配。
+- **模型调用**：本轮用 Host `llm.stream` + `agentDefaultModel` 的端口适配器，并用伪模型端口做单测；没有声称已在真实模型下跑过压缩/提取质量评测。
+- **Provider/工具输出**：本轮不硬搬旧工程的大块管线；它们需要先确定宿主级能力边界，再按同样的小切片迁移。
