@@ -9,7 +9,7 @@
 | Provider | MCP 驱动、内置清单、空闲回收；上一轮的 skills 驱动（SKILL.md / 已存在技能名） | 本轮不新增（上一轮已打通 MCP 与 skills 两类） | provider 测试 11 项；沙盒 headless skills E2E 已通过 | 旧工程的 tools.deny / 会话级工具管线、bootstrap、direct runtime 等细节 |
 | 工具输出 | Hook 截断、Context Mode 外置 | 新增 `tool-output-sdk`：单结果 interceptor 契约/校验/失败隔离包装；运行时管线改为复用 SDK 类型与运行包装 | tool-output-sdk 测试 4 项；tool-output 测试 11 项 | lighten context-mode 的会话级工具管线与其余 hook 行为 |
 | SDK 边界 | compression / memory / provider 三个独立 SDK | 设计 `0003-sdk-boundaries.md`：按执行生命周期划分；不合并为一个大 SDK；`context-core`、suite UI 不单独发 SDK | 依赖方向与生命周期决策落地；新 SDK 构建/测试通过 | 未来若开放第三方 phase/context 注入，再评估 `runtime-sdk`；Provider 运行生命周期仍归引擎 |
-| Suite / UI | 设置页、4 个开关写入、冲突禁用、README/检查门禁 | `/api/overview` 与 `/api/session` 统一读模型；设置页收口；左侧边栏只读总览；会话 `Context` View tab；会话 usage/最近召回提取/工具输出统计；Provider 会话归属；失败/加载态与开关可访问名称；统一卡片组件 + 点击详情、设置卡片内开关与详情内数值/算法/范围/提取器/截断模式配置 `/api/config` | suite 测试 8 项、provider 测试 12 项；沙盒三处入口卡片/详情实测通过；记忆召回条数保存后读回 6 并恢复默认；压缩算法、记忆提取/召回算法、默认范围、工具输出截断模式、Provider 空闲回收可见；真实 Enter/Space 卡片、返回、开关、刷新已验证；设置/面板/tab 1280px 截图与 tab 390px 截图已查看；设置 390px 卡片宽 345 且无溢出；渲染失败/重试恢复通过 | 设置弹窗 390px 导航截图逐项复核；更多配置项与独立路由 |
+| Suite / UI | 设置页、4 个开关写入、冲突禁用、README/检查门禁 | `/api/overview` 与 `/api/session` 统一读模型；设置页收口；左侧边栏只读总览；会话 `Context` View tab；会话 usage/最近召回提取/工具输出统计；Provider 会话归属；失败/加载态与开关可访问名称；统一卡片组件 + 点击详情、设置卡片内开关与详情内数值/算法/范围/提取器/截断模式配置 `/api/config` | suite 测试 8 项、provider 测试 12 项；沙盒三处入口卡片/详情实测通过；记忆召回条数保存后读回 6 并恢复默认；压缩算法、记忆提取/召回算法、默认范围、工具输出截断模式、Provider 空闲回收可见；记忆提取器与工具截断模式 UI 保存/恢复已验证；默认项保存禁用问题已修复；真实 Enter/Space 卡片、返回、开关、刷新已验证；设置/面板/tab 1280px 截图与 tab 390px 截图已查看；设置 390px 卡片宽 345 且无溢出；渲染失败/重试恢复通过 | 设置弹窗 390px 导航截图逐项复核；更多配置项与独立路由 |
 
 ## 本轮适配判断
 
