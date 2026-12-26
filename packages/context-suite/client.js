@@ -218,6 +218,7 @@ window.__ModuleLoader__.load({
       viewRoot: { display: 'flex', flexDirection: 'column', gap: '14px', maxWidth: '960px', margin: '0 auto', padding: '24px 20px 40px', color: 'var(--dsw-alias-label-primary, inherit)', fontSize: '13px', lineHeight: 1.5 },
       viewBanner: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' },
       mono: { fontFamily: 'var(--dsw-font-mono, ui-monospace, monospace)', fontSize: '11px', color: 'var(--dsw-alias-label-secondary, #777)' },
+      errorRow: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' },
     }
 
     function json(value, fallback) {
@@ -276,7 +277,14 @@ window.__ModuleLoader__.load({
           h('div', null, label),
           hint ? h('div', { style: styles.muted }, hint) : null,
         ),
-        h('button', { type: 'button', style, disabled: disabled || busy, onClick: onToggle }, busy ? t('saving') : value ? t('enabled') : t('disabled')),
+        h('button', {
+          type: 'button',
+          style,
+          disabled: disabled || busy,
+          onClick: onToggle,
+          'aria-pressed': value,
+          'aria-label': `${label}: ${busy ? t('saving') : value ? t('enabled') : t('disabled')}`,
+        }, busy ? t('saving') : value ? t('enabled') : t('disabled')),
       )
     }
 
@@ -288,6 +296,13 @@ window.__ModuleLoader__.load({
           available ? null : h('span', { style: styles.muted }, t('notAvailable')),
         ),
         children ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '12px' } }, children) : null,
+      )
+    }
+
+    function ErrorBanner({ error, t, onRetry }) {
+      return h('div', { style: styles.errorRow },
+        h('span', { style: styles.warningLine }, `${t('loadError')}: ${error}`),
+        h('button', { type: 'button', style: styles.smallButton, onClick: onRetry }, t('retry')),
       )
     }
 
@@ -441,7 +456,7 @@ window.__ModuleLoader__.load({
           ),
         ),
 
-        error !== null ? h('div', { style: styles.warningLine }, `${t('loadError')}: ${error}`) : null,
+        error !== null ? h(ErrorBanner, { error, t, onRetry: () => { void load() } }) : null,
         actionError !== null ? h('div', { style: styles.warningLine }, `${t('actionFailed')}: ${actionError}`) : null,
 
         h('section', { style: { ...styles.card, ...styles.healthCard } },
@@ -809,7 +824,7 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', style: styles.button, disabled: loading, onClick: () => { void load() } }, loading ? t('refreshing') : t('refresh')),
           ),
         ),
-        error !== null ? h('div', { style: styles.warningLine }, `${t('loadError')}: ${error}`) : null,
+        error !== null ? h(ErrorBanner, { error, t, onRetry: () => { void load() } }) : null,
         h('section', { style: { ...styles.card, ...styles.healthCard } },
           h('div', null,
             h('h2', { style: styles.sectionTitle }, t('health')),
@@ -912,7 +927,7 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', style: styles.button, disabled: loading, onClick: () => { void load() } }, loading ? t('refreshing') : t('refresh')),
           ),
         ),
-        error !== null ? h('div', { style: styles.warningLine }, `${t('loadError')}: ${error}`) : null,
+        error !== null ? h(ErrorBanner, { error, t, onRetry: () => { void load() } }) : null,
         h('section', { style: { ...styles.card, ...styles.viewBanner } },
           h('div', null,
             h('strong', null, t('usage')),
