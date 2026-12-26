@@ -386,7 +386,7 @@ window.__ModuleLoader__.load({
           h('select', {
             value: draft,
             disabled: disabled || busy,
-            style: { ...styles.input, width: '190px', maxWidth: '50vw' },
+            style: { ...styles.input, width: '240px', maxWidth: '60vw' },
             'aria-label': label,
             onChange: (event) => setDraft(event.target.value),
           }, options.map((option) => h('option', { key: option.value, value: option.value }, option.label))),
