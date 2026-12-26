@@ -273,6 +273,34 @@ test('auto compression digests the planned range and replaces it in place with c
   assert.equal(service.recentRuns().length, 2)
 })
 
+test('auto compression phase runs through contextCore.applyPreStep', async () => {
+  const core = createContextCore({ readUsage: () => ({ promptTokens: 9000, windowTokens: 10000 }) })
+  const service = createCompressionService({
+    core,
+    now: () => 1000,
+    config: {
+      policy: { enabled: true, triggerRatio: 0.1, cooldownMs: 60_000, targetRatio: 0.5 },
+      minNetSavingTokens: 0,
+      minNetSavingRatio: 0,
+      keepRecentTurns: 1,
+    },
+  })
+  const { session, appends } = fakeSession()
+  try {
+    const decision = { kind: 'enter', messages: [] }
+    const out = await core.applyPreStep({ agent: { id: 's1', session }, messages: [] }, decision)
+    assert.equal(out, decision, 'automatic compression is a side effect and does not rewrite this decision')
+    assert.equal(appends.length, 1)
+    assert.equal(appends[0].type, 'user/message')
+    assert.equal(appends[0].message.source.kind, 'dsh-context-compression')
+    assert.equal(appends[0].message.source.form, 'digest')
+    assert.deepEqual(appends[0].options.surfaceOp, { op: 'replace', startSeq: 0, endSeq: 3 })
+    assert.equal(service.recentRuns()[0].result.reason, 'compressed')
+  } finally {
+    service.dispose()
+  }
+})
+
 test('manual compression tool reads tokenMeter usage and ignores the disabled policy', async () => {
   const core = createContextCore()
   const service = createCompressionService({

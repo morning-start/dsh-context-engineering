@@ -169,8 +169,14 @@ test('plugin registers configured providers, mounts MCP on pre-step, and dispose
   })
   const service = services.get('contextProvider')
   assert.ok(service)
+  assert.equal(service.lifecycle.stateOf('probe'), 'registered')
+  assert.equal(calls.mount.length, 0, 'boot must not mount the MCP server')
   const hook = listeners.get('agent/pre-step')
   assert.equal(typeof hook, 'function')
+  const rejected = { kind: 'exit' }
+  assert.equal(await hook({ agent: { id: 's1', session: { id: 's1' } } }, async () => rejected), rejected)
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  assert.equal(calls.mount.length, 0, 'a rejected step must not start the MCP server')
   const decision = { kind: 'enter' }
   assert.equal(await hook({ agent: { id: 's1', session: { id: 's1' } } }, async () => decision), decision)
   await new Promise((resolve) => setTimeout(resolve, 10))

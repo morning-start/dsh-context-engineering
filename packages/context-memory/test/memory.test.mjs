@@ -377,6 +377,25 @@ test('turn-stopping MEE extraction receives assistant and tool messages', async 
   }
 })
 
+test('recallInjection honors configured scope, limit and priority', async () => {
+  const core = createContextCore()
+  const service = createMemoryService({
+    core,
+    config: { recallLimit: 1, recallPriority: 7, scopeKey: 'project:x', recallBudgetTokens: 1000 },
+  })
+  try {
+    service.remember({ text: 'always use pnpm for project tests', kind: 'rule', scopeKey: 'project:x' })
+    service.remember({ text: 'always use pnpm for project builds', kind: 'rule', scopeKey: 'project:x' })
+    const injection = await service.recallInjection('pnpm project tests', undefined, 's1')
+    assert.ok(injection)
+    assert.equal(injection.priority, 7)
+    assert.equal(injection.message.source.scopeKey, 'project:x')
+    assert.equal(injection.message.source.claimIds.length, 1)
+  } finally {
+    service.dispose()
+  }
+})
+
 test('rule-recency recall excludes antipatterns and ranks newer claims first when a clock is supplied', async () => {
   const day = 24 * 60 * 60 * 1000
   const now = 100 * day

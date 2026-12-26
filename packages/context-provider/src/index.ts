@@ -138,32 +138,6 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
     if (packs.length === 0) return
 
     const autoStart = raw['autoStart'] !== false
-    if (autoStart) {
-      // Start now so a mounted MCP server has time to register its tools before
-      // the first agent step builds its tool list. A failed boot start is
-      // retried by agent/created and every agent/pre-step.
-      for (const pack of packs) {
-        const provider = pack
-        void service.startProvider(provider.manifest.id, { scope: provider.manifest.scope }).catch((error) => {
-          warn(ctx, `boot start of ${provider.manifest.id} failed: ${describeError(error)}`)
-        })
-      }
-      if (typeof ctx.on === 'function') {
-        try {
-          ctx.on('agent/created', (payload: unknown) => {
-            const sessionId = sessionIdOf(payload)
-            for (const pack of service.registry.list()) {
-              void service.startProvider(pack.manifest.id, {
-                scope: pack.manifest.scope,
-                ...(sessionId !== '' ? { sessionId } : {}),
-              }).catch(() => undefined)
-            }
-          })
-        } catch (error) {
-          warn(ctx, `could not register agent/created: ${describeError(error)}`)
-        }
-      }
-    }
     if (autoStart && typeof ctx.on === 'function') {
       const startTimeoutMs = positiveInt(raw['startTimeoutMs'], DEFAULT_START_TIMEOUT_MS)
       try {
@@ -172,6 +146,9 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
           // its decision, otherwise the step loses its decision (undefined).
           const decision = await next()
           try {
+            if (decision === null || typeof decision !== 'object' || (decision as { kind?: unknown }).kind !== 'enter') {
+              return decision
+            }
             const sessionId = sessionIdOf(payload)
             const tasks = service.registry.list().map((pack) =>
               service.startProvider(pack.manifest.id, {
