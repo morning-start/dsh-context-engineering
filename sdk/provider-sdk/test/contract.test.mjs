@@ -1,0 +1,46 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  ContractError,
+  defineProviderManifest,
+  defineProviderPack,
+  providerScopeSupportsTransport,
+  validateProviderManifest,
+  validateProviderPack,
+} from '../dist/index.js'
+
+const stdio = { id: 'codegraph', title: 'CodeGraph', scope: 'project', mcp: { transport: 'stdio', command: 'codegraph', args: ['serve'] } }
+
+test('scope x transport matrix', () => {
+  assert.equal(providerScopeSupportsTransport('global', 'streamable-http'), true)
+  assert.equal(providerScopeSupportsTransport('project', 'streamable-http'), false)
+  assert.equal(providerScopeSupportsTransport('session', 'stdio'), true)
+  assert.equal(providerScopeSupportsTransport('skills', 'stdio'), false)
+})
+
+test('manifest validation accepts stdio project provider and freezes it', () => {
+  const manifest = defineProviderManifest(stdio)
+  assert.ok(Object.isFrozen(manifest))
+  assert.ok(Object.isFrozen(manifest.mcp))
+  assert.equal(validateProviderManifest(stdio).ok, true)
+})
+
+test('invalid combinations are rejected with paths', () => {
+  const http = validateProviderManifest({ id: 'ctx7', title: 'Context7', scope: 'project', mcp: { transport: 'streamable-http', url: 'https://example.test/mcp' } })
+  assert.equal(http.ok, false)
+  assert.ok(http.errors.some((e) => e.path === 'mcp.transport'))
+
+  const skillsWithMcp = validateProviderManifest({ ...stdio, scope: 'skills', skills: ['a'] })
+  assert.equal(skillsWithMcp.ok, false)
+
+  const stdioNoCommand = validateProviderManifest({ id: 'x', title: 'X', scope: 'global', mcp: { transport: 'stdio' } })
+  assert.equal(stdioNoCommand.ok, false)
+  assert.equal(stdioNoCommand.errors[0]?.path, 'mcp.command')
+})
+
+test('pack helpers and ContractError', () => {
+  assert.equal(validateProviderPack({ manifest: stdio }).ok, true)
+  assert.equal(validateProviderPack({}).errors[0]?.path, 'manifest')
+  assert.ok(Object.isFrozen(defineProviderPack({ manifest: stdio }).manifest))
+  assert.throws(() => defineProviderManifest({ id: 'Bad', title: '', scope: 'nope' }), ContractError)
+})

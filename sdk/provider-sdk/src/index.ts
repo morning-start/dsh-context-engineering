@@ -1,0 +1,204 @@
+/**
+ * @morning-start/dsh-context-provider-sdk
+ *
+ * The contract for a context provider pack: what it declares and which
+ * scope / transport combinations are legal. Discovery, lazy start, lifecycle
+ * and built-in providers belong to the engine, not here.
+ */
+
+export const PROVIDER_SDK_VERSION = '0.1.0'
+
+export class ContractError extends Error {
+  readonly code: string
+  readonly path: string
+
+  constructor(code: string, message: string, path = '') {
+    super(message)
+    this.name = 'ContractError'
+    this.code = code
+    this.path = path
+  }
+}
+
+export interface ContractIssue {
+  readonly path: string
+  readonly code: string
+  readonly message: string
+}
+
+export interface ValidationResult {
+  readonly ok: boolean
+  readonly errors: readonly ContractIssue[]
+  readonly warnings?: readonly string[]
+}
+
+export const ID_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
+
+export const PROVIDER_SCOPES = ['global', 'project', 'session', 'skills'] as const
+export type ProviderScope = (typeof PROVIDER_SCOPES)[number]
+
+export const MCP_TRANSPORTS = ['stdio', 'streamable-http'] as const
+export type McpTransport = (typeof MCP_TRANSPORTS)[number]
+
+export const TOOL_LOADING_MODES = ['eager', 'on-demand'] as const
+export type ToolLoadingMode = (typeof TOOL_LOADING_MODES)[number]
+
+export interface ProviderMcpDeclaration {
+  readonly transport: McpTransport
+  /** stdio only: executable to launch. */
+  readonly command?: string
+  readonly args?: readonly string[]
+  /** streamable-http only: endpoint URL. */
+  readonly url?: string
+  readonly env?: Readonly<Record<string, string>>
+  readonly headers?: Readonly<Record<string, string>>
+  /** on-demand is preferred for providers with many tools. */
+  readonly toolLoading?: ToolLoadingMode
+}
+
+export interface ProviderManifest {
+  readonly id: string
+  readonly title: string
+  readonly description?: string
+  readonly version?: string
+  readonly scope: ProviderScope
+  /** Declared here, never secret: credentials come from host/config env or headers. */
+  readonly mcp?: ProviderMcpDeclaration
+  /** Skill names (or skill directories) this provider contributes. */
+  readonly skills?: readonly string[]
+  /** Machine prerequisites checked before the provider may start. */
+  readonly requires?: readonly string[]
+  readonly permissions?: readonly string[]
+}
+
+export interface ProviderPack {
+  readonly manifest: ProviderManifest
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function isStringRecord(value: unknown): value is Record<string, string> {
+  return isObject(value) && Object.values(value).every((entry) => typeof entry === 'string')
+}
+
+/** Scope and transport compatibility: hosted MCP is global-only. */
+export function providerScopeSupportsTransport(scope: ProviderScope, transport: McpTransport): boolean {
+  if (scope === 'skills') return false
+  if (transport === 'streamable-http') return scope === 'global'
+  return scope === 'global' || scope === 'project' || scope === 'session'
+}
+
+export function validateProviderManifest(input: unknown): ValidationResult {
+  const errors: ContractIssue[] = []
+  const warnings: string[] = []
+  const bad = (path: string, message: string): void => {
+    errors.push({ path, code: 'provider/invalid', message })
+  }
+  if (!isObject(input)) {
+    return { ok: false, errors: [{ path: '', code: 'provider/invalid', message: 'provider manifest must be an object' }], warnings }
+  }
+  const x = input
+  if (typeof x['id'] !== 'string' || !ID_PATTERN.test(x['id'])) bad('id', `id must be kebab-case (${String(ID_PATTERN)})`)
+  if (typeof x['title'] !== 'string' || x['title'].trim() === '') bad('title', 'title must be a non-empty string')
+  if (x['description'] !== undefined && typeof x['description'] !== 'string') bad('description', 'description must be a string when present')
+  if (x['version'] !== undefined && (typeof x['version'] !== 'string' || x['version'].trim() === '')) bad('version', 'version must be a non-empty string when present')
+  const scope = x['scope']
+  if (typeof scope !== 'string' || !(PROVIDER_SCOPES as readonly string[]).includes(scope)) {
+    bad('scope', `scope must be one of ${PROVIDER_SCOPES.join('|')}`)
+  }
+  const manifestScope = typeof scope === 'string' && (PROVIDER_SCOPES as readonly string[]).includes(scope) ? (scope as ProviderScope) : null
+
+  const mcp = x['mcp']
+  let hasUsableMcp = false
+  if (mcp !== undefined) {
+    if (!isObject(mcp)) {
+      bad('mcp', 'mcp must be an object when present')
+    } else {
+      const transport = mcp['transport']
+      const transportOk = typeof transport === 'string' && (MCP_TRANSPORTS as readonly string[]).includes(transport)
+      if (!transportOk) bad('mcp.transport', `transport must be one of ${MCP_TRANSPORTS.join('|')}`)
+      if (manifestScope === 'skills') bad('mcp', 'a skills-only provider must not declare mcp')
+      if (transportOk && manifestScope !== null && !providerScopeSupportsTransport(manifestScope, transport as McpTransport)) {
+        bad('mcp.transport', `${String(transport)} is not supported by scope ${manifestScope} (hosted MCP is global-only; project/session use stdio)`)
+      }
+      if (transport === 'stdio') {
+        if (typeof mcp['command'] !== 'string' || mcp['command'].trim() === '') bad('mcp.command', 'stdio transport needs a non-empty command')
+        if (mcp['url'] !== undefined) bad('mcp.url', 'stdio transport must not declare url')
+        else if (typeof mcp['command'] === 'string' && mcp['command'].trim() !== '') hasUsableMcp = true
+      } else if (transport === 'streamable-http') {
+        if (typeof mcp['url'] !== 'string' || !/^https?:\/\//.test(mcp['url'])) bad('mcp.url', 'streamable-http transport needs an http(s) url')
+        if (mcp['command'] !== undefined) bad('mcp.command', 'streamable-http transport must not declare command')
+        else if (typeof mcp['url'] === 'string' && /^https?:\/\//.test(mcp['url'])) hasUsableMcp = true
+      }
+      if (mcp['args'] !== undefined && (!Array.isArray(mcp['args']) || mcp['args'].some((arg) => typeof arg !== 'string'))) bad('mcp.args', 'args must be an array of strings when present')
+      if (mcp['env'] !== undefined && !isStringRecord(mcp['env'])) bad('mcp.env', 'env must be a string record when present')
+      if (mcp['headers'] !== undefined && !isStringRecord(mcp['headers'])) bad('mcp.headers', 'headers must be a string record when present')
+      if (mcp['toolLoading'] !== undefined && (typeof mcp['toolLoading'] !== 'string' || !(TOOL_LOADING_MODES as readonly string[]).includes(mcp['toolLoading']))) {
+        bad('mcp.toolLoading', `toolLoading must be one of ${TOOL_LOADING_MODES.join('|')}`)
+      }
+      if (mcp['toolLoading'] === 'eager') warnings.push('toolLoading=eager keeps every tool loaded; on-demand is preferred for large tool sets')
+    }
+  }
+
+  const skills = x['skills']
+  let skillCount = 0
+  if (skills !== undefined) {
+    if (!Array.isArray(skills) || skills.some((skill) => typeof skill !== 'string' || skill.trim() === '')) bad('skills', 'skills must be an array of non-empty strings when present')
+    else skillCount = skills.length
+  }
+  if (manifestScope === 'skills') {
+    if (skillCount === 0) bad('skills', 'scope=skills needs at least one skill')
+    if (mcp !== undefined) bad('mcp', 'a skills-only provider must not declare mcp')
+  } else if (manifestScope !== null && !hasUsableMcp && skillCount === 0) {
+    warnings.push('provider declares neither a usable mcp nor skills; it contributes nothing')
+  }
+
+  for (const key of ['requires', 'permissions'] as const) {
+    const list = x[key]
+    if (list !== undefined && (!Array.isArray(list) || list.some((entry) => typeof entry !== 'string' || entry.trim() === ''))) bad(key, `${key} must be an array of non-empty strings when present`)
+  }
+  return { ok: errors.length === 0, errors, warnings }
+}
+
+/** Validate, freeze, and return the manifest. Throws ContractError with the first problem. */
+export function defineProviderManifest(input: ProviderManifest): ProviderManifest {
+  const check = validateProviderManifest(input)
+  if (!check.ok) {
+    const first = check.errors[0]
+    throw new ContractError(first?.code ?? 'provider/invalid', `provider manifest invalid: ${first?.path ?? '<root>'} — ${first?.message ?? 'invalid'}`, first?.path ?? '')
+  }
+  const mcp = input.mcp
+  if (mcp !== undefined) {
+    if (mcp.args !== undefined) Object.freeze(mcp.args)
+    if (mcp.env !== undefined) Object.freeze(mcp.env)
+    if (mcp.headers !== undefined) Object.freeze(mcp.headers)
+    Object.freeze(mcp)
+  }
+  if (input.skills !== undefined) Object.freeze(input.skills)
+  if (input.requires !== undefined) Object.freeze(input.requires)
+  if (input.permissions !== undefined) Object.freeze(input.permissions)
+  return Object.freeze({ ...input })
+}
+
+export function validateProviderPack(input: unknown): ValidationResult {
+  if (!isObject(input)) return { ok: false, errors: [{ path: '', code: 'provider/invalid', message: 'provider pack must be an object' }] }
+  if (!isObject(input['manifest'])) return { ok: false, errors: [{ path: 'manifest', code: 'provider/invalid', message: 'provider pack needs a manifest object' }] }
+  const check = validateProviderManifest(input['manifest'])
+  return {
+    ok: check.ok,
+    errors: check.errors.map((issue) => ({ ...issue, path: issue.path === '' ? 'manifest' : `manifest.${issue.path}` })),
+    ...(check.warnings !== undefined ? { warnings: check.warnings } : {}),
+  }
+}
+
+/** Authoring helper: define and freeze a pack around a manifest. */
+export function defineProviderPack(pack: ProviderPack): ProviderPack {
+  const check = validateProviderPack(pack)
+  if (!check.ok) {
+    const first = check.errors[0]
+    throw new ContractError(first?.code ?? 'provider/invalid', `provider pack invalid: ${first?.path ?? '<root>'} — ${first?.message ?? 'invalid'}`, first?.path ?? '')
+  }
+  return Object.freeze({ manifest: defineProviderManifest(pack.manifest) })
+}
