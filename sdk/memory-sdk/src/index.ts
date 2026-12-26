@@ -70,6 +70,9 @@ export interface ClaimSupport {
   readonly episode?: string
   readonly seq?: number
   readonly quote?: string
+  /** Optional anchor into the caller's context graph. */
+  readonly edgeId?: string
+  readonly nodeId?: string
 }
 
 export interface ClaimRecordedBy {
@@ -176,11 +179,49 @@ export interface RecallRequest {
   readonly limit?: number
   readonly budgetTokens?: number
   readonly settings?: AlgorithmSettings
+  /** Optional graph snapshot for graph-anchored recallers. */
+  readonly graph?: RecallGraph
+}
+
+export interface RecallGraph {
+  readonly edges?: Readonly<Record<string, unknown>>
+  readonly nodes?: Readonly<Record<string, unknown>>
+}
+
+export interface RecallSignalSet {
+  readonly lexical?: number
+  readonly embedding?: number
+  readonly evidence?: number
+  readonly recency?: number
+  readonly anchored?: number
+  readonly importance?: number | null
+  readonly entity?: number
+}
+
+export interface RecallIntentSignals {
+  readonly kindBoost?: number
+  readonly recencyBoost?: number
+  readonly entityBoost?: number
+}
+
+export interface RecallVerification {
+  readonly enabled: boolean
+  readonly status: 'verbatim' | 'summary' | 'needs-evidence'
+  readonly summaryOnly: boolean
+  readonly needsEscalation: boolean
+  readonly missingEntities?: readonly string[]
+  readonly candidate?: boolean
 }
 
 export interface RecallHit {
   readonly claim: Claim
   readonly score: number
+  /** Optional signal breakdown for downstream intent/verification recallers. */
+  readonly signals?: RecallSignalSet
+  /** Optional intent planning contribution attached by intent-aware recall. */
+  readonly intentSignals?: RecallIntentSignals
+  /** Optional evidence-verification metadata attached by tiered recall. */
+  readonly verification?: RecallVerification
 }
 
 export interface RecallResult {

@@ -15,6 +15,7 @@ import {
   type MemoryPorts,
   type MemoryRecaller,
   type RecallHit,
+  type RecallGraph,
   type RecallRequest,
   type RecallResult,
 } from '@morning-start/dsh-context-memory-sdk'
@@ -404,14 +405,26 @@ export const hybridRecaller: MemoryRecaller = defineMemoryRecaller({
       signals.set(claim, { lexical, evidence, recency, entity })
       if (lexical > maxLexical) maxLexical = lexical
     }
-    const scored: { claim: Claim; score: number }[] = []
+    const scored: { claim: Claim; score: number; signals: RecallHit['signals'] }[] = []
     for (const claim of claims) {
       const signal = signals.get(claim)
       if (signal === undefined) continue
       if (signal.lexical <= 0 && signal.entity <= 0) continue
       const lexicalNorm = maxLexical > 0 ? signal.lexical / maxLexical : 0
       const rawScore = lexicalNorm + evidenceWeight * signal.evidence + recencyWeight * signal.recency + entityWeight * signal.entity
-      scored.push({ claim, score: Math.max(1e-6, Math.round(rawScore * 1000) / 1000 || 0.001) })
+      scored.push({
+        claim,
+        score: Math.max(1e-6, Math.round(rawScore * 1000) / 1000 || 0.001),
+        signals: {
+          lexical: signal.lexical,
+          embedding: 0,
+          evidence: signal.evidence,
+          recency: signal.recency,
+          anchored: 0,
+          importance: null,
+          entity: signal.entity,
+        },
+      })
     }
     scored.sort((a, b) => b.score - a.score || a.claim.id.localeCompare(b.claim.id))
     const limit = Math.max(1, Math.floor(request.limit ?? 5))
@@ -423,9 +436,294 @@ export const hybridRecaller: MemoryRecaller = defineMemoryRecaller({
       const cost = estimateTokens(renderClaimLine(hit.claim))
       if (budget !== null && used + cost > budget) continue
       used += cost
-      hits.push(hit)
+      hits.push({ claim: hit.claim, score: hit.score, ...(hit.signals !== undefined ? { signals: hit.signals } : {}) })
     }
     return { hits, meta: { candidates: claims.length, queryTokens: queryTokens.length, queryEntities: queryEntities.size } }
+  },
+})
+
+export interface IntentPlan {
+  readonly intent: string
+  readonly preferredKinds: readonly string[]
+  readonly reason: string
+  readonly entities: readonly string[]
+}
+
+const INTENT_SIGNALS: readonly { intent: string; re: RegExp; kinds: readonly string[]; reason: string }[] = [
+  { intent: 'recent', re: /(最近|最新|上次|刚才|last|latest|recent)/i, kinds: ['fact', 'rule'], reason: 'query asks for recent information' },
+  { intent: 'troubleshooting', re: /(报错|失败|错误|踩坑|坑|修复|排查|error|failed|failure|bug|fix|troubleshoot)/i, kinds: ['antipattern', 'fact'], reason: 'query is troubleshooting a failure' },
+  { intent: 'rule', re: /(必须|不要|禁止|规则|约束|要求|must|should|never|required|constraint|rule)/i, kinds: ['rule', 'preference'], reason: 'query asks about rules or constraints' },
+  { intent: 'preference', re: /(偏好|喜欢|风格|习惯|prefer|preference|style)/i, kinds: ['preference', 'rule'], reason: 'query asks about preferences or style' },
+  { intent: 'procedure', re: /(怎么做|如何|步骤|流程|做法|pattern|how to|steps|workflow)/i, kinds: ['pattern', 'rule'], reason: 'query asks about a procedure' },
+]
+
+/** Deterministic retrieval-intent plan from query text (forge IAR). */
+export function inferIntent(query: string): IntentPlan {
+  const text = String(query ?? '')
+  const entities = [...extractEntities(text)]
+  const matched = INTENT_SIGNALS.find((signal) => signal.re.test(text))
+  if (matched !== undefined) {
+    return { intent: matched.intent, preferredKinds: [...matched.kinds], reason: matched.reason, entities }
+  }
+  return {
+    intent: entities.length > 0 ? 'entity' : 'general',
+    preferredKinds: entities.length > 0 ? ['fact', 'rule', 'pattern'] : [],
+    reason: entities.length > 0 ? 'query contains precise entities; keep hybrid entity signal' : 'no specific intent; keep hybrid order',
+    entities,
+  }
+}
+
+const IAR_SCHEMA = {
+  fields: {
+    ...HYBRID_SCHEMA.fields,
+    enableIntentPlanning: { type: 'boolean' as const, default: true, description: 'Reorder hybrid hits by inferred intent.' },
+    intentBoost: { type: 'number' as const, default: 0.35, min: 0, max: 2, description: 'Score boost when a hit kind matches the inferred intent.' },
+  },
+}
+
+/**
+ * Port of forge's intent-aware recall (IAR). It runs hybrid recall with the
+ * supported signals and then reorders the returned hits: preferred kinds get
+ * intentBoost, and recent/entity plans add small signal-based boosts. Scope
+ * filtering and candidate selection still belong to hybrid recall.
+ */
+export const intentAwareRecaller: MemoryRecaller = defineMemoryRecaller({
+  id: 'intent-aware-recall',
+  version: 1,
+  title: 'Intent-aware recall',
+  description: 'Hybrid recall followed by deterministic intent planning (recent, troubleshooting, rule, preference, procedure, entity).',
+  deterministic: true,
+  usesModel: false,
+  settings: IAR_SCHEMA,
+  async run(request: RecallRequest, store: ClaimStorePort, ports?: MemoryPorts): Promise<RecallResult> {
+    const settings = normalizeSettings(IAR_SCHEMA, request.settings)
+    const enabled = settings['enableIntentPlanning'] !== false
+    const boost = Number(settings['intentBoost'] ?? 0.35)
+    const hybridSettings: Record<string, unknown> = {}
+    for (const key of Object.keys(HYBRID_SCHEMA.fields)) if (settings[key] !== undefined) hybridSettings[key] = settings[key]
+    const base = await hybridRecaller.run({ ...request, settings: hybridSettings }, store, ports)
+    const plan: IntentPlan = enabled
+      ? inferIntent(request.query)
+      : { intent: 'general', preferredKinds: [], reason: 'intent planning disabled', entities: [] }
+    const preferred = new Set(plan.preferredKinds)
+    const hits: RecallHit[] = base.hits.map((hit) => {
+      const kindBoost = enabled && preferred.has(hit.claim.kind) ? boost : 0
+      const recencyBoost = enabled && plan.intent === 'recent' ? 0.2 * Number(hit.signals?.recency ?? 0) : 0
+      const entityBoost = enabled && plan.intent === 'entity' ? 0.2 * Number(hit.signals?.entity ?? 0) : 0
+      const score = Math.max(1e-6, Math.round((hit.score + kindBoost + recencyBoost + entityBoost) * 1000) / 1000 || 0.001)
+      return {
+        ...hit,
+        score,
+        intentSignals: { kindBoost, recencyBoost, entityBoost },
+      }
+    })
+    if (enabled) hits.sort((a, b) => b.score - a.score || a.claim.id.localeCompare(b.claim.id))
+    return {
+      hits,
+      meta: {
+        ...(base.meta ?? {}),
+        intent: {
+          enabled,
+          intent: plan.intent,
+          preferredKinds: [...plan.preferredKinds],
+          reason: plan.reason,
+          entities: [...plan.entities],
+          boost,
+        },
+      },
+    }
+  },
+})
+
+const TVR_SCHEMA = {
+  fields: {
+    ...HYBRID_SCHEMA.fields,
+    verifyEnabled: { type: 'boolean' as const, default: true, description: 'Mark hits that need raw evidence verification.' },
+    verifyLimit: { type: 'number' as const, default: 2, min: 0, max: 5, description: 'Maximum number of raw evidence lookups requested by the host.' },
+    verifyMaxChars: { type: 'number' as const, default: 240, min: 60, max: 2000, description: 'Maximum characters for raw evidence lookups.' },
+  },
+}
+
+/**
+ * Port of forge's tiered-verified recall (TVR). It keeps hybrid ordering and
+ * attaches verification metadata: a missing query entity or a candidate claim
+ * needs escalation. The suite has no raw-session-log port here, so the
+ * verification record is returned to the host rather than fetching evidence.
+ */
+export const tieredVerifiedRecaller: MemoryRecaller = defineMemoryRecaller({
+  id: 'tiered-verified-recall',
+  version: 1,
+  title: 'Tiered verified recall',
+  description: 'Hybrid recall followed by evidence verification metadata (missing entities or candidate claims need raw evidence).',
+  deterministic: true,
+  usesModel: false,
+  settings: TVR_SCHEMA,
+  async run(request: RecallRequest, store: ClaimStorePort, ports?: MemoryPorts): Promise<RecallResult> {
+    const settings = normalizeSettings(TVR_SCHEMA, request.settings)
+    const verifyEnabled = settings['verifyEnabled'] !== false
+    const verifyLimit = Number(settings['verifyLimit'] ?? 2)
+    const verifyMaxChars = Number(settings['verifyMaxChars'] ?? 240)
+    const hybridSettings: Record<string, unknown> = {}
+    for (const key of Object.keys(HYBRID_SCHEMA.fields)) if (settings[key] !== undefined) hybridSettings[key] = settings[key]
+    const base = await hybridRecaller.run({ ...request, settings: hybridSettings }, store, ports)
+    const queryEntities = [...extractEntities(request.query)]
+    const hits: RecallHit[] = base.hits.map((hit) => {
+      const claimText = String(hit.claim.text ?? '')
+      const supportQuote = String(hit.claim.support?.[0]?.quote ?? '')
+      const haystack = `${claimText}\n${supportQuote}`.toLowerCase()
+      const missingRaw = queryEntities.filter((entity) => !haystack.includes(entity))
+      const missingEntities = missingRaw.filter((entity) => !missingRaw.some((other) => other !== entity && other.endsWith(entity)))
+      const summaryOnly = claimText.trim() !== '' && !supportQuote.includes(claimText.trim())
+      const candidate = hit.claim.state === 'candidate'
+      const needsEscalation = verifyEnabled && (missingEntities.length > 0 || candidate)
+      return {
+        ...hit,
+        verification: {
+          enabled: verifyEnabled,
+          status: needsEscalation ? 'needs-evidence' : summaryOnly ? 'summary' : 'verbatim',
+          summaryOnly,
+          needsEscalation,
+          ...(missingEntities.length > 0 ? { missingEntities } : {}),
+          ...(candidate ? { candidate: true } : {}),
+        },
+      }
+    })
+    const needs = hits.filter((hit) => hit.verification?.needsEscalation === true).length
+    return {
+      hits,
+      meta: {
+        ...(base.meta ?? {}),
+        verification: { enabled: verifyEnabled, needs, maxEvidence: verifyLimit, maxChars: verifyMaxChars },
+      },
+    }
+  },
+})
+
+export interface GraphAnchorIndex {
+  readonly edges: ReadonlySet<string>
+  readonly nodes: ReadonlySet<string>
+}
+
+/** Build a set-based graph index from the optional request.graph snapshot. */
+export function createGraphIndex(graph?: RecallGraph | null): GraphAnchorIndex {
+  const edges = graph?.edges !== undefined && typeof graph.edges === 'object' ? new Set(Object.keys(graph.edges)) : new Set<string>()
+  const nodes = graph?.nodes !== undefined && typeof graph.nodes === 'object' ? new Set(Object.keys(graph.nodes)) : new Set<string>()
+  return { edges, nodes }
+}
+
+function graphAnchorCount(claim: Claim, index: GraphAnchorIndex): number {
+  let count = 0
+  for (const support of Array.isArray(claim.support) ? claim.support : []) {
+    if (support === undefined || typeof support !== 'object') continue
+    if (typeof support.edgeId === 'string' && index.edges.has(support.edgeId)) count += 1
+    if (typeof support.nodeId === 'string' && index.nodes.has(support.nodeId)) count += 1
+  }
+  return count
+}
+
+const GAR_SCHEMA = {
+  fields: {
+    graphBoost: { type: 'number' as const, default: 0.5, min: 0, max: 5, description: 'Multiplier for support anchors still present in the graph.' },
+  },
+}
+
+const GAR_KIND_WEIGHT: Readonly<Record<string, number>> = { antipattern: 1.3, rule: 1.15, preference: 1.0, fact: 1.0, pattern: 1.0 }
+
+export interface GraphAnchoredRecallInput {
+  readonly claims?: readonly Claim[]
+  readonly query: string
+  readonly scopeKey: string
+  readonly budgetTokens?: number
+  readonly limit?: number
+  readonly settings?: unknown
+  readonly graph?: RecallGraph | null
+  readonly graphIndex?: GraphAnchorIndex | null
+}
+
+/**
+ * Port of forge's graph-anchored lexical recall (GAR). Claims with support
+ * edgeId/nodeId still present in the supplied graph receive a multiplier; an
+ * anchored claim can enter even without a lexical hit (0.2 * anchors). With no
+ * graph this reduces to lexical recall.
+ */
+export function recallGraphAnchored(input: GraphAnchoredRecallInput): RecallResult {
+  const settings = normalizeSettings(GAR_SCHEMA, input.settings)
+  const graphBoost = Number(settings['graphBoost'] ?? 0.5)
+  const claimList: readonly Claim[] = Array.isArray(input.claims) ? input.claims : []
+  const claims = claimList.filter(
+    (claim) => isClaimVisible(claim, input.scopeKey) && ACTIVE_CLAIM_STATES.includes(claim.state),
+  )
+  const query = String(input.query ?? '')
+  const queryTokens = [...new Set(tokenize(query))]
+  const docTokens = new Map<Claim, Set<string>>()
+  const df = new Map<string, number>()
+  for (const claim of claims) {
+    const tokens = new Set([
+      ...tokenize(claim.text),
+      ...(Array.isArray(claim.support) ? claim.support.flatMap((support) => tokenize(support.quote ?? '')) : []),
+    ])
+    docTokens.set(claim, tokens)
+    for (const token of tokens) df.set(token, (df.get(token) ?? 0) + 1)
+  }
+  const total = Math.max(1, claims.length)
+  const idf = (token: string): number => Math.log(1 + total / (1 + (df.get(token) ?? 0)))
+  const index = input.graphIndex ?? createGraphIndex(input.graph)
+  let graphAnchored = 0
+  const scored: { claim: Claim; score: number; anchored: number; lexical: number }[] = []
+  for (const claim of claims) {
+    const tokens = docTokens.get(claim)
+    if (tokens === undefined) continue
+    let lexical = 0
+    for (const token of queryTokens) if (tokens.has(token)) lexical += idf(token)
+    const anchored = graphAnchorCount(claim, index)
+    if (anchored > 0) graphAnchored += 1
+    const base = lexical > 0 ? lexical : anchored > 0 ? 0.2 * anchored : 0
+    if (base <= 0) continue
+    const score = base * (GAR_KIND_WEIGHT[claim.kind] ?? 1.0) * (1 + graphBoost * anchored)
+    scored.push({ claim, score: Math.round(score * 1000) / 1000, anchored, lexical })
+  }
+  scored.sort((a, b) => b.score - a.score || a.claim.id.localeCompare(b.claim.id))
+  const limit = Math.max(1, Math.floor(input.limit ?? 5))
+  const budget = typeof input.budgetTokens === 'number' && Number.isFinite(input.budgetTokens) ? input.budgetTokens : null
+  const hits: RecallHit[] = []
+  let used = 0
+  for (const row of scored) {
+    if (hits.length >= limit) break
+    const cost = estimateTokens(renderClaimLine(row.claim))
+    if (budget !== null && used + cost > budget) continue
+    used += cost
+    hits.push({
+      claim: row.claim,
+      score: row.score,
+      signals: { lexical: row.lexical, anchored: row.anchored },
+    })
+  }
+  return { hits, meta: { graphAnchored, candidates: claims.length, graphBoost } }
+}
+
+/** Recaller wrapper that feeds request.graph into GAR. */
+export const graphAnchoredRecaller: MemoryRecaller = defineMemoryRecaller({
+  id: 'graph-anchored-recall',
+  version: 1,
+  title: 'Graph-anchored recall',
+  description: 'Lexical IDF recall with a boost for support edgeId/nodeId anchors still present in request.graph. Falls back to lexical recall without a graph.',
+  deterministic: true,
+  usesModel: false,
+  settings: GAR_SCHEMA,
+  run(request: RecallRequest, store: ClaimStorePort): RecallResult {
+    const claims = store.list({
+      scopeKey: request.scopeKey,
+      states: ACTIVE_CLAIM_STATES,
+    })
+    return recallGraphAnchored({
+      claims,
+      query: request.query,
+      scopeKey: request.scopeKey,
+      ...(request.budgetTokens !== undefined ? { budgetTokens: request.budgetTokens } : {}),
+      ...(request.limit !== undefined ? { limit: request.limit } : {}),
+      ...(request.settings !== undefined ? { settings: request.settings } : {}),
+      ...(request.graph !== undefined ? { graph: request.graph } : {}),
+    })
   },
 })
 
@@ -628,4 +926,12 @@ export const BUILTIN_MEMORY_EXTRACTORS: readonly MemoryExtractor[] = Object.free
   userConstraintExtractor,
   modelEvidenceExtractor,
 ])
-export const BUILTIN_MEMORY_RECALLERS: readonly MemoryRecaller[] = Object.freeze([lexicalRecaller, ruleRecencyRecaller, evidenceConsensusRecaller, hybridRecaller])
+export const BUILTIN_MEMORY_RECALLERS: readonly MemoryRecaller[] = Object.freeze([
+  lexicalRecaller,
+  ruleRecencyRecaller,
+  evidenceConsensusRecaller,
+  hybridRecaller,
+  intentAwareRecaller,
+  tieredVerifiedRecaller,
+  graphAnchoredRecaller,
+])

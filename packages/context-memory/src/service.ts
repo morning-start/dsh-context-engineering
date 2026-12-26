@@ -16,6 +16,7 @@ import {
   type MemoryPorts,
   type MemoryRecaller,
   type RecallHit,
+  type RecallGraph,
 } from '@morning-start/dsh-context-memory-sdk'
 import { BUILTIN_MEMORY_EXTRACTORS, BUILTIN_MEMORY_RECALLERS, renderClaimLine } from './algorithms.js'
 import { MemoryAlgorithmRegistry } from './registry.js'
@@ -124,6 +125,7 @@ export interface RecallInput {
   readonly budgetTokens?: number
   readonly recallerId?: string | null
   readonly settings?: AlgorithmSettings
+  readonly graph?: RecallGraph
 }
 
 export interface MemoryService {
@@ -316,6 +318,7 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
           limit: input.limit ?? config.recallLimit,
           budgetTokens: input.budgetTokens ?? config.recallBudgetTokens,
           ...(input.settings !== undefined ? { settings: input.settings } : {}),
+          ...(input.graph !== undefined ? { graph: input.graph } : {}),
         },
         store,
         algorithmPorts,

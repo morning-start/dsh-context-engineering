@@ -8,11 +8,17 @@ import {
   apply,
   createInMemoryClaimStore,
   createMemoryService,
+  createGraphIndex,
   evidenceConsensusRecaller,
   hybridRecaller,
+  graphAnchoredRecaller,
+  inferIntent,
+  intentAwareRecaller,
   lexicalRecaller,
   ruleRecencyRecaller,
   ruledExtractor,
+  recallGraphAnchored,
+  tieredVerifiedRecaller,
   tokenize,
   userConstraintExtractor,
 } from '../dist/index.js'
@@ -336,4 +342,103 @@ test('hybrid recall admits a claim through a shared path entity without lexical 
   const ids = result.hits.map((hit) => hit.claim.id)
   assert.ok(ids.includes('entity'))
   assert.ok(!ids.includes('other'))
+  const hit = result.hits.find((candidate) => candidate.claim.id === 'entity')
+  assert.equal(hit.signals.entity, 1)
+  assert.equal(typeof hit.signals.recency, 'number')
+})
+
+test('memory recall forwards the graph snapshot to the selected recaller', async () => {
+  const service = createMemoryService({ core: createContextCore(), registerPhase: false })
+  let seen
+  service.registry.registerRecaller({
+    id: 'capture-graph',
+    version: 1,
+    title: 'Capture graph',
+    deterministic: true,
+    usesModel: false,
+    run: (request) => {
+      seen = request.graph
+      return { hits: [] }
+    },
+  })
+  const graph = { edges: { e1: {} }, nodes: { n1: {} } }
+  await service.recall({ query: 'anything', scopeKey: '*', recallerId: 'capture-graph', graph })
+  assert.deepEqual(seen, graph)
+  service.dispose()
+})
+
+test('inferIntent classifies recent, rule, preference, procedure and entity queries', () => {
+  assert.equal(inferIntent('最近一次更新是什么').intent, 'recent')
+  assert.equal(inferIntent('必须遵守规则').intent, 'rule')
+  assert.equal(inferIntent('偏好什么样的风格').intent, 'preference')
+  assert.equal(inferIntent('如何做这个步骤').intent, 'procedure')
+  assert.equal(inferIntent('请分析 src/app.ts').intent, 'entity')
+  assert.equal(inferIntent('你好').intent, 'general')
+})
+
+test('intent-aware recall boosts a matching rule above a stronger semantic fact', async () => {
+  const support = (seq) => ({ episode: 'ep', seq, quote: '必须遵守规则' })
+  const claims = [
+    { id: 'rule', text: '必须遵守规则', kind: 'rule', state: 'observed', scopeKey: '*', support: [support(1)] },
+    { id: 'fact', text: '必须遵守规则', kind: 'fact', state: 'semantic', scopeKey: '*', support: [support(1), support(2), support(3)] },
+  ]
+  const store = { list: () => claims }
+  const enabled = await intentAwareRecaller.run({ query: '必须遵守规则', scopeKey: '*', limit: 10, budgetTokens: 10000 }, store)
+  const disabled = await intentAwareRecaller.run(
+    { query: '必须遵守规则', scopeKey: '*', limit: 10, budgetTokens: 10000, settings: { enableIntentPlanning: false } },
+    store,
+  )
+  assert.equal(enabled.hits[0].claim.id, 'rule')
+  assert.equal(enabled.hits[0].intentSignals.kindBoost, 0.35)
+  assert.equal(disabled.hits[0].claim.id, 'fact')
+})
+
+test('tiered verified recall flags missing entity and candidate claims but keeps hybrid order', async () => {
+  const support = (seq, quote) => ({ episode: 'ep', seq, quote })
+  const claims = [
+    { id: 'covered', text: '修复 src/app.ts 构建失败', kind: 'fact', state: 'observed', scopeKey: '*', support: [support(1, '修复 src/app.ts 构建失败')] },
+    { id: 'missing', text: '修复构建失败', kind: 'fact', state: 'observed', scopeKey: '*', support: [support(2, '修复构建失败')] },
+    { id: 'candidate', text: '修复 src/app.ts 构建失败', kind: 'fact', state: 'candidate', scopeKey: '*', support: [support(3, '修复 src/app.ts 构建失败')] },
+  ]
+  const store = { list: () => claims }
+  const result = await tieredVerifiedRecaller.run({ query: '修复 src/app.ts 崩溃', scopeKey: '*', limit: 10, budgetTokens: 10000 }, store)
+  const byId = new Map(result.hits.map((hit) => [hit.claim.id, hit]))
+  assert.equal(byId.get('covered').verification.status, 'verbatim')
+  assert.equal(byId.get('covered').verification.needsEscalation, false)
+  assert.equal(byId.get('missing').verification.status, 'needs-evidence')
+  assert.deepEqual(byId.get('missing').verification.missingEntities, ['src/app.ts'])
+  assert.equal(byId.get('candidate').verification.needsEscalation, true)
+  assert.equal(byId.get('candidate').verification.candidate, true)
+  assert.equal(result.meta.verification.needs, 2)
+
+  const disabled = await tieredVerifiedRecaller.run(
+    { query: '修复 src/app.ts 崩溃', scopeKey: '*', limit: 10, budgetTokens: 10000, settings: { verifyEnabled: false } },
+    store,
+  )
+  assert.equal(disabled.meta.verification.needs, 0)
+})
+
+test('graph-anchored recall boosts supported claims and falls back to lexical recall without a graph', async () => {
+  const edge = { episode: 'ep', seq: 1, quote: 'deploy process', edgeId: 'e1' }
+  const plain = { episode: 'ep', seq: 2, quote: 'deploy process' }
+  const claims = [
+    { id: 'anchored', text: 'deploy process', kind: 'rule', state: 'observed', scopeKey: '*', support: [edge] },
+    { id: 'unanchored', text: 'deploy process', kind: 'rule', state: 'observed', scopeKey: '*', support: [plain] },
+    { id: 'no-lexical', text: '完全无关的内容', kind: 'fact', state: 'observed', scopeKey: '*', support: [{ ...edge, quote: '完全无关' }] },
+  ]
+  const store = { list: () => claims }
+  const graph = { edges: { e1: {} }, nodes: {} }
+  const anchored = await graphAnchoredRecaller.run({ query: 'deploy', scopeKey: '*', limit: 10, budgetTokens: 10000, graph }, store)
+  assert.equal(anchored.hits[0].claim.id, 'anchored')
+  assert.ok(anchored.hits[0].score > anchored.hits.find((hit) => hit.claim.id === 'unanchored').score)
+  assert.ok(anchored.hits.some((hit) => hit.claim.id === 'no-lexical'))
+  assert.equal(anchored.hits[0].signals.anchored, 1)
+  assert.equal(anchored.meta.graphAnchored, 2)
+
+  const fallback = await graphAnchoredRecaller.run({ query: 'deploy', scopeKey: '*', limit: 10, budgetTokens: 10000 }, store)
+  assert.ok(!fallback.hits.some((hit) => hit.claim.id === 'no-lexical'))
+  assert.equal(fallback.meta.graphAnchored, 0)
+
+  const direct = recallGraphAnchored({ claims, query: 'deploy', scopeKey: '*', budgetTokens: 10000, graphIndex: createGraphIndex(graph) })
+  assert.equal(direct.hits[0].claim.id, 'anchored')
 })

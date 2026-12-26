@@ -10,6 +10,7 @@ import {
   runMemoryExtractor,
   runMemoryRecaller,
   validateMemoryExtractor,
+  validateRecallResult,
 } from '../dist/index.js'
 
 const extractor = {
@@ -69,4 +70,19 @@ test('estimateTokens is the shared heuristic', () => {
   assert.equal(estimateTokens(''), 0)
   assert.equal(estimateTokens('abc'), 1)
   assert.equal(estimateTokens('abcd'), 2)
+})
+
+test('recall metadata contracts accept signals, intent contributions and verification', () => {
+  const result = {
+    hits: [
+      {
+        claim: { id: 'a', text: 'rule', kind: 'rule', state: 'observed', scopeKey: '*', support: [{ episode: 'ep', seq: 1, quote: 'rule', edgeId: 'e1', nodeId: 'n1' }] },
+        score: 1,
+        signals: { lexical: 1, recency: 0.5, entity: 1 },
+        intentSignals: { kindBoost: 0.35, recencyBoost: 0, entityBoost: 0 },
+        verification: { enabled: true, status: 'needs-evidence', summaryOnly: false, needsEscalation: true, missingEntities: ['src/app.ts'], candidate: true },
+      },
+    ],
+  }
+  assert.equal(validateRecallResult(result).ok, true)
 })
