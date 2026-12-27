@@ -205,3 +205,9 @@
 - [0033](design/0033-http-adapter-settings.md)：MemoryServiceConfig 暴露 sanitized embedding/rerank（url/model/apiKeyEnv/timeoutMs，不含 apiKey）；suite STRING_PATCHES 增 memory.embeddingUrl/Model/ApiKeyEnv 与 memory.rerankUrl/Model/ApiKeyEnv + URL/model/env name 校验；设置页 memory 区新增 6 个 TextSetting + 标题/hint，TextSetting 支持 allowEmpty 以清空回退 env；中英 labels。
 - 验证：build / typecheck / **155 tests** 通过（无新增单测）；沙盒 CDP：6 个文本字段出现，填 embedding URL 保存回显 + config 显示 sanitized embedding；清空后 url='' 回退 env/禁用；notice 已保存；`Runtime.exceptionThrown=[]`；既有 cdp-verify 通过。
 - 仍未迁移：真实 Agent scope restrict E2E、session skills/cwd 重建、bootstrap、direct valid 保存在线重启；project 路径未规范化；HTTP adapter 无 Test connection/timeout UI。
+
+## 迁移 project root 路径归一化（2026-12-27）
+
+- [0034](design/0034-project-root-normalization.md)：normalizeProjectRoot（trim、反斜杠→斜杠、去尾斜杠、Windows 小写）；ensureStarted 的 project key/serverName/effectiveContext.projectRoot 使用归一化；computeAgentToolDeny 对 instance.projectRoot 与 agentProjectRoot 归一化比较。
+- 验证：build / typecheck / **155 tests** 通过（无新增 test 数量，新增断言）；provider 18 pass；`C:/p1` 与 `c:\p1\` 复用同 project 实例，agent cwd 变体仍正确匹配 own project；无 UI 变更，上一轮 CDP 保持有效。
+- 仍未迁移：真实 Agent scope restrict E2E、session skills/cwd 重建、bootstrap、direct 在线重启、HTTP adapter Test connection/timeout UI。

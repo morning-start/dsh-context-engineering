@@ -73,6 +73,13 @@ function sessionInstanceKey(id: string, sessionId: string): string {
   return `${id}\u0000session:${sessionId}`
 }
 
+/** Normalize a project root for instance keys/tool visibility comparisons. */
+export function normalizeProjectRoot(value: string): string {
+  let normalized = value.trim().replace(/\\/g, '/').replace(/\/+$/, '')
+  if (normalized === '') normalized = '/'
+  return process.platform === 'win32' ? normalized.toLowerCase() : normalized
+}
+
 function projectInstanceKey(id: string, projectRoot: string): string {
   return `${id}\u0000project:${projectRoot}`
 }
@@ -183,11 +190,15 @@ export class ProviderLifecycleManager {
       ? context.sessionId
       : undefined
     const projectRoot = context.scope === 'project' && typeof context.projectRoot === 'string' && context.projectRoot !== ''
-      ? context.projectRoot
+      ? normalizeProjectRoot(context.projectRoot)
       : undefined
     const scopeKey = sessionId !== undefined ? `session:${sessionId}` : projectRoot !== undefined ? `project:${projectRoot}` : undefined
-    const effectiveContext: ProviderRuntimeContext = scopeKey !== undefined && context.serverName === undefined
-      ? { ...context, serverName: instanceServerName(id, scopeKey) }
+    const effectiveContext: ProviderRuntimeContext = scopeKey !== undefined
+      ? {
+          ...context,
+          ...(projectRoot !== undefined ? { projectRoot } : {}),
+          ...(context.serverName === undefined ? { serverName: instanceServerName(id, scopeKey) } : {}),
+        }
       : context
     const key = sessionId !== undefined
       ? sessionInstanceKey(id, sessionId)

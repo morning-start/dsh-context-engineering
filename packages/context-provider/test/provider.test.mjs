@@ -270,6 +270,8 @@ test('project-scoped providers get one instance and server name per project root
   assert.match(first.serverName, /^project-prov-[0-9a-f]{12}$/)
   const reused = await service.startProvider('project-prov', { scope: 'project', projectRoot: 'C:/p1' })
   assert.equal(reused.serverName, first.serverName)
+  const variant = await service.startProvider('project-prov', { scope: 'project', projectRoot: 'c:\\p1\\' })
+  assert.equal(variant.serverName, first.serverName)
   assert.equal(starts.length, 2)
   assert.equal(await service.stopProvider('project-prov'), true)
   assert.equal(stops.length, 2)
@@ -301,7 +303,7 @@ test('computeAgentToolDeny isolates project instances by the agent project root'
   const tools = ['mcp__pj1__own', 'mcp__pj1__blocked', 'mcp__pj2__other', 'mcp__pj2__second', 'read']
     .map((name) => ({ name }))
   const deny = computeAgentToolDeny({
-    agentId: 's1', agentProjectRoot: 'C:/p1', allTools: tools, instances,
+    agentId: 's1', agentProjectRoot: 'c:\\p1\\', allTools: tools, instances,
     denyOf: (id) => id === 'project-prov' ? ['blocked'] : [],
   })
   assert.deepEqual(deny, ['mcp__pj1__blocked', 'mcp__pj2__other', 'mcp__pj2__second'])

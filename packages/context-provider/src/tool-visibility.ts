@@ -1,4 +1,4 @@
-import type { ProviderInstance } from './lifecycle.js'
+import { normalizeProjectRoot, type ProviderInstance } from './lifecycle.js'
 
 export interface AgentToolDenyInput {
   readonly agentId: string
@@ -33,7 +33,8 @@ export function computeAgentToolDeny(input: AgentToolDenyInput): string[] {
   }
   if (input.agentProjectRoot !== undefined && input.agentProjectRoot !== '') {
     const projectInstances = input.instances.filter((instance) => instance.scope === 'project' && instance.state === 'ready')
-    const ownProject = projectInstances.filter((instance) => instance.projectRoot === input.agentProjectRoot)
+    const agentProject = normalizeProjectRoot(input.agentProjectRoot)
+    const ownProject = projectInstances.filter((instance) => instance.projectRoot !== undefined && normalizeProjectRoot(instance.projectRoot) === agentProject)
     const ownProjectServers = new Set(ownProject.map((instance) => instance.serverName ?? instance.id))
     for (const instance of projectInstances) {
       const serverName = instance.serverName ?? instance.id
