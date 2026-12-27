@@ -211,3 +211,9 @@
 - [0034](design/0034-project-root-normalization.md)：normalizeProjectRoot（trim、反斜杠→斜杠、去尾斜杠、Windows 小写）；ensureStarted 的 project key/serverName/effectiveContext.projectRoot 使用归一化；computeAgentToolDeny 对 instance.projectRoot 与 agentProjectRoot 归一化比较。
 - 验证：build / typecheck / **155 tests** 通过（无新增 test 数量，新增断言）；provider 18 pass；`C:/p1` 与 `c:\p1\` 复用同 project 实例，agent cwd 变体仍正确匹配 own project；无 UI 变更，上一轮 CDP 保持有效。
 - 仍未迁移：真实 Agent scope restrict E2E、session skills/cwd 重建、bootstrap、direct 在线重启、HTTP adapter Test connection/timeout UI。
+
+## 迁移 HTTP adapter timeout UI（2026-12-27）
+
+- [0035](design/0035-http-adapter-timeouts.md)：suite CONFIG_PATCHES 增 memory.embeddingTimeoutMs / memory.rerankTimeoutMs（1000–600000 integer）；设置页 HTTP adapter 分组新增两个超时 NumberSetting 及中英 labels，默认 20000 ms，保存重载后 createMemoryHttpPorts 使用新值。
+- 验证：build / typecheck / **155 tests** 通过（无新增单测）；沙盒 CDP：timeout labels 出现，默认 20000；30000 保存回读 config.embedding.timeoutMs=30000，恢复 20000；`Runtime.exceptionThrown=[]`；既有 cdp-verify 通过。
+- 仍未迁移：HTTP Test connection、真实 Agent scope restrict E2E、session skills/cwd 重建、bootstrap、direct 在线重启。

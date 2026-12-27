@@ -302,6 +302,26 @@ const CONFIG_PATCHES: Readonly<Record<string, SuiteConfigPatch>> = Object.freeze
       section(config, 'reconcile')['maxRelated'] = value
     },
   },
+  'memory.embeddingTimeoutMs': {
+    rowId: 'dsh-context-memory',
+    rowName: '@morning-start/dsh-context-memory',
+    min: 1000,
+    max: 600_000,
+    integer: true,
+    apply: (config, value) => {
+      section(config, 'embedding')['timeoutMs'] = value
+    },
+  },
+  'memory.rerankTimeoutMs': {
+    rowId: 'dsh-context-memory',
+    rowName: '@morning-start/dsh-context-memory',
+    min: 1000,
+    max: 600_000,
+    integer: true,
+    apply: (config, value) => {
+      section(config, 'rerank')['timeoutMs'] = value
+    },
+  },
   'toolOutput.maxChars': {
     rowId: 'dsh-context-tool-output',
     rowName: '@morning-start/dsh-context-tool-output',
