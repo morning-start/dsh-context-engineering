@@ -786,3 +786,31 @@ test('prependPathDirs adds existing dirs once and keeps their order', () => {
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('bootstrap install can be cancelled while its fixed install command is running', async () => {
+  let installStarted
+  const started = new Promise((resolve) => { installStarted = resolve })
+  const bootstrap = createProviderBootstrap({
+    exists: () => false,
+    exec: (spec) => {
+      if (spec.command === 'codegraph') {
+        return Promise.resolve({ ok: false, code: -1, stdout: '', stderr: '', timedOut: false, error: 'command not found: codegraph' })
+      }
+      return new Promise((resolve) => {
+        installStarted()
+        spec.signal.addEventListener('abort', () => {
+          resolve({ ok: false, code: -1, stdout: '', stderr: '', timedOut: false, aborted: true, error: 'aborted' })
+        }, { once: true })
+      })
+    },
+  })
+  const needs = await bootstrap.ensure('codegraph', 'C:/install-cancel')
+  assert.equal(needs.state, 'needs-install')
+  const installation = bootstrap.install('codegraph', 'c:/install-cancel')
+  await started
+  assert.equal(bootstrap.get('codegraph', 'C:/install-cancel').step, '正在安装 codegraph 依赖…')
+  assert.equal(bootstrap.cancel('codegraph', 'C:/install-cancel'), true)
+  const result = await installation
+  assert.equal(result.state, 'skipped')
+  assert.equal(result.message, '依赖安装已取消')
+})

@@ -439,8 +439,19 @@ export function createProviderBootstrap(options: ProviderBootstrapOptions = {}):
         providerId, root: normalized, state: 'running', step: `正在安装 ${providerId} 依赖…`, updatedAt: now(),
       }
       records.set(key, installing)
-      const result = await exec({ command: install.command, args: install.args, timeoutMs: 600_000 })
+      const controller = new AbortController()
+      controllers.set(key, controller)
+      const result = await exec({ command: install.command, args: install.args, timeoutMs: 600_000, signal: controller.signal })
+      const aborted = controller.signal.aborted
+      controllers.delete(key)
       const log = joinedLog(result)
+      if (aborted) {
+        const skipped: BootstrapProgress = {
+          providerId, root: normalized, state: 'skipped', step: '已取消', message: '依赖安装已取消', updatedAt: now(),
+        }
+        records.set(key, skipped)
+        return skipped
+      }
       if (!result.ok) {
         const failed: BootstrapProgress = {
           providerId, root: normalized, state: 'failed', step: '依赖安装失败',
