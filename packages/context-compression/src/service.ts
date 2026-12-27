@@ -1,10 +1,10 @@
-import type { ContextCore, WriterClaim } from '@morning-start/dsh-context-core'
+import type { ContextCore, InjectionContribution, WriterClaim } from '@morning-start/dsh-context-core'
 import type {
   CompressionAlgorithm,
   CompressionPorts,
   CompressionRequest,
 } from '@morning-start/dsh-context-compression-sdk'
-import { BUILTIN_COMPRESSION_ALGORITHMS } from './algorithms.js'
+import { BUILTIN_COMPRESSION_ALGORITHMS, HIERARCHY_TREE_STATE_KEY } from './algorithms.js'
 import {
   FileCompressionBookmarkStore,
   type CompressionBookmarkRecord,
@@ -20,11 +20,13 @@ import {
   type SessionCompressionInput,
   type SessionCompressionOutcome,
 } from './session-compression.js'
+import { FileCompressionStateStore, type CompressionStateStore } from './state.js'
 
 export const CONTEXT_COMPRESSION_SERVICE = 'contextCompression'
 export const COMPRESSION_OWNER = 'dsh-context-compression'
 export const COMPRESSION_VERSION = '0.1.0'
 export const COMPRESSION_PHASE_ID = 'compression:auto'
+export const COMPRESSION_HIERARCHY_PHASE_ID = 'compression:hierarchy'
 
 export interface CompressionServiceConfig {
   readonly policy: CompressionPolicy
@@ -101,6 +103,8 @@ export interface CompressionService {
   recentRuns(): readonly CompressionRunRecord[]
   /** Restore the original text behind a bookmark persisted by a successful RC compression. */
   restoreBookmark(sessionId: string, seq: number): CompressionBookmarkRecord | null
+  /** Upper-level HS summaries to re-inject for this session (empty unless HS is selected). */
+  hierarchyInjections(sessionId: string): readonly InjectionContribution[]
   /** Claim the compression writer slot for a session (or all sessions with '*'). */
   claimWriter(sessionId?: string): { readonly ok: true; readonly claim: WriterClaim } | { readonly ok: false; readonly heldBy: WriterClaim }
   releaseWriter(sessionId?: string): boolean
@@ -129,6 +133,8 @@ export interface CreateCompressionServiceOptions {
   readonly logger?: { info?(message: string): unknown } | undefined
   /** Override the default DSH_HOME bookmark store (tests/custom hosts). */
   readonly bookmarkStore?: CompressionBookmarkStore
+  /** Override the default DSH_HOME per-session algorithm state store (tests/custom hosts). */
+  readonly stateStore?: CompressionStateStore
 }
 
 export function createCompressionService(options: CreateCompressionServiceOptions): CompressionService {
@@ -137,15 +143,26 @@ export function createCompressionService(options: CreateCompressionServiceOption
   if (registry.list().length === 0) {
     for (const algorithm of BUILTIN_COMPRESSION_ALGORITHMS) registry.register(algorithm)
   }
+  const stateStore = options.stateStore ?? new FileCompressionStateStore()
+  const ports: CompressionPorts = {
+    ...(options.ports ?? {}),
+    state: {
+      load: (sessionId, key) => stateStore.load(sessionId, key),
+      save: (sessionId, key, value) => {
+        stateStore.save(sessionId, key, value)
+      },
+    },
+  }
   const engine = new CompressionEngine({
     registry,
     policy: config.policy,
-    ...(options.ports !== undefined ? { ports: options.ports } : {}),
+    ports,
     ...(options.now !== undefined ? { now: options.now } : {}),
   })
   const core = options.core
   const bookmarkStore = options.bookmarkStore ?? new FileCompressionBookmarkStore()
   let disposePhase: (() => void) | undefined
+  let disposeHierarchyPhase: (() => void) | undefined
   const controller: SessionCompressionController = createSessionCompressionController({
     core,
     engine,
@@ -170,6 +187,11 @@ export function createCompressionService(options: CreateCompressionServiceOption
     autoCompressSession: (input) => controller.auto(input),
     recentRuns: () => controller.recentRuns(),
     restoreBookmark: (sessionId, seq) => bookmarkStore.restore(sessionId, seq),
+    hierarchyInjections: (sessionId) => {
+      if (sessionId === '') return []
+      if (registry.select(config.algorithmId)?.id !== 'hierarchical-summary') return []
+      return hierarchyInjectionsFromTree(stateStore.load(sessionId, HIERARCHY_TREE_STATE_KEY))
+    },
     claimWriter: (sessionId) => core.writers.acquire('compression', COMPRESSION_OWNER, sessionId !== undefined ? { sessionId } : {}),
     releaseWriter: (sessionId) => core.writers.release('compression', COMPRESSION_OWNER, sessionId),
     status: () => ({
@@ -184,6 +206,8 @@ export function createCompressionService(options: CreateCompressionServiceOption
     dispose: () => {
       disposePhase?.()
       disposePhase = undefined
+      disposeHierarchyPhase?.()
+      disposeHierarchyPhase = undefined
     },
   }
 
@@ -206,6 +230,13 @@ export function createCompressionService(options: CreateCompressionServiceOption
         return {}
       },
     })
+    disposeHierarchyPhase = core.registerPhase({
+      id: COMPRESSION_HIERARCHY_PHASE_ID,
+      order: 30,
+      run(context) {
+        return { injections: service.hierarchyInjections(context.sessionId) }
+      },
+    })
   }
 
   return service
@@ -222,6 +253,33 @@ export function createCompressionService(options: CreateCompressionServiceOption
       /* ignore */
     }
   }
+}
+
+function hierarchyInjectionsFromTree(value: unknown): readonly InjectionContribution[] {
+  if (!Array.isArray(value)) return []
+  const upper = value
+    .filter((candidate): candidate is Record<string, unknown> => candidate !== null && typeof candidate === 'object' && !Array.isArray(candidate))
+    .filter((node) => typeof node['level'] === 'number' && node['level'] >= 2 && typeof node['id'] === 'string' && typeof node['text'] === 'string')
+    .sort((a, b) => Number(b['level']) - Number(a['level']) || Number(b['createdAt'] ?? 0) - Number(a['createdAt'] ?? 0))
+    .slice(0, 2)
+  if (upper.length === 0) return []
+  const coversOf = (node: Record<string, unknown>): string => {
+    const covers = node['covers']
+    if (covers === null || typeof covers !== 'object' || Array.isArray(covers)) return '?'
+    const start = (covers as Record<string, unknown>)['startSeq']
+    const end = (covers as Record<string, unknown>)['endSeq']
+    return typeof start === 'number' && typeof end === 'number' ? `${start}-${end}` : '?'
+  }
+  return [{
+    slot: 'compression:hierarchy',
+    kind: 'dsh-context-compression',
+    form: 'hierarchy',
+    priority: 3,
+    text: [
+      '[context-compression · 分层摘要 · hierarchical-summary v1] 下面是更早阶段的摘要（原文可用 context_restore 按 seq 取回）：',
+      ...upper.map((node) => `- [level ${String(node['level'])} · covers ${coversOf(node)}] ${String(node['text'])}`),
+    ].join('\n'),
+  }]
 }
 
 export type { CompressionPorts }

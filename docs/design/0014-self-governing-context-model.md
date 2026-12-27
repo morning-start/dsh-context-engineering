@@ -3,7 +3,7 @@
 - 日期：2026-12-27
 - 状态：已实现并在沙盒验证
 - 触发：用户「继续迁移」，承接 [migration-status](../migration-status.md) 的剩余压缩算法清单。
-- 关系：在 [0013](0013-self-governing-context.md) 的规则版 SGC 之上新增模型 planner（第 12 个压缩算法 / 第 22 张算法卡）；复用 SGC 的对象快照、planner、渲染、bookmark store 与 `context_restore`。本轮只迁 SGCM，HS 仍未迁。
+- 关系：在 [0013](0013-self-governing-context.md) 的规则版 SGC 之上新增模型 planner（第 12 个压缩算法 / 第 22 张算法卡）；复用 SGC 的对象快照、planner、渲染、bookmark store 与 `context_restore`。本轮只迁 SGCM；HS 已由 [0015](0015-hierarchical-summary.md) 迁移。
 
 ## 1. 选择理由与范围
 
@@ -67,7 +67,7 @@ UI：`ALGORITHM_ZH['self-governing-context-model']` 标题「自治理上下文�
 
 ## 6. 已知边界 / 后续
 
-- 未迁 HS（session state 摘要树/重注入），这是剩余的唯一 forge 压缩算法；也未迁 memory embedding/rerank/consolidate、Provider direct runtime/tools.deny、lighten 会话级工具管线。
+- forge 压缩算法中的 HS 已由 [0015](0015-hierarchical-summary.md) 迁移；未迁 memory embedding/rerank/consolidate、Provider direct runtime/tools.deny、lighten 会话级工具管线。
 - 与 SGC 相同：message 契约没有 skill 对象，`keepSkillObjects` 只是 schema 兼容；`quoted` 仅诊断，digest 是文本。
 - SGCM 只做「模型选对象动作 + 校验 + 规则回退」；没有真实模型质量评测，也没有 forge 之外的模型侧重试/缓存。
 - 安全阀只强制最新 turn/tool 与各类至少一个 keep；模型若把较新的非最新对象 fold/mask 会被接受（这是规划器意图），规则设定仍可用 `useModelPlanner:false` 获得完全确定性行为。

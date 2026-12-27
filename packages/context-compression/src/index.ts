@@ -18,6 +18,7 @@ export * from './engine.js'
 export * from './session-adapter.js'
 export * from './session-compression.js'
 export * from './service.js'
+export * from './state.js'
 export * from './tools.js'
 
 export const name = 'dsh-context-compression'

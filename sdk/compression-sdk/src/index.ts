@@ -105,9 +105,20 @@ export interface ModelPort {
   complete(prompt: ModelPrompt): Promise<string> | string
 }
 
+/**
+ * Optional per-session state for stateful compression algorithms (for example
+ * a hierarchical summary tree). The host decides where and how long it lives;
+ * algorithms treat it as opaque JSON values keyed by session and state key.
+ */
+export interface CompressionStatePort {
+  load(sessionId: string, key: string): unknown
+  save(sessionId: string, key: string, value: unknown): void
+}
+
 export interface CompressionPorts {
   readonly model?: ModelPort
   readonly now?: () => number
+  readonly state?: CompressionStatePort
 }
 
 export type CompressionRun = (

@@ -969,8 +969,8 @@ function shsRenderItems(items: readonly ShsItem[]): string {
 /**
  * Message-level adaptation of forge's structured-handoff (SHS). Suite's SDK
  * carries only seq/role/text and a single model port, so event types are
- * mapped to user / assistant / tool messages. HS (the forge replacement) needs
- * session state and is not migrated yet; this one is experimental here.
+ * mapped to user / assistant / tool messages. HS supersedes it now that the
+ * per-session hierarchy tree and reinjection are migrated.
  */
 export const structuredHandoffAlgorithm: CompressionAlgorithm = defineCompressionAlgorithm({
   id: 'structured-handoff',
@@ -978,11 +978,11 @@ export const structuredHandoffAlgorithm: CompressionAlgorithm = defineCompressio
   title: 'Structured handoff',
   description: 'Keeps verbatim goal, user constraints, failures and recent decisions as anchors; an optional model adds summary items. Falls back to anchors only.',
   lifecycle: {
-    stage: 'experimental',
+    stage: 'deprecated',
     since: '0.1.0',
-    replacedBy: null,
+    replacedBy: 'hierarchical-summary',
     removeAfter: null,
-    note: '从 forge SHS 迁移的消息级版本；模型不可用时退回逐字锚点，摘要树（HS）尚未迁移。',
+    note: '分层摘要（HS）已迁移并取代 SHS；需要纯交接摘要、不加摘要树时仍可手动选择。',
   },
   deterministic: false,
   usesModel: true,
@@ -1836,6 +1836,218 @@ export const selfGoverningContextModelAlgorithm: CompressionAlgorithm = defineCo
   },
 })
 
+export const HIERARCHY_TREE_STATE_KEY = 'hierarchical-summary:tree:v1'
+const HS_MAX_LEVEL = 4
+const HS_FANOUT = 3
+
+const HS_SCHEMA = {
+  fields: {
+    ...SHS_SCHEMA.fields,
+    summaryChars: { type: 'number' as const, default: 500, min: 80, max: 4000, description: 'Maximum characters kept in one upper-level summary node.' },
+  },
+}
+
+interface HsTreeNode {
+  readonly id: string
+  readonly level: number
+  readonly covers: { readonly startSeq: number; readonly endSeq: number }
+  readonly text: string
+  readonly children: readonly string[]
+  readonly createdAt: number
+}
+
+function hsLoadTree(state: CompressionPorts['state'] | undefined, sessionId: string): HsTreeNode[] {
+  try {
+    const value = state?.load(sessionId, HIERARCHY_TREE_STATE_KEY)
+    if (!Array.isArray(value)) return []
+    const out: HsTreeNode[] = []
+    for (const candidate of value) {
+      if (candidate === null || typeof candidate !== 'object' || Array.isArray(candidate)) continue
+      const node = candidate as Record<string, unknown>
+      const covers = node['covers']
+      if (typeof node['id'] !== 'string' || typeof node['level'] !== 'number') continue
+      if (covers === null || typeof covers !== 'object' || Array.isArray(covers)) continue
+      const startSeq = (covers as Record<string, unknown>)['startSeq']
+      const endSeq = (covers as Record<string, unknown>)['endSeq']
+      if (typeof startSeq !== 'number' || !Number.isInteger(startSeq) || typeof endSeq !== 'number' || !Number.isInteger(endSeq)) continue
+      out.push({
+        id: node['id'],
+        level: Math.max(1, Math.min(HS_MAX_LEVEL, Math.floor(node['level']))),
+        covers: { startSeq, endSeq },
+        text: typeof node['text'] === 'string' ? node['text'] : '',
+        children: Array.isArray(node['children']) ? node['children'].filter((child): child is string => typeof child === 'string') : [],
+        createdAt: typeof node['createdAt'] === 'number' && Number.isFinite(node['createdAt']) ? node['createdAt'] : 0,
+      })
+    }
+    return out
+  } catch {
+    return []
+  }
+}
+
+function hsSaveTree(state: CompressionPorts['state'] | undefined, sessionId: string, tree: readonly HsTreeNode[]): void {
+  try {
+    state?.save(sessionId, HIERARCHY_TREE_STATE_KEY, tree)
+  } catch {
+    /* state save must never break compression */
+  }
+}
+
+function hsCovers(messages: CompressionRequest['messages']): { startSeq: number; endSeq: number } | null {
+  const seqs = messages.map((message) => message.seq).filter((seq) => Number.isInteger(seq))
+  return seqs.length === 0 ? null : { startSeq: Math.min(...seqs), endSeq: Math.max(...seqs) }
+}
+
+function hsDigestText(meta: Readonly<Record<string, unknown>>, summaryChars: number): string {
+  const raw = meta['items']
+  if (!Array.isArray(raw)) return ''
+  const lines: string[] = []
+  for (const candidate of raw) {
+    if (candidate === null || typeof candidate !== 'object' || Array.isArray(candidate)) continue
+    const item = candidate as Record<string, unknown>
+    const role = typeof item['role'] === 'string' ? item['role'] : '?'
+    const text = typeof item['text'] === 'string' ? item['text'] : ''
+    if (text !== '') lines.push(`[${role}] ${text}`)
+  }
+  return clipChars(lines.join('\n'), summaryChars)
+}
+
+function hsParseText(text: string): string {
+  const raw = String(text ?? '').replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim()
+  if (raw === '') return ''
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (typeof parsed === 'string') return parsed.trim()
+    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const value = (parsed as Record<string, unknown>)['text']
+      if (typeof value === 'string') return value.trim()
+    }
+  } catch {
+    /* not JSON: treat as plain text */
+  }
+  return raw
+}
+
+async function hsMergeNodes(
+  nodes: readonly HsTreeNode[],
+  options: { readonly model: CompressionPorts['model'] | undefined; readonly level: number; readonly summaryChars: number; readonly now: () => number },
+): Promise<HsTreeNode> {
+  const covers = {
+    startSeq: Math.min(...nodes.map((node) => node.covers.startSeq)),
+    endSeq: Math.max(...nodes.map((node) => node.covers.endSeq)),
+  }
+  const joined = nodes
+    .map((node, index) => `${index + 1}. [level ${node.level} · covers ${node.covers.startSeq}-${node.covers.endSeq}] ${node.text}`)
+    .join('\n')
+  let text = ''
+  if (options.model !== undefined) {
+    try {
+      const raw = await options.model.complete({
+        system: [
+          '你是一个对话摘要的层级合并器。把下面几段同一条会话的分层摘要合并成一段更短的上层摘要。',
+          '只输出一个 JSON 对象：{"text": "<合并后的摘要>"}，不要解释、不要 markdown 代码块。',
+          '保留阶段目标、约束、关键决定与未决问题；不要编造这些摘要里没有的新事实；使用中文。',
+        ].join('\n'),
+        user: `待合并的摘要：\n${joined}`,
+        maxTokens: 320,
+      })
+      text = hsParseText(String(raw ?? ''))
+    } catch {
+      text = ''
+    }
+  }
+  if (text === '') text = clipChars(joined, options.summaryChars)
+  return {
+    id: `h-l${options.level}-${covers.startSeq}-${covers.endSeq}`,
+    level: options.level,
+    covers,
+    text: clipChars(text, options.summaryChars),
+    children: nodes.map((node) => node.id),
+    createdAt: options.now(),
+  }
+}
+
+async function hsCollapseTree(
+  tree: readonly HsTreeNode[],
+  options: { readonly model: CompressionPorts['model'] | undefined; readonly summaryChars: number; readonly now: () => number },
+): Promise<{ readonly tree: HsTreeNode[]; readonly changed: boolean }> {
+  let next = [...tree]
+  let changed = false
+  for (let level = 1; level < HS_MAX_LEVEL; level += 1) {
+    for (;;) {
+      const atLevel = next.filter((node) => node.level === level)
+      if (atLevel.length < HS_FANOUT) break
+      const group = atLevel.slice(0, HS_FANOUT)
+      const parent = await hsMergeNodes(group, { ...options, level: level + 1 })
+      const ids = new Set(group.map((node) => node.id))
+      next = [...next.filter((node) => !ids.has(node.id)), parent]
+      changed = true
+    }
+  }
+  return { tree: next, changed }
+}
+
+export const hierarchicalSummaryAlgorithm: CompressionAlgorithm = defineCompressionAlgorithm({
+  id: 'hierarchical-summary',
+  version: 1,
+  title: 'Hierarchical summary',
+  description: 'Builds a per-session summary tree on top of structured handoff: every compression adds a level-1 node, three nodes at a level merge into a parent, and upper-level nodes are re-injected into later steps.',
+  lifecycle: {
+    stage: 'stable',
+    since: '0.1.0',
+    replacedBy: null,
+    removeAfter: null,
+    note: 'SHS 的超集：摘要树 + 分层重注入；长会话且有模型时使用，模型不可用则退化为确定性拼接。',
+  },
+  deterministic: false,
+  usesModel: true,
+  settings: HS_SCHEMA,
+  async run(request: CompressionRequest, ports?: CompressionPorts): Promise<CompressionResult> {
+    const settings = normalizeSettings(HS_SCHEMA, request.settings)
+    const summaryChars = Number(settings['summaryChars'] ?? 500)
+    const baseSettings: Record<string, unknown> = {}
+    for (const key of Object.keys(SHS_SCHEMA.fields)) {
+      if (key in settings) baseSettings[key] = settings[key]
+    }
+    const digest = await structuredHandoffAlgorithm.run({ ...request, settings: baseSettings }, ports)
+    const state = ports?.state
+    const now = ports?.now ?? (() => Date.now())
+    let tree = hsLoadTree(state, request.sessionId)
+    const covers = hsCovers(request.messages)
+    if (covers !== null && digest.digest !== '') {
+      const id = `h-l1-${covers.startSeq}-${covers.endSeq}`
+      if (!tree.some((node) => node.id === id)) {
+        const baseMeta = (digest.meta ?? {}) as Readonly<Record<string, unknown>>
+        tree = [...tree, {
+          id,
+          level: 1,
+          covers,
+          text: hsDigestText(baseMeta, summaryChars),
+          children: [],
+          createdAt: now(),
+        }]
+        hsSaveTree(state, request.sessionId, tree)
+      }
+      try {
+        const collapsed = await hsCollapseTree(tree, { model: ports?.model, summaryChars, now })
+        tree = collapsed.tree
+        if (collapsed.changed) hsSaveTree(state, request.sessionId, tree)
+      } catch {
+        /* tree collapse must not discard a valid digest */
+      }
+    }
+    const baseMeta = (digest.meta ?? {}) as Record<string, unknown>
+    return {
+      ...digest,
+      meta: {
+        ...baseMeta,
+        treeNodes: tree.length,
+        treeTopLevels: [...new Set(tree.map((node) => node.level))].sort((a, b) => b - a),
+      },
+    }
+  },
+})
+
 export const BUILTIN_COMPRESSION_ALGORITHMS: readonly CompressionAlgorithm[] = Object.freeze([
   windowDigestAlgorithm,
   userConstraintFirstAlgorithm,
@@ -1849,4 +2061,5 @@ export const BUILTIN_COMPRESSION_ALGORITHMS: readonly CompressionAlgorithm[] = O
   recoverableCascadeAlgorithm,
   selfGoverningContextAlgorithm,
   selfGoverningContextModelAlgorithm,
+  hierarchicalSummaryAlgorithm,
 ])

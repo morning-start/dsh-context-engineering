@@ -9,7 +9,10 @@ import {
   CompressionAlgorithmRegistry,
   CompressionEngine,
   FileCompressionBookmarkStore,
+  FileCompressionStateStore,
+  HIERARCHY_TREE_STATE_KEY,
   InMemoryCompressionBookmarkStore,
+  InMemoryCompressionStateStore,
   createCompressNowTool,
   createRestoreTool,
   createCompressionService,
@@ -18,6 +21,7 @@ import {
   failureFirstExtractiveAlgorithm,
   goalFailureConstraintAlgorithm,
   goalRecentDecisionsAlgorithm,
+  hierarchicalSummaryAlgorithm,
   modelSummaryAlgorithm,
   recoverableCascadeAlgorithm,
   selfGoverningContextAlgorithm,
@@ -433,6 +437,127 @@ test('self-governing-context-model falls back to the rule planner when disabled,
   assert.equal(failed.meta.stats.planner.fallback, true)
 })
 
+test('file compression state store round-trips per-session values across instances', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-compression-state-'))
+  try {
+    const file = join(dir, 'state.json')
+    const first = new FileCompressionStateStore(file)
+    first.save('session-a', 'tree', [{ id: 'n1', level: 1 }])
+    const second = new FileCompressionStateStore(file)
+    assert.deepEqual(second.load('session-a', 'tree'), [{ id: 'n1', level: 1 }])
+    assert.equal(second.load('other-session', 'tree'), undefined)
+    assert.equal(second.load('session-a', 'missing'), undefined)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('hierarchical-summary builds a per-session tree, collapses three level-1 nodes and merges with a model when available', async () => {
+  const store = new InMemoryCompressionStateStore()
+  const settings = { modelItems: false, summaryChars: 300, budgetTokens: 2000, maxQuoteChars: 200, maxInputChars: 6000 }
+  const runRange = (base) => hierarchicalSummaryAlgorithm.run({
+    sessionId: 'hierarchy-session',
+    messages: [
+      { seq: base, role: 'user', text: `Goal ${base}: finish the migration. Must keep the API stable.` },
+      { seq: base + 1, role: 'assistant', text: `Decision ${base}: keep the staged rollout.` },
+    ],
+    settings,
+  }, { state: store })
+
+  const first = await runRange(10)
+  assert.equal(first.meta.treeNodes, 1)
+  assert.deepEqual(first.meta.treeTopLevels, [1])
+  assert.equal((await runRange(20)).meta.treeNodes, 2)
+  const third = await runRange(30)
+  assert.equal(third.meta.treeNodes, 1)
+  assert.deepEqual(third.meta.treeTopLevels, [2])
+  const fourth = await runRange(40)
+  assert.equal(fourth.meta.treeNodes, 2)
+  assert.deepEqual(fourth.meta.treeTopLevels, [2, 1])
+  const tree = store.load('hierarchy-session', HIERARCHY_TREE_STATE_KEY)
+  assert.equal(tree.length, 2)
+  const parent = tree.find((node) => node.level === 2)
+  assert.equal(parent.children.length, 3)
+  assert.deepEqual(parent.covers, { startSeq: 10, endSeq: 31 })
+
+  const mergeStore = new InMemoryCompressionStateStore()
+  let mergeCalls = 0
+  for (const base of [10, 20, 30]) {
+    await hierarchicalSummaryAlgorithm.run({
+      sessionId: 'hierarchy-merge',
+      messages: [
+        { seq: base, role: 'user', text: `Goal ${base}: finish the migration. Must keep the API stable.` },
+        { seq: base + 1, role: 'assistant', text: `Decision ${base}: keep the staged rollout.` },
+      ],
+      settings,
+    }, {
+      state: mergeStore,
+      model: {
+        complete: async (prompt) => {
+          mergeCalls += 1
+          assert.match(prompt.user, /待合并的摘要/)
+          return JSON.stringify({ text: `MERGED-${mergeCalls}` })
+        },
+      },
+    })
+  }
+  const mergedTree = mergeStore.load('hierarchy-merge', HIERARCHY_TREE_STATE_KEY)
+  assert.equal(mergeCalls, 1)
+  assert.equal(mergedTree.length, 1)
+  assert.equal(mergedTree[0].level, 2)
+  assert.equal(mergedTree[0].text, 'MERGED-1')
+})
+
+test('hierarchical-summary reinjects only upper-level nodes for the selected HS algorithm through a core phase', async () => {
+  const core = createContextCore()
+  const stateStore = new InMemoryCompressionStateStore()
+  const service = createCompressionService({
+    core,
+    stateStore,
+    config: { policy: { enabled: false }, algorithmId: 'hierarchical-summary', minNetSavingTokens: 0, minNetSavingRatio: 0 },
+  })
+  for (const base of [10, 20, 30]) {
+    const outcome = await service.compressNow({
+      sessionId: 'inject-session',
+      messages: [
+        { seq: base, role: 'user', text: `Goal ${base}: finish the migration. Must keep the API stable.` },
+        { seq: base + 1, role: 'assistant', text: `Decision ${base}: keep the staged rollout.` },
+      ],
+      settings: { modelItems: false, summaryChars: 300, budgetTokens: 2000 },
+    }, { algorithmId: 'hierarchical-summary' })
+    assert.equal(outcome.ok, true)
+  }
+  const injections = service.hierarchyInjections('inject-session')
+  assert.equal(injections.length, 1)
+  assert.equal(injections[0].slot, 'compression:hierarchy')
+  assert.equal(injections[0].form, 'hierarchy')
+  assert.equal(injections[0].kind, 'dsh-context-compression')
+  assert.equal(injections[0].priority, 3)
+  assert.match(injections[0].text, /\[level 2 · covers 10-31\]/)
+  assert.deepEqual(service.hierarchyInjections('unknown-session'), [])
+
+  const report = await core.runPhases({
+    sessionId: 'inject-session',
+    session: null,
+    payload: null,
+    claimed: null,
+    decisionMessages: [],
+    query: '',
+    usage: null,
+  })
+  assert.ok(report.phasesRun >= 2)
+  assert.ok(report.injections.some((injection) => injection.slot === 'compression:hierarchy'))
+
+  const other = createCompressionService({
+    core: createContextCore(),
+    stateStore,
+    config: { policy: { enabled: false }, algorithmId: 'goal-failure-constraint' },
+  })
+  assert.deepEqual(other.hierarchyInjections('inject-session'), [])
+  service.dispose()
+  other.dispose()
+})
+
 test('file bookmark store round-trips original texts across instances', () => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-compression-bookmarks-'))
   try {
@@ -686,7 +811,7 @@ test('engine: success, empty digest, unknown seqs and the automatic plan', async
 test('service registers built-ins, claims the compression writer, and the plugin row provides the service', () => {
   const core = createContextCore()
   const service = createCompressionService({ core })
-  assert.deepEqual(service.listAlgorithms().map((a) => a.id), ['window-digest', 'user-constraint-first', 'failure-first-extractive', 'tool-output-compact', 'observation-masking', 'goal-and-recent-decisions', 'goal-failure-constraint', 'model-summary', 'structured-handoff', 'recoverable-cascade', 'self-governing-context', 'self-governing-context-model'])
+  assert.deepEqual(service.listAlgorithms().map((a) => a.id), ['window-digest', 'user-constraint-first', 'failure-first-extractive', 'tool-output-compact', 'observation-masking', 'goal-and-recent-decisions', 'goal-failure-constraint', 'model-summary', 'structured-handoff', 'recoverable-cascade', 'self-governing-context', 'self-governing-context-model', 'hierarchical-summary'])
   const claim = service.claimWriter('s1')
   assert.equal(claim.ok, true)
   const conflict = core.writers.acquire('compression', 'another-plugin', { sessionId: 's1' })
@@ -920,7 +1045,7 @@ test('compression service dispose releases its phase so a replacement row can re
   const first = createCompressionService({ core })
   first.dispose()
   const second = createCompressionService({ core })
-  assert.deepEqual(core.listPhases().map((phase) => phase.id), ['compression:auto'])
+  assert.deepEqual(core.listPhases().map((phase) => phase.id), ['compression:auto', 'compression:hierarchy'])
   second.dispose()
   assert.deepEqual(core.listPhases(), [])
 })
