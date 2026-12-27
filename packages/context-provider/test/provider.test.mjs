@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -321,6 +321,56 @@ test('provider bootstrap runs fixed project setup single-flight and reports read
   const warm = await serena.ensure('serena', 'C:/p')
   assert.equal(warm.state, 'ready')
   assert.match(warm.message, /符号索引未完成/)
+})
+
+test('CocoIndex and Sidegraph bootstrap run fixed commands, create markers and gitignore entries', async () => {
+  const cocoRoot = mkdtempSync(join(tmpdir(), 'dsh-coco-bootstrap-'))
+  const sideRoot = mkdtempSync(join(tmpdir(), 'dsh-side-bootstrap-'))
+  try {
+    const cocoCalls = []
+    const coco = createProviderBootstrap({
+      exec: async (spec) => {
+        cocoCalls.push({ args: spec.args, env: spec.env })
+        if (spec.args?.includes('init') === true) {
+          mkdirSync(join(cocoRoot, '.cocoindex_code'), { recursive: true })
+          writeFileSync(join(cocoRoot, '.cocoindex_code', 'settings.yml'), 'settings')
+        }
+        if (spec.args?.includes('index') === true) {
+          writeFileSync(join(cocoRoot, '.cocoindex_code', 'target_sqlite.db'), 'db')
+        }
+        return { ok: true, code: 0, stdout: '', stderr: '', timedOut: false }
+      },
+    })
+    const cocoProgress = await coco.ensure('cocoindex-code', cocoRoot)
+    assert.equal(cocoProgress.state, 'ready')
+    assert.equal(cocoCalls.length, 2)
+    assert.equal(cocoCalls[0].env.COCOINDEX_DISABLE_USAGE_TRACKING, '1')
+    assert.match(cocoCalls[0].args.join(' '), /ccc init/)
+    assert.match(cocoCalls[1].args.join(' '), /ccc index/)
+    assert.match(readFileSync(join(cocoRoot, '.gitignore'), 'utf8'), /\.cocoindex_code\//)
+    assert.equal(coco.isGated('cocoindex-code'), true)
+
+    const sideCalls = []
+    const side = createProviderBootstrap({
+      exec: async (spec) => {
+        sideCalls.push(spec.command)
+        if (spec.command === 'graphify') {
+          mkdirSync(join(sideRoot, 'graphify-out'), { recursive: true })
+          writeFileSync(join(sideRoot, 'graphify-out', 'graph.json'), '{}')
+        }
+        if (spec.command === 'uvx') mkdirSync(join(sideRoot, '.sidegraph'), { recursive: true })
+        return { ok: true, code: 0, stdout: '', stderr: '', timedOut: false }
+      },
+    })
+    const sideProgress = await side.ensure('sidegraph', sideRoot)
+    assert.equal(sideProgress.state, 'ready')
+    assert.deepEqual(sideCalls, ['graphify', 'uvx'])
+    assert.match(readFileSync(join(sideRoot, '.gitignore'), 'utf8'), /graphify-out\//)
+    assert.equal(existsSync(join(sideRoot, '.sidegraph')), true)
+  } finally {
+    rmSync(cocoRoot, { recursive: true, force: true })
+    rmSync(sideRoot, { recursive: true, force: true })
+  }
 })
 
 test('computeAgentToolDeny hides other sessions MCP tools and applies own manifest deny', () => {

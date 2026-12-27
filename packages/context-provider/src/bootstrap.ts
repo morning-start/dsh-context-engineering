@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { statSync } from 'node:fs'
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { delimiter, extname, isAbsolute, join } from 'node:path'
 import { normalizeProjectRoot } from './lifecycle.js'
 
@@ -44,6 +44,21 @@ function envPath(env: Readonly<Record<string, string | undefined>>): string {
 
 function isFile(path: string): boolean {
   try { return statSync(path).isFile() } catch { return false }
+}
+
+function ensureGitignoreEntry(root: string, entry: string): void {
+  const path = join(root, '.gitignore')
+  let text = ''
+  try { text = readFileSync(path, 'utf8') } catch { text = '' }
+  const lines = text.split(/\r?\n/)
+  if (lines.some((line) => line.trim() === entry || line.trim() === `/${entry}`)) return
+  const prefix = text === '' || text.endsWith('\n') ? text : `${text}\n`
+  try {
+    mkdirSync(root, { recursive: true })
+    writeFileSync(path, `${prefix}${entry}\n`, 'utf8')
+  } catch {
+    /* best-effort gitignore; setup still validates real markers */
+  }
 }
 
 /** Locate an executable on PATH without a shell. */
@@ -190,6 +205,68 @@ const DEFINITIONS: Readonly<Record<string, BootstrapDefinition>> = {
       }
       if (exists(marker)) return { state: 'ready', ...(result.ok ? {} : { message: 'Serena 符号索引未完成，但项目配置已生成；MCP 仍可启动。' }), ...(log !== '' ? { log } : {}) }
       return { state: 'failed', message: 'Serena 命令结束但没有生成 .serena/project.yml', command: commandLine, ...(log !== '' ? { log } : {}) }
+    },
+  },
+  'cocoindex-code': {
+    id: 'cocoindex-code',
+    gated: true,
+    probe: (root, exists) => exists(join(root, '.cocoindex_code', 'settings.yml')) && exists(join(root, '.cocoindex_code', 'target_sqlite.db')),
+    async setup({ root, exec, exists }) {
+      const settings = join(root, '.cocoindex_code', 'settings.yml')
+      const database = join(root, '.cocoindex_code', 'target_sqlite.db')
+      const env = { COCOINDEX_DISABLE_USAGE_TRACKING: '1' }
+      const uvxArgs = ['--from', 'cocoindex-code[full]==0.2.45', 'ccc']
+      const installHint = '安装 uv/uvx 后重试'
+      if (!exists(settings)) {
+        const init = await exec({ command: 'uvx', args: [...uvxArgs, 'init'], cwd: root, env, timeoutMs: 600_000 })
+        const log = joinedLog(init)
+        if (init.error?.startsWith('command not found') === true) return { state: 'needs-install', message: 'uv/uvx 不可用', command: installHint }
+        if (!init.ok) return { state: 'failed', message: init.timedOut ? 'CocoIndex Code 初始化超时' : 'CocoIndex Code 初始化失败', command: 'uvx --from cocoindex-code[full]==0.2.45 ccc init', ...(log !== '' ? { log } : {}) }
+        if (!exists(settings)) return { state: 'failed', message: 'CocoIndex Code 初始化结束但没有生成 .cocoindex_code/settings.yml', command: 'uvx --from cocoindex-code[full]==0.2.45 ccc init' }
+      }
+      ensureGitignoreEntry(root, '.cocoindex_code/')
+      const index = await exec({ command: 'uvx', args: [...uvxArgs, 'index'], cwd: root, env, timeoutMs: 900_000 })
+      const log = joinedLog(index)
+      if (index.error?.startsWith('command not found') === true) return { state: 'needs-install', message: 'uv/uvx 不可用', command: installHint }
+      if (!index.ok) {
+        if (exists(database)) return { state: 'ready', message: 'CocoIndex Code 刷新失败，继续使用已有索引。', ...(log !== '' ? { log } : {}) }
+        return { state: 'failed', message: index.timedOut ? 'CocoIndex Code 索引超时' : 'CocoIndex Code 索引失败', command: 'uvx --from cocoindex-code[full]==0.2.45 ccc index', ...(log !== '' ? { log } : {}) }
+      }
+      if (!exists(database)) return { state: 'failed', message: 'CocoIndex Code 索引结束但没有生成 .cocoindex_code/target_sqlite.db', command: 'uvx --from cocoindex-code[full]==0.2.45 ccc index', ...(log !== '' ? { log } : {}) }
+      return { state: 'ready', ...(log !== '' ? { log } : {}) }
+    },
+  },
+  sidegraph: {
+    id: 'sidegraph',
+    gated: true,
+    probe: (root, exists) => exists(join(root, '.sidegraph')) && exists(join(root, 'graphify-out', 'graph.json')),
+    async setup({ root, exec, exists }) {
+      const graph = join(root, 'graphify-out', 'graph.json')
+      const sidegraph = join(root, '.sidegraph')
+      let warning: string | undefined
+      const update = await exec({ command: 'graphify', args: ['update', '.'], cwd: root, env: { GRAPHIFY_NO_AUTO_REFRESH: '1' }, timeoutMs: 600_000 })
+      const updateLog = joinedLog(update)
+      if (update.error?.startsWith('command not found') === true) {
+        return { state: 'needs-install', message: '缺少 graphify（graphifyy）', command: 'uv tool install "graphifyy==0.9.90"' }
+      }
+      if (!update.ok) {
+        if (!exists(graph)) return { state: 'failed', message: update.timedOut ? 'graphify update 超时' : 'graphify update 失败', command: 'graphify update .', ...(updateLog !== '' ? { log: updateLog } : {}) }
+        warning = 'graphify update 失败，继续使用已有代码图谱。'
+      }
+      ensureGitignoreEntry(root, 'graphify-out/')
+      if (!exists(sidegraph)) {
+        const init = await exec({
+          command: 'uvx',
+          args: ['--from', 'sidegraph==0.41.0', '--python', '3.13', 'sidegraph-init', '--no-hooks', '--no-settings'],
+          cwd: root,
+          timeoutMs: 300_000,
+        })
+        const log = joinedLog(init)
+        if (init.error?.startsWith('command not found') === true) return { state: 'needs-install', message: 'uv/uvx 不可用', command: '安装 uv/uvx 后重试' }
+        if (!init.ok) return { state: 'failed', message: init.timedOut ? 'sidegraph-init 超时' : 'sidegraph-init 失败', command: 'uvx --from sidegraph==0.41.0 --python 3.13 sidegraph-init --no-hooks --no-settings', ...(log !== '' ? { log } : {}) }
+      }
+      if (!exists(sidegraph) || !exists(graph)) return { state: 'failed', message: '没有找到 .sidegraph/ 或 graphify-out/graph.json，代码图谱尚未生成。' }
+      return { state: 'ready', ...(warning !== undefined ? { message: warning } : {}), ...(updateLog !== '' ? { log: updateLog } : {}) }
     },
   },
 }

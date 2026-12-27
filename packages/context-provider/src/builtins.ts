@@ -111,6 +111,7 @@ export const BUILTIN_PROVIDER_PACKS: readonly ProviderPack[] = Object.freeze([
     version: '0.41.0',
     upstreamVersion: '0.41.0',
     scope: 'project',
+    bootstrap: 'sidegraph',
     direct: {
       runtime: 'python',
       package: 'sidegraph',
@@ -133,6 +134,7 @@ export const BUILTIN_PROVIDER_PACKS: readonly ProviderPack[] = Object.freeze([
     description: 'Code indexing and search through the CocoIndex Code MCP server.',
     version: '0.2.45',
     scope: 'project',
+    bootstrap: 'cocoindex-code',
     mcp: {
       transport: 'stdio',
       command: 'uvx',
