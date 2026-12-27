@@ -40,6 +40,8 @@ export interface ProviderService {
   unregisterProvider(id: string): boolean
   startProvider(id: string, context: ProviderRuntimeContext): Promise<ProviderInstance>
   stopProvider(id: string): Promise<boolean>
+  /** Stop all session-scoped instances owned by one session. */
+  stopSession(sessionId: string): Promise<readonly string[]>
   stopAll(): Promise<readonly string[]>
   idleSweep(now?: number): Promise<readonly string[]>
   /** Providers touched by this session (from startProvider's session context). */
@@ -124,12 +126,14 @@ export function createProviderService(options: CreateProviderServiceOptions = {}
 
   /** Re-apply the union of manifest tools.deny lists for currently ready providers. */
   const refreshRestrictions = (): void => {
-    const ready = new Set(lifecycle.snapshot().filter((instance) => instance.state === 'ready').map((instance) => instance.id))
     const deny: string[] = []
-    for (const pack of registry.list()) {
-      if (!ready.has(pack.manifest.id)) continue
+    for (const instance of lifecycle.instancesSnapshot()) {
+      if (instance.state !== 'ready') continue
+      const pack = registry.get(instance.id)
+      if (pack === undefined) continue
+      const serverName = instance.serverName ?? instance.id
       for (const raw of pack.manifest.tools?.deny ?? []) {
-        deny.push(`mcp__${pack.manifest.id}__${raw}`)
+        deny.push(`mcp__${serverName}__${raw}`)
       }
     }
     const unique = [...new Set(deny)].sort()
@@ -169,6 +173,10 @@ export function createProviderService(options: CreateProviderServiceOptions = {}
       })
     },
     stopProvider: (id) => lifecycle.stop(id).then((stopped) => {
+      refreshRestrictions()
+      return stopped
+    }),
+    stopSession: (sessionId) => lifecycle.stopSession(sessionId).then((stopped) => {
       refreshRestrictions()
       return stopped
     }),

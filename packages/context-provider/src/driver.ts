@@ -76,11 +76,11 @@ function errorMessage(error: unknown): string {
 }
 
 /** Manifest → `mcpClientHost.validate()` input. Only defined fields are included. */
-export function mcpInputOf(pack: ProviderPack): Record<string, unknown> {
+export function mcpInputOf(pack: ProviderPack, serverName: string = pack.manifest.id): Record<string, unknown> {
   const mcp = pack.manifest.mcp
   if (mcp === undefined) throw new Error(`provider ${pack.manifest.id} declares no mcp server`)
   const input: Record<string, unknown> = {
-    serverName: pack.manifest.id,
+    serverName,
     transport: mcp.transport,
   }
   if (mcp.transport === 'stdio') {
@@ -271,7 +271,7 @@ async function startMcp(
   if (host === undefined || typeof host.mount !== 'function') {
     return { ok: false, reason: 'mcp-client-host-unavailable', message: 'the host does not expose mcpClientHost' }
   }
-  let config: unknown = mcpInputOf(pack)
+  let config: unknown = mcpInputOf(pack, context.serverName)
   if (options.directOf !== undefined) {
     try {
       const launch = buildDirectLaunch(manifest, options.directOf(manifest.id))

@@ -80,6 +80,20 @@ function positiveInt(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback
 }
 
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function cwdOfAgent(agent: unknown): string | undefined {
+  if (!isObject(agent)) return undefined
+  if (typeof agent['cwd'] === 'string' && agent['cwd'] !== '') return agent['cwd']
+  const session = isObject(agent['session']) ? agent['session'] : undefined
+  if (session === undefined) return undefined
+  if (typeof session['cwd'] === 'string' && session['cwd'] !== '') return session['cwd']
+  if (typeof session['workingDirectory'] === 'string' && session['workingDirectory'] !== '') return session['workingDirectory']
+  return undefined
+}
+
 function collectProviderPacks(raw: Record<string, unknown>): { packs: ProviderPack[]; warnings: string[] } {
   const list = raw['providers']
   if (list === undefined) return { packs: [], warnings: [] }
@@ -149,6 +163,21 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
         warn(ctx, `could not register ${pack.manifest.id}: ${describeError(error)}`)
       }
     }
+    if (typeof ctx.on === 'function') {
+      try {
+        ctx.on('agent/disposed', (payload: unknown) => {
+          const agent = isObject(payload) && isObject(payload['agent']) ? payload['agent'] : undefined
+          const sessionId = typeof agent?.['id'] === 'string'
+            ? agent['id']
+            : isObject(agent?.['session']) && typeof agent['session']['id'] === 'string'
+              ? agent['session']['id']
+              : ''
+          if (sessionId !== '') void service.stopSession(sessionId).catch(() => undefined)
+        })
+      } catch (error) {
+        warn(ctx, `could not register agent/disposed cleanup: ${describeError(error)}`)
+      }
+    }
     if (packs.length === 0) return
 
     const autoStart = raw['autoStart'] !== false
@@ -164,10 +193,13 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
               return decision
             }
             const sessionId = sessionIdOf(payload)
+            const agent = isObject(payload) && isObject(payload['agent']) ? payload['agent'] : undefined
+            const projectRoot = cwdOfAgent(agent)
             const tasks = service.registry.list().map((pack) =>
               service.startProvider(pack.manifest.id, {
                 scope: pack.manifest.scope,
                 ...(sessionId !== '' ? { sessionId } : {}),
+                ...(projectRoot !== undefined ? { projectRoot } : {}),
               }),
             )
             let timer: ReturnType<typeof setTimeout> | undefined

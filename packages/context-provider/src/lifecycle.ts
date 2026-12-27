@@ -1,4 +1,5 @@
 import type { ProviderPack, ProviderScope } from '@morning-start/dsh-context-provider-sdk'
+import { createHash } from 'node:crypto'
 import type { ProviderRegistry } from './registry.js'
 
 export const PROVIDER_STATES = ['registered', 'starting', 'ready', 'failed', 'stopped'] as const
@@ -8,6 +9,8 @@ export interface ProviderRuntimeContext {
   readonly scope: ProviderScope
   readonly sessionId?: string
   readonly projectRoot?: string
+  /** Effective MCP serverName (session-scoped instances get a unique suffix). */
+  readonly serverName?: string
 }
 
 export type ProviderStartResult =
@@ -28,15 +31,20 @@ export interface ProviderInstance {
   readonly lastUsedAt: number | null
   readonly lastError: string | null
   readonly handle?: unknown
+  readonly instanceKey?: string
+  readonly serverName?: string
 }
 
 interface InstanceRecord {
+  readonly providerId: string
+  readonly instanceKey: string
   state: ProviderLifecycleState
   context: ProviderRuntimeContext
   handle: unknown
   startedAt: number | null
   lastUsedAt: number | null
   lastError: string | null
+  serverName: string | undefined
 }
 
 export const DEFAULT_PROVIDER_IDLE_MS = 5 * 60_000
@@ -55,6 +63,19 @@ export const unavailableDriver: ProviderDriver = {
 
 function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+const MAX_SERVER_NAME = 32
+
+function sessionInstanceKey(id: string, sessionId: string): string {
+  return `${id}\u0000session:${sessionId}`
+}
+
+function sessionServerName(id: string, sessionId: string): string {
+  const suffix = `-${createHash('sha256').update(`${id}\0${sessionId}`).digest('hex').slice(0, 12)}`
+  const room = Math.max(1, MAX_SERVER_NAME - suffix.length)
+  const prefix = id.slice(0, room).replace(/[-_]+$/, '') || 'mcp'
+  return `${prefix}${suffix}`
 }
 
 /**
@@ -77,94 +98,138 @@ export class ProviderLifecycleManager {
     this.now = options.now ?? (() => Date.now())
   }
 
-  private record(id: string, scope: ProviderScope): InstanceRecord {
-    let record = this.instances.get(id)
+  private record(id: string, scope: ProviderScope, key = id): InstanceRecord {
+    let record = this.instances.get(key)
     if (record === undefined) {
-      record = { state: 'registered', context: { scope }, handle: undefined, startedAt: null, lastUsedAt: null, lastError: null }
-      this.instances.set(id, record)
+      record = {
+        providerId: id,
+        instanceKey: key,
+        state: 'registered',
+        context: { scope },
+        handle: undefined,
+        startedAt: null,
+        lastUsedAt: null,
+        lastError: null,
+        serverName: undefined,
+      }
+      this.instances.set(key, record)
     }
     return record
   }
 
-  private view(id: string): ProviderInstance {
-    const pack = this.registry.get(id)
-    if (pack === undefined) throw new Error(`unknown provider: ${id}`)
-    const record = this.record(id, pack.manifest.scope)
+  private recordsOf(id: string): InstanceRecord[] {
+    return [...this.instances.values()].filter((record) => record.providerId === id)
+  }
+
+  private representativeRecord(id: string): InstanceRecord {
+    const base = this.instances.get(id)
+    if (base !== undefined) return base
+    const records = this.recordsOf(id)
+    if (records.length === 0) {
+      const pack = this.registry.get(id)
+      if (pack === undefined) throw new Error(`unknown provider: ${id}`)
+      return this.record(id, pack.manifest.scope)
+    }
+    return records.find((record) => record.state === 'ready')
+      ?? records.find((record) => record.state === 'starting')
+      ?? records[0]!
+  }
+
+  private view(record: InstanceRecord): ProviderInstance {
+    const pack = this.registry.get(record.providerId)
+    if (pack === undefined) throw new Error(`unknown provider: ${record.providerId}`)
     return {
-      id,
+      id: record.providerId,
       state: record.state,
       scope: pack.manifest.scope,
       startedAt: record.startedAt,
       lastUsedAt: record.lastUsedAt,
       lastError: record.lastError,
+      instanceKey: record.instanceKey,
+      ...(record.serverName !== undefined ? { serverName: record.serverName } : {}),
       ...(record.handle !== undefined ? { handle: record.handle } : {}),
     }
   }
 
   stateOf(id: string): ProviderLifecycleState {
-    return this.view(id).state
+    return this.representativeRecord(id).state
   }
 
+  /** One representative per provider (backwards compatible status view). */
   snapshot(): readonly ProviderInstance[] {
-    return this.registry.list().map((pack) => this.view(pack.manifest.id))
+    return this.registry.list().map((pack) => this.view(this.representativeRecord(pack.manifest.id)))
+  }
+
+  /** All live instance records, including one per session for session-scoped providers. */
+  instancesSnapshot(): readonly ProviderInstance[] {
+    return [...this.instances.values()]
+      .filter((record) => this.registry.has(record.providerId))
+      .map((record) => this.view(record))
   }
 
   /** Start once on first use. Ready providers are touched and returned without restarting. */
   async ensureStarted(id: string, context: ProviderRuntimeContext): Promise<ProviderInstance> {
     const pack = this.registry.get(id)
     if (pack === undefined) throw new Error(`unknown provider: ${id}`)
-    const record = this.record(id, pack.manifest.scope)
+    const sessionId = context.scope === 'session' && typeof context.sessionId === 'string' && context.sessionId !== ''
+      ? context.sessionId
+      : undefined
+    const effectiveContext: ProviderRuntimeContext = sessionId !== undefined && context.serverName === undefined
+      ? { ...context, serverName: sessionServerName(id, sessionId) }
+      : context
+    const key = sessionId !== undefined ? sessionInstanceKey(id, sessionId) : id
+    const record = this.record(id, pack.manifest.scope, key)
     if (record.state === 'ready') {
       record.lastUsedAt = this.now()
-      return this.view(id)
+      return this.view(record)
     }
     if (context.scope !== pack.manifest.scope) {
       record.state = 'failed'
       record.lastError = `scope-mismatch: provider is ${pack.manifest.scope}, started with ${context.scope}`
-      return this.view(id)
+      return this.view(record)
     }
-    const inFlight = this.pending.get(id)
+    const inFlight = this.pending.get(key)
     if (inFlight !== undefined) return inFlight
     record.state = 'starting'
-    record.context = context
+    record.context = effectiveContext
     record.lastError = null
+    record.serverName = effectiveContext.serverName
     const run = (async (): Promise<ProviderInstance> => {
       try {
-        const result = await this.driver.start(pack, context)
+        const result = await this.driver.start(pack, effectiveContext)
         if (!result.ok) {
           record.state = 'failed'
           record.lastError = result.message ?? result.reason
-          return this.view(id)
+          return this.view(record)
         }
         record.state = 'ready'
         record.handle = result.handle
         record.startedAt = this.now()
         record.lastUsedAt = record.startedAt
-        return this.view(id)
+        return this.view(record)
       } catch (error) {
         record.state = 'failed'
         record.lastError = describeError(error)
-        return this.view(id)
+        return this.view(record)
       } finally {
-        this.pending.delete(id)
+        this.pending.delete(key)
       }
     })()
-    this.pending.set(id, run)
+    this.pending.set(key, run)
     return run
   }
 
-  /** Mark a ready provider as used (idle accounting). */
+  /** Mark all ready records of a provider as used (idle accounting). */
   touch(id: string): void {
-    const record = this.instances.get(id)
-    if (record !== undefined && record.state === 'ready') record.lastUsedAt = this.now()
+    for (const record of this.recordsOf(id)) {
+      if (record.state === 'ready') record.lastUsedAt = this.now()
+    }
   }
 
-  /** Stop one provider. Returns false when it was not running. */
-  async stop(id: string): Promise<boolean> {
+  private async stopRecord(id: string, record: InstanceRecord): Promise<boolean> {
     const pack = this.registry.get(id)
     if (pack === undefined) throw new Error(`unknown provider: ${id}`)
-    const record = this.instances.get(id)
-    if (record === undefined || (record.state !== 'ready' && record.state !== 'failed')) return false
+    if (record.state !== 'ready' && record.state !== 'failed') return false
     const wasReady = record.state === 'ready'
     if (wasReady) {
       try {
@@ -180,22 +245,46 @@ export class ProviderLifecycleManager {
     return wasReady
   }
 
-  async stopAll(): Promise<readonly string[]> {
+  /** Stop all instances of one provider (global, project and every session). */
+  async stop(id: string): Promise<boolean> {
+    if (this.registry.get(id) === undefined) throw new Error(`unknown provider: ${id}`)
+    const records = this.recordsOf(id)
+    let anyReady = false
+    for (const record of records) {
+      if (await this.stopRecord(id, record)) anyReady = true
+    }
+    return anyReady
+  }
+
+  /** Stop the per-session records owned by one session id. */
+  async stopSession(sessionId: string): Promise<readonly string[]> {
+    if (sessionId === '') return []
     const stopped: string[] = []
-    for (const instance of this.snapshot()) {
-      if (instance.state === 'ready' && (await this.stop(instance.id))) stopped.push(instance.id)
+    for (const record of [...this.instances.values()]) {
+      if (record.context.scope !== 'session' || record.context.sessionId !== sessionId) continue
+      if (await this.stopRecord(record.providerId, record) && !stopped.includes(record.providerId)) stopped.push(record.providerId)
     }
     return stopped
   }
 
-  /** Stop ready providers whose last use is older than idleMs. */
+  async stopAll(): Promise<readonly string[]> {
+    const stopped: string[] = []
+    for (const record of [...this.instances.values()]) {
+      if (record.state === 'ready' && (await this.stopRecord(record.providerId, record)) && !stopped.includes(record.providerId)) {
+        stopped.push(record.providerId)
+      }
+    }
+    return stopped
+  }
+
+  /** Stop ready instances whose last use is older than idleMs. */
   async idleSweep(at?: number): Promise<readonly string[]> {
     const time = at ?? this.now()
     const stopped: string[] = []
-    for (const instance of this.snapshot()) {
-      if (instance.state !== 'ready' || instance.lastUsedAt === null) continue
-      if (time - instance.lastUsedAt <= this.idleMs) continue
-      if (await this.stop(instance.id)) stopped.push(instance.id)
+    for (const record of [...this.instances.values()]) {
+      if (record.state !== 'ready' || record.lastUsedAt === null) continue
+      if (time - record.lastUsedAt <= this.idleMs) continue
+      if (await this.stopRecord(record.providerId, record) && !stopped.includes(record.providerId)) stopped.push(record.providerId)
     }
     return stopped
   }

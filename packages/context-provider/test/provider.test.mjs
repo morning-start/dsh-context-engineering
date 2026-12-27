@@ -211,6 +211,44 @@ test('provider tools.deny is applied as a combined restriction for ready provide
   assert.equal(disposed, 3)
 })
 
+test('session-scoped providers get independent instances, unique server names and per-session stop', async () => {
+  const starts = []
+  const stops = []
+  const applied = []
+  const driver = {
+    start: (entry, context) => {
+      starts.push({ id: entry.manifest.id, context })
+      return { ok: true, handle: context.serverName }
+    },
+    stop: (entry, handle, context) => {
+      stops.push({ handle, context })
+    },
+  }
+  const service = createProviderService({
+    driver,
+    tools: { restrict: (constraint) => { applied.push([...constraint.deny]); return () => {} } },
+  })
+  service.registerProvider(pack('session-prov', { scope: 'session', tools: { deny: ['secret'] } }))
+  const first = await service.startProvider('session-prov', { scope: 'session', sessionId: 's1', projectRoot: 'C:/p1' })
+  const second = await service.startProvider('session-prov', { scope: 'session', sessionId: 's2', projectRoot: 'C:/p2' })
+  assert.equal(first.state, 'ready')
+  assert.equal(second.state, 'ready')
+  assert.notEqual(first.serverName, second.serverName)
+  assert.match(first.serverName, /^session-prov-[0-9a-f]{12}$/)
+  assert.equal(first.handle, first.serverName)
+  assert.equal(starts.length, 2)
+  assert.deepEqual(applied.at(-1), [`mcp__${first.serverName}__secret`, `mcp__${second.serverName}__secret`].sort())
+  const reused = await service.startProvider('session-prov', { scope: 'session', sessionId: 's1' })
+  assert.equal(reused.serverName, first.serverName)
+  assert.equal(starts.length, 2)
+  assert.deepEqual(await service.stopSession('s1'), ['session-prov'])
+  assert.equal(stops.length, 1)
+  assert.equal(stops[0].context.sessionId, 's1')
+  assert.equal(service.lifecycle.instancesSnapshot().filter((instance) => instance.id === 'session-prov' && instance.state === 'ready').length, 1)
+  assert.deepEqual(await service.stopSession('s2'), ['session-prov'])
+  assert.equal(stops.length, 2)
+})
+
 test('plugin registers configured providers, mounts MCP on pre-step, and disposes on stop', async () => {
   const calls = { validate: [], mount: [], dispose: 0 }
   const host = {
