@@ -311,7 +311,7 @@ test('model evidence extractor accepts only quotes grounded in the cited message
         complete: async (prompt) => {
           assert.match(prompt.user, /\[seq 1 \| user\]/)
           return JSON.stringify([
-            { kind: 'rule', text: 'Use pnpm for tests', seq: 1, quote: '必须使用 pnpm 跑测试' },
+            { kind: 'rule', text: 'Use pnpm for tests', importance: 0.8, seq: 1, quote: '必须使用 pnpm 跑测试' },
             { kind: 'fact', text: 'Hallucinated claim', seq: 1, quote: '这句话不在消息里' },
             { kind: 'unknown-kind', text: 'Bad kind', seq: 1, quote: '必须使用 pnpm 跑测试' },
           ])
@@ -329,6 +329,7 @@ test('model evidence extractor accepts only quotes grounded in the cited message
   assert.equal(outcome.claims[0].text, 'Use pnpm for tests')
   assert.equal(outcome.claims[0].kind, 'rule')
   assert.equal(outcome.claims[0].support[0].quote, '必须使用 pnpm 跑测试')
+  assert.equal(outcome.claims[0].importance, 0.8)
   assert.equal(outcome.claims[0].scopeKey, 'project:x')
   service.dispose()
 })
@@ -616,6 +617,31 @@ test('hybrid recall uses claim importance from both clean and legacy fields', as
   assert.equal(result.meta.importanceScored, 2)
 })
 
+test('remember and custom extractor drafts carry importance into stored claims and HR signals', async () => {
+  const service = createMemoryService({ core: createContextCore(), registerPhase: false })
+  try {
+    const remembered = service.remember({ text: 'critical pnpm rule', kind: 'rule', importance: 0.75 })
+    assert.equal(remembered.importance, 0.75)
+    const hits = await service.recall({ query: 'critical pnpm rule', limit: 5 })
+    assert.equal(hits[0].claim.importance, 0.75)
+    assert.equal(hits[0].signals.importance, 0.75)
+
+    service.registry.registerExtractor({
+      id: 'importance-capture', version: 1, title: 'Importance capture', deterministic: true, usesModel: false,
+      run: () => ({ claims: [{ text: 'extracted important fact', kind: 'fact', importance: 0.6 }] }),
+    })
+    const outcome = await service.ingest({
+      sessionId: 's', extractorId: 'importance-capture',
+      messages: [{ seq: 1, role: 'user', text: 'important fact' }],
+    })
+    assert.equal(outcome.ok, true)
+    assert.equal(outcome.added[0].importance, 0.6)
+    assert.equal(service.listClaims().find((claim) => claim.text === 'extracted important fact').importance, 0.6)
+  } finally {
+    service.dispose()
+  }
+})
+
 test('memory recall forwards the graph snapshot to the selected recaller', async () => {
   const service = createMemoryService({ core: createContextCore(), registerPhase: false })
   let seen
@@ -785,6 +811,7 @@ test('reconcileClaims updates similar live claims, marks the old claim supersede
   const old = {
     id: 'old', text: 'always use pnpm for tests', kind: 'rule', state: 'observed', scopeKey: 'project:x',
     support: [{ episode: 'ep', seq: 1, quote: 'always use pnpm for tests' }],
+    importance: 0.8,
   }
   const incoming = {
     id: 'new', text: 'always use pnpm for project tests', kind: 'rule', state: 'observed', scopeKey: 'project:x',
@@ -799,6 +826,7 @@ test('reconcileClaims updates similar live claims, marks the old claim supersede
   assert.equal(ended._store.validToAuto, true)
   const next = plan.toWrite.find((claim) => claim.id === 'new')
   assert.equal(next.support.length, 2)
+  assert.equal(next.importance, 0.8)
   assert.equal(next._store.links.some((link) => link.type === 'supersedes' && link.claimId === 'old'), true)
   assert.equal(next._store.reconcile.op, 'update')
 })

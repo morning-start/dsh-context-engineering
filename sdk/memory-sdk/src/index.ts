@@ -162,6 +162,7 @@ export interface ExtractedClaimDraft {
   readonly text: string
   readonly kind?: ClaimKind
   readonly scopeKey?: string
+  readonly importance?: number | null
   readonly pinned?: boolean
   readonly support?: readonly ClaimSupport[]
   readonly tags?: readonly string[]

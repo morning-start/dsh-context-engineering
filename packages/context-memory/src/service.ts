@@ -103,6 +103,7 @@ export interface RememberInput {
   readonly recordedBy?: ClaimRecordedBy
   readonly tags?: readonly string[]
   readonly state?: ClaimState
+  readonly importance?: number | null
 }
 
 export interface ExtractInput {
@@ -245,6 +246,7 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
       state: 'observed',
       scopeKey: draft.scopeKey ?? scope,
       ...(draft.pinned !== undefined ? { pinned: draft.pinned } : {}),
+      ...(draft.importance !== undefined ? { importance: draft.importance } : {}),
       ...(draft.support !== undefined ? { support: draft.support } : {}),
       ...(draft.tags !== undefined ? { tags: draft.tags } : {}),
       ...(extractor !== undefined ? { recordedBy: { algorithm: extractor.id, ...(extractor.version !== undefined ? { version: extractor.version } : {}) } } : {}),
@@ -285,6 +287,7 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
         ...(input.support !== undefined ? { support: input.support } : {}),
         ...(input.recordedBy !== undefined ? { recordedBy: input.recordedBy } : {}),
         ...(input.tags !== undefined ? { tags: input.tags } : {}),
+        ...(input.importance !== undefined ? { importance: input.importance } : {}),
         createdAt: timestamp,
         updatedAt: timestamp,
       })

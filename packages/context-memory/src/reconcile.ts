@@ -258,6 +258,7 @@ export function reconcileClaims(input: {
         ...candidate,
         state: candidate.state ?? 'observed',
         support: mergeSupport(candidate.support, old.support),
+        ...(candidate.importance === undefined && old.importance !== undefined ? { importance: old.importance } : {}),
       }
       next = withMeta(next, {
         reconcile: { op: 'update', targetClaimId: old.id, at: now, similarity: Math.round(targetMatch.similarity * 1000) / 1000 },
