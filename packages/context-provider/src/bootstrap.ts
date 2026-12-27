@@ -193,13 +193,18 @@ const DEFINITIONS: Readonly<Record<string, BootstrapDefinition>> = {
     probe: (root, exists) => exists(join(root, '.codegraph')),
     async setup({ root, exec, exists, signal }) {
       const marker = join(root, '.codegraph')
-      const commandLine = `codegraph init -y ${root}`
-      const result = await exec({ command: 'codegraph', args: ['init', '-y', root], cwd: root, timeoutMs: 300_000, signal })
+      const hadIndex = exists(marker)
+      const args = hadIndex ? ['sync', root] : ['init', '-y', root]
+      const commandLine = `codegraph ${hadIndex ? `sync ${root}` : `init -y ${root}`}`
+      const result = await exec({ command: 'codegraph', args, cwd: root, timeoutMs: hadIndex ? 180_000 : 300_000, signal })
       const log = joinedLog(result)
       if (result.error?.startsWith('command not found') === true) {
         return { state: 'needs-install', command: 'npm install -g @colbymchenry/codegraph@1.6.7', message: 'CodeGraph CLI 不可用', ...(log !== '' ? { log } : {}) }
       }
-      if (!result.ok) return { state: 'failed', message: result.timedOut ? 'CodeGraph 初始化超时' : 'CodeGraph 初始化失败', command: commandLine, ...(log !== '' ? { log } : {}) }
+      if (!result.ok) {
+        if (hadIndex && exists(marker)) return { state: 'ready', message: 'CodeGraph 同步失败，继续使用已有索引。', ...(log !== '' ? { log } : {}) }
+        return { state: 'failed', message: result.timedOut ? 'CodeGraph 初始化超时' : 'CodeGraph 初始化失败', command: commandLine, ...(log !== '' ? { log } : {}) }
+      }
       if (!exists(marker)) return { state: 'failed', message: 'CodeGraph 命令结束但没有生成 .codegraph/', command: commandLine, ...(log !== '' ? { log } : {}) }
       return { state: 'ready', ...(log !== '' ? { log } : {}) }
     },
@@ -291,6 +296,7 @@ export interface ProviderBootstrapOptions {
   readonly exec?: BootstrapExec
   readonly exists?: (path: string) => boolean
   readonly now?: () => number
+  readonly readyTtlMs?: number
 }
 
 export interface ProviderBootstrap {
@@ -308,6 +314,7 @@ export function createProviderBootstrap(options: ProviderBootstrapOptions = {}):
   const exec = options.exec ?? createBootstrapExec()
   const exists = options.exists ?? ((path: string) => { try { return statSync(path).isDirectory() || statSync(path).isFile() } catch { return false } })
   const now = options.now ?? (() => Date.now())
+  const readyTtlMs = typeof options.readyTtlMs === 'number' && Number.isFinite(options.readyTtlMs) && options.readyTtlMs >= 0 ? options.readyTtlMs : 10 * 60_000
   const records = new Map<string, BootstrapProgress>()
   const pending = new Map<string, Promise<BootstrapProgress | undefined>>()
   const controllers = new Map<string, AbortController>()
@@ -322,7 +329,10 @@ export function createProviderBootstrap(options: ProviderBootstrapOptions = {}):
       const key = keyOf(providerId, normalized)
       const inFlight = pending.get(key)
       if (inFlight !== undefined) return inFlight
-      if (definition.probe(normalized, exists)) {
+      const existing = records.get(key)
+      if (existing?.state === 'ready' && now() - existing.updatedAt < readyTtlMs) return existing
+      const markerReady = definition.probe(normalized, exists)
+      if (markerReady && existing?.state !== 'ready') {
         const ready: BootstrapProgress = { providerId, root: normalized, state: 'ready', step: '已就绪', updatedAt: now() }
         records.set(key, ready)
         return ready

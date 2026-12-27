@@ -345,6 +345,36 @@ test('bootstrap cancel aborts a running setup and records skipped', async () => 
   assert.equal(bootstrap.cancel('codegraph', 'C:/cancel-root'), false)
 })
 
+test('bootstrap refreshes a ready CodeGraph project after TTL using sync', async () => {
+  let now = 1_000
+  let marker = false
+  const calls = []
+  const bootstrap = createProviderBootstrap({
+    now: () => now,
+    readyTtlMs: 1_000,
+    exists: (path) => path.replace(/\\/g, '/').endsWith('/.codegraph') ? marker : false,
+    exec: async (spec) => {
+      calls.push(spec.args)
+      if (spec.args?.includes('init')) {
+        marker = true
+        return { ok: true, code: 0, stdout: '', stderr: '', timedOut: false }
+      }
+      return { ok: false, code: 1, stdout: '', stderr: 'sync failed', timedOut: false }
+    },
+  })
+  const first = await bootstrap.ensure('codegraph', 'C:/refresh-root')
+  assert.equal(first.state, 'ready')
+  const fresh = await bootstrap.ensure('codegraph', 'C:/refresh-root')
+  assert.equal(fresh.state, 'ready')
+  assert.equal(calls.length, 1)
+  now = 2_500
+  const refreshed = await bootstrap.ensure('codegraph', 'C:/refresh-root')
+  assert.equal(refreshed.state, 'ready')
+  assert.match(refreshed.message, /同步失败/)
+  assert.equal(calls.length, 2)
+  assert.deepEqual(calls[1], ['sync', 'c:/refresh-root'])
+})
+
 test('CocoIndex and Sidegraph bootstrap run fixed commands, create markers and gitignore entries', async () => {
   const cocoRoot = mkdtempSync(join(tmpdir(), 'dsh-coco-bootstrap-'))
   const sideRoot = mkdtempSync(join(tmpdir(), 'dsh-side-bootstrap-'))
