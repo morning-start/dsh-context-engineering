@@ -24,6 +24,7 @@ import {
 } from '@morning-start/dsh-context-provider-sdk'
 import { BUILTIN_PROVIDER_IDS, findBuiltinProviderPack } from './builtins.js'
 import { createProviderDriver } from './driver.js'
+import { createProviderBootstrap } from './bootstrap.js'
 import {
   createProviderService,
   CONTEXT_PROVIDER_SERVICE,
@@ -35,6 +36,7 @@ import { computeAgentToolDeny } from './tool-visibility.js'
 export * from './builtins.js'
 export * from './driver.js'
 export * from './direct.js'
+export * from './bootstrap.js'
 export * from './registry.js'
 export * from './lifecycle.js'
 export * from './service.js'
@@ -157,6 +159,7 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
       driver,
       ...(tools !== undefined ? { tools } : {}),
     })
+    const bootstrap = createProviderBootstrap()
     if (!provide(ctx, CONTEXT_PROVIDER_SERVICE, service)) return
     const scopeModule = import('@deepseek-ai/dsh-scope')
       .then((module) => module.createScope)
@@ -274,13 +277,22 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
             const sessionId = sessionIdOf(payload)
             const agent = isObject(payload) && isObject(payload['agent']) ? payload['agent'] : undefined
             const projectRoot = cwdOfAgent(agent)
-            const tasks = service.registry.list().map((pack) =>
-              service.startProvider(pack.manifest.id, {
+            const tasks: ReturnType<typeof service.startProvider>[] = []
+            for (const pack of service.registry.list()) {
+              const bootstrapId = pack.manifest.bootstrap
+              if (bootstrapId !== undefined && projectRoot !== undefined) {
+                const progress = bootstrap.get(bootstrapId, projectRoot)
+                if (progress?.state !== 'ready') {
+                  void bootstrap.ensure(bootstrapId, projectRoot).catch(() => undefined)
+                  if (bootstrap.isGated(bootstrapId)) continue
+                }
+              }
+              tasks.push(service.startProvider(pack.manifest.id, {
                 scope: pack.manifest.scope,
                 ...(sessionId !== '' ? { sessionId } : {}),
                 ...(projectRoot !== undefined ? { projectRoot } : {}),
-              }),
-            )
+              }))
+            }
             let timer: ReturnType<typeof setTimeout> | undefined
             try {
               await Promise.race([

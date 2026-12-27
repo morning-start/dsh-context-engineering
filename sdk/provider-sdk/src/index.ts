@@ -94,6 +94,8 @@ export interface ProviderManifest {
   readonly direct?: ProviderDirectSpec
   /** Tool names hidden while this provider is active. */
   readonly tools?: ProviderToolsPolicy
+  /** Optional project bootstrap definition id (built-in: codegraph / serena). */
+  readonly bootstrap?: string
   /** Version of the upstream package that the built-in manifest pins. */
   readonly upstreamVersion?: string
   /** Machine prerequisites checked before the provider may start. */

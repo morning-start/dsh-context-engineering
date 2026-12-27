@@ -9,6 +9,7 @@ import {
   BUILTIN_PROVIDER_PACKS,
   buildDirectLaunch,
   computeAgentToolDeny,
+  createProviderBootstrap,
   createProviderDriver,
   createProviderService,
   normalizeDirectOverride,
@@ -275,6 +276,51 @@ test('project-scoped providers get one instance and server name per project root
   assert.equal(starts.length, 2)
   assert.equal(await service.stopProvider('project-prov'), true)
   assert.equal(stops.length, 2)
+})
+
+test('provider bootstrap runs fixed project setup single-flight and reports readiness/install needs', async () => {
+  let codegraphReady = false
+  const calls = []
+  const bootstrap = createProviderBootstrap({
+    exists: (path) => path.replace(/\\/g, '/').endsWith('/.codegraph') ? codegraphReady : false,
+    exec: async (spec) => {
+      calls.push([spec.command, ...(spec.args ?? [])])
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      codegraphReady = true
+      return { ok: true, code: 0, stdout: 'indexed', stderr: '', timedOut: false }
+    },
+  })
+  const [first, second] = await Promise.all([
+    bootstrap.ensure('codegraph', 'C:/ProjectA'),
+    bootstrap.ensure('codegraph', 'c:\\projecta\\'),
+  ])
+  assert.equal(first.state, 'ready')
+  assert.equal(second.state, 'ready')
+  assert.equal(calls.length, 1)
+  assert.deepEqual(calls[0], ['codegraph', 'init', '-y', 'c:/projecta'])
+  assert.equal(bootstrap.isReady('codegraph', 'C:/ProjectA'), true)
+  assert.equal((await bootstrap.ensure('codegraph', 'C:/ProjectA')).state, 'ready')
+  assert.equal(calls.length, 1)
+
+  const missing = createProviderBootstrap({
+    exists: () => false,
+    exec: async () => ({ ok: false, code: -1, stdout: '', stderr: '', timedOut: false, error: 'command not found: codegraph' }),
+  })
+  const needs = await missing.ensure('codegraph', 'C:/p')
+  assert.equal(needs.state, 'needs-install')
+  assert.match(needs.command, /npm install -g @colbymchenry\/codegraph@1\.6\.7/)
+
+  let serenaMarker = false
+  const serena = createProviderBootstrap({
+    exists: (path) => path.replace(/\\/g, '/').endsWith('/.serena/project.yml') ? serenaMarker : false,
+    exec: async () => {
+      serenaMarker = true
+      return { ok: false, code: -1, stdout: '', stderr: 'timeout', timedOut: true }
+    },
+  })
+  const warm = await serena.ensure('serena', 'C:/p')
+  assert.equal(warm.state, 'ready')
+  assert.match(warm.message, /符号索引未完成/)
 })
 
 test('computeAgentToolDeny hides other sessions MCP tools and applies own manifest deny', () => {

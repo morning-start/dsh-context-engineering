@@ -42,6 +42,7 @@ export const BUILTIN_PROVIDER_PACKS: readonly ProviderPack[] = Object.freeze([
     version: '1.6.7',
     upstreamVersion: '1.6.7',
     scope: 'global',
+    bootstrap: 'codegraph',
     direct: {
       runtime: 'node',
       package: '@colbymchenry/codegraph',
@@ -72,6 +73,7 @@ export const BUILTIN_PROVIDER_PACKS: readonly ProviderPack[] = Object.freeze([
     version: '2.1.0',
     upstreamVersion: '2.1.0',
     scope: 'project',
+    bootstrap: 'serena',
     direct: {
       runtime: 'python',
       package: 'serena-agent',
