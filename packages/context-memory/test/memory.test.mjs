@@ -502,6 +502,77 @@ test('hybrid recall admits a claim through a shared path entity without lexical 
   assert.equal(typeof hit.signals.recency, 'number')
 })
 
+test('hybrid recall uses optional embedding similarity when it is available and falls back when it fails', async () => {
+  const claims = [
+    { id: 'semantic', text: '浏览器登录令牌保存在内存', kind: 'fact', state: 'observed', scopeKey: '*', support: [{ episode: 'ep', seq: 1, quote: '登录令牌' }] },
+    { id: 'lexical', text: 'find auth service notes', kind: 'fact', state: 'observed', scopeKey: '*', support: [{ episode: 'ep', seq: 2, quote: 'find auth service' }] },
+  ]
+  const embedding = {
+    embed: async (texts, options) => {
+      assert.equal(options.purpose, 'recall')
+      assert.equal(texts.length, 3)
+      return [[1, 0], [0.95, 0.3], [0, 1]]
+    },
+  }
+  const withEmbedding = await hybridRecaller.run(
+    { query: 'find auth service', scopeKey: '*', limit: 10, budgetTokens: 10000, settings: { embeddingWeight: 5, minEmbeddingSimilarity: 0.2 } },
+    { list: () => claims },
+    { embedding },
+  )
+  assert.equal(withEmbedding.hits[0].claim.id, 'semantic')
+  assert.ok(withEmbedding.hits.some((hit) => hit.claim.id === 'lexical'))
+  assert.equal(withEmbedding.meta.embeddingUsed, true)
+  assert.equal(withEmbedding.meta.embeddingScored, 2)
+  assert.ok(withEmbedding.hits[0].signals.embedding > 0.9)
+
+  const tooStrict = await hybridRecaller.run(
+    { query: 'find auth service', scopeKey: '*', limit: 10, budgetTokens: 10000, settings: { embeddingWeight: 5, minEmbeddingSimilarity: 0.99 } },
+    { list: () => claims },
+    { embedding },
+  )
+  assert.ok(!tooStrict.hits.some((hit) => hit.claim.id === 'semantic'))
+
+  const failed = await hybridRecaller.run(
+    { query: 'find auth service', scopeKey: '*', limit: 10, budgetTokens: 10000 },
+    { list: () => claims },
+    { embedding: { embed: async () => { throw new Error('embedding down') } } },
+  )
+  assert.ok(!failed.hits.some((hit) => hit.claim.id === 'semantic'))
+  assert.equal(failed.meta.embeddingUsed, false)
+})
+
+test('hybrid recall applies an optional rerank port and ignores a rerank failure', async () => {
+  const claims = [
+    { id: 'a', text: 'pnpm tests runtime', kind: 'fact', state: 'observed', scopeKey: '*', support: [{ episode: 'ep', seq: 1, quote: 'pnpm tests runtime' }] },
+    { id: 'b', text: 'pnpm tests runtime', kind: 'fact', state: 'observed', scopeKey: '*', support: [{ episode: 'ep', seq: 1, quote: 'pnpm tests runtime' }] },
+  ]
+  let rerankRequest
+  const reranked = await hybridRecaller.run(
+    { query: 'pnpm tests', scopeKey: '*', limit: 10, budgetTokens: 10000 },
+    { list: () => claims },
+    {
+      rerank: {
+        rerank: async (request) => {
+          rerankRequest = request
+          return { results: [{ index: 0, score: 0 }, { index: 1, score: 1 }] }
+        },
+      },
+    },
+  )
+  assert.equal(rerankRequest.query, 'pnpm tests')
+  assert.equal(rerankRequest.documents.length, 2)
+  assert.equal(reranked.hits[0].claim.id, 'b')
+  assert.equal(reranked.meta.reranked, true)
+
+  const failed = await hybridRecaller.run(
+    { query: 'pnpm tests', scopeKey: '*', limit: 10, budgetTokens: 10000 },
+    { list: () => claims },
+    { rerank: { rerank: async () => { throw new Error('rerank down') } } },
+  )
+  assert.equal(failed.hits[0].claim.id, 'a')
+  assert.equal(failed.meta.reranked, false)
+})
+
 test('memory recall forwards the graph snapshot to the selected recaller', async () => {
   const service = createMemoryService({ core: createContextCore(), registerPhase: false })
   let seen

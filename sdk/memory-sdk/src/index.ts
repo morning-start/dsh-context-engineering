@@ -162,9 +162,25 @@ export interface ModelPort {
   complete(prompt: ModelPrompt): Promise<string> | string
 }
 
+export interface EmbeddingPort {
+  embed(texts: readonly string[], options?: { readonly purpose?: string }): Promise<unknown> | unknown
+}
+
+export interface RerankRequest {
+  readonly query: string
+  readonly documents: readonly string[]
+  readonly topK: number
+}
+
+export interface RerankPort {
+  rerank(request: RerankRequest): Promise<unknown> | unknown
+}
+
 export interface MemoryPorts {
   readonly model?: ModelPort
   readonly now?: () => number
+  readonly embedding?: EmbeddingPort
+  readonly rerank?: RerankPort
 }
 
 export type MemoryExtractorRun = (

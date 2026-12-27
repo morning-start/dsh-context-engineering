@@ -358,6 +358,8 @@ export function extractEntities(text: string): Set<string> {
 
 const HYBRID_SCHEMA = {
   fields: {
+    embeddingWeight: { type: 'number' as const, default: 1, min: 0, max: 5, description: 'Weight of optional embedding cosine similarity.' },
+    minEmbeddingSimilarity: { type: 'number' as const, default: 0.2, min: 0, max: 1, description: 'Minimum cosine similarity for an embedding-only candidate.' },
     evidenceWeight: { type: 'number' as const, default: 0.3, min: 0, max: 2, description: 'Weight of extra support and semantic state.' },
     recencyWeight: { type: 'number' as const, default: 0.3, min: 0, max: 2, description: 'Weight of the recency factor (0.5-1).' },
     halfLifeDays: { type: 'number' as const, default: 14, min: 1, max: 365, description: 'Recency half-life in days.' },
@@ -368,31 +370,100 @@ const HYBRID_SCHEMA = {
 const HYBRID_KIND_WEIGHT: Readonly<Record<string, number>> = { antipattern: 1.3, rule: 1.15, preference: 1.0, fact: 1.0, pattern: 1.0 }
 const HYBRID_DAY_MS = 24 * 60 * 60 * 1000
 
+function hybridClamp01(value: number): number {
+  return Math.max(0, Math.min(1, value))
+}
+
+function hybridCosine(a: unknown, b: unknown): number | null {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length === 0 || a.length !== b.length) return null
+  let dot = 0
+  let normA = 0
+  let normB = 0
+  for (let index = 0; index < a.length; index += 1) {
+    const x = a[index]
+    const y = b[index]
+    if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) return null
+    dot += x * y
+    normA += x * x
+    normB += y * y
+  }
+  if (normA <= 0 || normB <= 0) return null
+  return dot / Math.sqrt(normA * normB)
+}
+
+function hybridParseRerank(result: unknown): Map<number, number> | null {
+  const rows = Array.isArray(result)
+    ? result
+    : result !== null && typeof result === 'object' && Array.isArray((result as Record<string, unknown>)['results'])
+      ? (result as Record<string, unknown>)['results'] as unknown[]
+      : null
+  if (rows === null) return null
+  const out = new Map<number, number>()
+  rows.forEach((row, position) => {
+    if (typeof row === 'number' && Number.isFinite(row)) {
+      out.set(position, row)
+      return
+    }
+    if (row === null || typeof row !== 'object' || Array.isArray(row)) return
+    const record = row as Record<string, unknown>
+    const index = Number(record['index'] ?? record['id'] ?? position)
+    const score = Number(record['score'] ?? record['relevance'] ?? 0)
+    if (Number.isInteger(index) && Number.isFinite(score)) out.set(index, score)
+  })
+  return out.size > 0 ? out : null
+}
+
+async function hybridEmbeddingScores(input: {
+  readonly embedding: NonNullable<MemoryPorts['embedding']>
+  readonly query: string
+  readonly claims: readonly Claim[]
+}): Promise<Map<string, number>> {
+  const scores = new Map<string, number>()
+  const texts = [String(input.query ?? ''), ...input.claims.map((claim) => String(claim.text || claim.support?.[0]?.quote || ''))]
+  let result: unknown
+  try {
+    result = await input.embedding.embed(texts, { purpose: 'recall' })
+  } catch {
+    return scores
+  }
+  const vectors = Array.isArray(result)
+    ? result
+    : result !== null && typeof result === 'object' && Array.isArray((result as Record<string, unknown>)['vectors'])
+      ? (result as Record<string, unknown>)['vectors'] as unknown[]
+      : null
+  if (vectors === null || vectors.length !== texts.length || !Array.isArray(vectors[0])) return scores
+  for (let index = 0; index < input.claims.length; index += 1) {
+    const similarity = hybridCosine(vectors[0], vectors[index + 1])
+    if (similarity !== null) scores.set(String(input.claims[index]?.id ?? ''), hybridClamp01(similarity))
+  }
+  return scores
+}
+
 /**
- * Port of forge's semantic-hybrid-recall v2 with the signals the suite has:
- * lexical IDF x kind, support/evidence, recency and shared entities. Embedding,
- * graph anchoring, link propagation, importance, and rerank ports are not
- * present in the suite SDK yet, so they are omitted (the remaining signals are
- * still deterministic). If no lexical or entity signal exists, the claim is
- * not a candidate.
+ * Port of forge's semantic-hybrid-recall v2 with lexical IDF x kind,
+ * support/evidence, recency, entities and optional embedding/rerank ports.
+ * Without ports it remains deterministic. Graph anchoring, link propagation
+ * and importance remain separate follow-ups.
  */
 export const hybridRecaller: MemoryRecaller = defineMemoryRecaller({
   id: 'hybrid-recall',
-  version: 1,
+  version: 2,
   title: 'Hybrid recall',
-  description: 'Normalized lexical + evidence + recency + entity scoring. Deterministic when the host supplies a clock.',
+  description: 'Normalized lexical + evidence + recency + entity scoring, with optional embedding similarity and rerank ports. Deterministic when no optional ports are supplied.',
   lifecycle: {
     stage: 'recommended',
     since: '0.1.0',
     replacedBy: null,
     removeAfter: null,
-    note: '日常默认：综合词面、证据、新近与实体信号，零模型。',
+    note: '日常默认：综合词面、证据、新近与实体信号；宿主提供 embedding/rerank 端口时可选叠加，否则确定性运行。',
   },
   deterministic: true,
   usesModel: false,
   settings: HYBRID_SCHEMA,
-  run(request: RecallRequest, store: ClaimStorePort, ports?: MemoryPorts): RecallResult {
+  async run(request: RecallRequest, store: ClaimStorePort, ports?: MemoryPorts): Promise<RecallResult> {
     const settings = normalizeSettings(HYBRID_SCHEMA, request.settings)
+    const embeddingWeight = Number(settings['embeddingWeight'] ?? 1)
+    const minEmbeddingSimilarity = Number(settings['minEmbeddingSimilarity'] ?? 0.2)
     const evidenceWeight = Number(settings['evidenceWeight'] ?? 0.3)
     const recencyWeight = Number(settings['recencyWeight'] ?? 0.3)
     const halfLifeDays = Number(settings['halfLifeDays'] ?? 14)
@@ -404,6 +475,9 @@ export const hybridRecaller: MemoryRecaller = defineMemoryRecaller({
       .list({ scopeKey: request.scopeKey, states: ACTIVE_CLAIM_STATES })
       .filter((claim) => isClaimVisible(claim, request.scopeKey))
     if (claims.length === 0) return { hits: [], meta: { candidates: 0, queryTokens: queryTokens.length, queryEntities: queryEntities.size } }
+    const embeddingScores = ports?.embedding !== undefined && typeof ports.embedding.embed === 'function'
+      ? await hybridEmbeddingScores({ embedding: ports.embedding, query: request.query, claims })
+      : new Map<string, number>()
     const docTokens = new Map<Claim, Set<string>>()
     const df = new Map<string, number>()
     for (const claim of claims) {
@@ -416,7 +490,7 @@ export const hybridRecaller: MemoryRecaller = defineMemoryRecaller({
     }
     const total = Math.max(1, claims.length)
     const idf = (token: string): number => Math.log(1 + total / (1 + (df.get(token) ?? 0)))
-    interface Signals { lexical: number; evidence: number; recency: number; entity: number }
+    interface Signals { lexical: number; embedding: number; evidence: number; recency: number; entity: number }
     const signals = new Map<Claim, Signals>()
     let maxLexical = 0
     for (const claim of claims) {
@@ -437,22 +511,23 @@ export const hybridRecaller: MemoryRecaller = defineMemoryRecaller({
       let matchedEntities = 0
       for (const entity of queryEntities) if (claimEntities.has(entity)) matchedEntities += 1
       const entity = queryEntities.size > 0 ? matchedEntities / queryEntities.size : 0
-      signals.set(claim, { lexical, evidence, recency, entity })
+      const embedding = embeddingScores.get(String(claim.id ?? '')) ?? 0
+      signals.set(claim, { lexical, embedding, evidence, recency, entity })
       if (lexical > maxLexical) maxLexical = lexical
     }
     const scored: { claim: Claim; score: number; signals: RecallHit['signals'] }[] = []
     for (const claim of claims) {
       const signal = signals.get(claim)
       if (signal === undefined) continue
-      if (signal.lexical <= 0 && signal.entity <= 0) continue
+      if (signal.lexical <= 0 && signal.entity <= 0 && signal.embedding < minEmbeddingSimilarity) continue
       const lexicalNorm = maxLexical > 0 ? signal.lexical / maxLexical : 0
-      const rawScore = lexicalNorm + evidenceWeight * signal.evidence + recencyWeight * signal.recency + entityWeight * signal.entity
+      const rawScore = lexicalNorm + embeddingWeight * signal.embedding + evidenceWeight * signal.evidence + recencyWeight * signal.recency + entityWeight * signal.entity
       scored.push({
         claim,
         score: Math.max(1e-6, Math.round(rawScore * 1000) / 1000 || 0.001),
         signals: {
           lexical: signal.lexical,
-          embedding: 0,
+          embedding: signal.embedding,
           evidence: signal.evidence,
           recency: signal.recency,
           anchored: 0,
@@ -463,6 +538,31 @@ export const hybridRecaller: MemoryRecaller = defineMemoryRecaller({
     }
     scored.sort((a, b) => b.score - a.score || a.claim.id.localeCompare(b.claim.id))
     const limit = Math.max(1, Math.floor(request.limit ?? 5))
+    let reranked = false
+    if (ports?.rerank !== undefined && typeof ports.rerank.rerank === 'function' && scored.length > 1) {
+      try {
+        const result = await ports.rerank.rerank({
+          query: String(request.query ?? ''),
+          documents: scored.map((row) => String(row.claim.text || row.claim.support?.[0]?.quote || '')),
+          topK: Math.max(1, Math.min(limit * 2, scored.length)),
+        })
+        const rerankScores = hybridParseRerank(result)
+        if (rerankScores !== null) {
+          let maxAbs = 0
+          for (const value of rerankScores.values()) maxAbs = Math.max(maxAbs, Math.abs(value))
+          if (maxAbs > 0) {
+            for (const [index, value] of rerankScores.entries()) {
+              const row = scored[index]
+              if (row !== undefined) row.score = Math.max(1e-6, Math.round((row.score + 0.5 * hybridClamp01(value / maxAbs)) * 1000) / 1000 || 0.001)
+            }
+            scored.sort((a, b) => b.score - a.score || a.claim.id.localeCompare(b.claim.id))
+            reranked = true
+          }
+        }
+      } catch {
+        /* a rerank port failure must not break recall */
+      }
+    }
     const budget = typeof request.budgetTokens === 'number' && Number.isFinite(request.budgetTokens) ? request.budgetTokens : null
     const hits: RecallHit[] = []
     let used = 0
@@ -473,7 +573,17 @@ export const hybridRecaller: MemoryRecaller = defineMemoryRecaller({
       used += cost
       hits.push({ claim: hit.claim, score: hit.score, ...(hit.signals !== undefined ? { signals: hit.signals } : {}) })
     }
-    return { hits, meta: { candidates: claims.length, queryTokens: queryTokens.length, queryEntities: queryEntities.size } }
+    return {
+      hits,
+      meta: {
+        candidates: claims.length,
+        queryTokens: queryTokens.length,
+        queryEntities: queryEntities.size,
+        embeddingUsed: embeddingScores.size > 0,
+        embeddingScored: embeddingScores.size,
+        reranked,
+      },
+    }
   },
 })
 
