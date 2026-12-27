@@ -94,6 +94,13 @@ export function formatBootstrapCommand(command: string, args: readonly string[] 
   }).join(' ')
 }
 
+/** Fixed official uv installer command for the current platform. */
+function uvInstallCommand(): { command: string; args: readonly string[] } {
+  return IS_WINDOWS
+    ? { command: 'powershell', args: ['-ExecutionPolicy', 'ByPass', '-c', 'irm https://astral.sh/uv/install.ps1 | iex'] }
+    : { command: 'sh', args: ['-c', 'curl -LsSf https://astral.sh/uv/install.sh | sh'] }
+}
+
 /** Fixed-argv runner; .cmd/.bat on Windows goes through cmd.exe with explicit quoting. */
 export function createBootstrapExec(defaultTimeoutMs = 180_000): BootstrapExec {
   return async (spec) => {
@@ -227,7 +234,11 @@ const DEFINITIONS: Readonly<Record<string, BootstrapDefinition>> = {
       })
       const log = joinedLog(result)
       if (result.error?.startsWith('command not found') === true) {
-        return { state: 'needs-install', command: '安装 uv/uvx 后重试', message: 'uv/uvx 不可用', ...(log !== '' ? { log } : {}) }
+        const install = uvInstallCommand()
+        return {
+          state: 'needs-install', command: formatBootstrapCommand(install.command, install.args),
+          message: 'uv/uvx 不可用', install, ...(log !== '' ? { log } : {}),
+        }
       }
       if (exists(marker)) return { state: 'ready', ...(result.ok ? {} : { message: 'Serena 符号索引未完成，但项目配置已生成；MCP 仍可启动。' }), ...(log !== '' ? { log } : {}) }
       return { state: 'failed', message: 'Serena 命令结束但没有生成 .serena/project.yml', command: commandLine, ...(log !== '' ? { log } : {}) }
@@ -242,18 +253,19 @@ const DEFINITIONS: Readonly<Record<string, BootstrapDefinition>> = {
       const database = join(root, '.cocoindex_code', 'target_sqlite.db')
       const env = { COCOINDEX_DISABLE_USAGE_TRACKING: '1' }
       const uvxArgs = ['--from', 'cocoindex-code[full]==0.2.45', 'ccc']
-      const installHint = '安装 uv/uvx 后重试'
+      const uvInstall = uvInstallCommand()
+      const installHint = formatBootstrapCommand(uvInstall.command, uvInstall.args)
       if (!exists(settings)) {
         const init = await exec({ command: 'uvx', args: [...uvxArgs, 'init'], cwd: root, env, timeoutMs: 600_000, signal })
         const log = joinedLog(init)
-        if (init.error?.startsWith('command not found') === true) return { state: 'needs-install', message: 'uv/uvx 不可用', command: installHint }
+        if (init.error?.startsWith('command not found') === true) return { state: 'needs-install', message: 'uv/uvx 不可用', command: installHint, install: uvInstall }
         if (!init.ok) return { state: 'failed', message: init.timedOut ? 'CocoIndex Code 初始化超时' : 'CocoIndex Code 初始化失败', command: 'uvx --from cocoindex-code[full]==0.2.45 ccc init', ...(log !== '' ? { log } : {}) }
         if (!exists(settings)) return { state: 'failed', message: 'CocoIndex Code 初始化结束但没有生成 .cocoindex_code/settings.yml', command: 'uvx --from cocoindex-code[full]==0.2.45 ccc init' }
       }
       ensureGitignoreEntry(root, '.cocoindex_code/')
       const index = await exec({ command: 'uvx', args: [...uvxArgs, 'index'], cwd: root, env, timeoutMs: 900_000, signal })
       const log = joinedLog(index)
-      if (index.error?.startsWith('command not found') === true) return { state: 'needs-install', message: 'uv/uvx 不可用', command: installHint }
+      if (index.error?.startsWith('command not found') === true) return { state: 'needs-install', message: 'uv/uvx 不可用', command: installHint, install: uvInstall }
       if (!index.ok) {
         if (exists(database)) return { state: 'ready', message: 'CocoIndex Code 刷新失败，继续使用已有索引。', ...(log !== '' ? { log } : {}) }
         return { state: 'failed', message: index.timedOut ? 'CocoIndex Code 索引超时' : 'CocoIndex Code 索引失败', command: 'uvx --from cocoindex-code[full]==0.2.45 ccc index', ...(log !== '' ? { log } : {}) }
@@ -292,7 +304,10 @@ const DEFINITIONS: Readonly<Record<string, BootstrapDefinition>> = {
           signal,
         })
         const log = joinedLog(init)
-        if (init.error?.startsWith('command not found') === true) return { state: 'needs-install', message: 'uv/uvx 不可用', command: '安装 uv/uvx 后重试' }
+        if (init.error?.startsWith('command not found') === true) {
+          const install = uvInstallCommand()
+          return { state: 'needs-install', message: 'uv/uvx 不可用', command: formatBootstrapCommand(install.command, install.args), install }
+        }
         if (!init.ok) return { state: 'failed', message: init.timedOut ? 'sidegraph-init 超时' : 'sidegraph-init 失败', command: 'uvx --from sidegraph==0.41.0 --python 3.13 sidegraph-init --no-hooks --no-settings', ...(log !== '' ? { log } : {}) }
       }
       if (!exists(sidegraph) || !exists(graph)) return { state: 'failed', message: '没有找到 .sidegraph/ 或 graphify-out/graph.json，代码图谱尚未生成。' }

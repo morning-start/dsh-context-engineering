@@ -749,3 +749,21 @@ test('driver uses a context-supplied scoped skills registry for session provider
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('bootstrap missing uvx returns a platform-specific fixed install command', async () => {
+  const bootstrap = createProviderBootstrap({
+    exists: () => false,
+    exec: async () => ({ ok: false, code: -1, stdout: '', stderr: '', timedOut: false, error: 'command not found: uvx' }),
+  })
+  const progress = await bootstrap.ensure('serena', 'C:/uv-root')
+  assert.equal(progress.state, 'needs-install')
+  assert.ok(progress.install)
+  if (process.platform === 'win32') {
+    assert.equal(progress.install.command, 'powershell')
+    assert.match(progress.install.args.join(' '), /astral\.sh\/uv\/install\.ps1/)
+  } else {
+    assert.equal(progress.install.command, 'sh')
+    assert.match(progress.install.args.join(' '), /astral\.sh\/uv\/install\.sh/)
+  }
+  assert.match(progress.command, /astral\.sh/)
+})
