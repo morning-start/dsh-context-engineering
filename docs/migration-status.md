@@ -4,7 +4,7 @@
 
 | 领域 | 之前已迁移 | 本轮新增（样例） | 验证 | 仍未迁移 |
 |---|---|---|---|---|
-| 压缩 | `window-digest` 确定性折叠 | `user-constraint-first`（forge UCF 的 SDK 适配）；`failure-first-extractive`（forge FFE 的消息级适配）；`tool-output-compact`（forge TOC 的消息级适配）；`observation-masking`（forge OM 的消息级适配）；`goal-and-recent-decisions`（forge GRD）；`goal-failure-constraint`（forge GFC 的消息级适配）；`model-summary`（forge structured/hierarchical model-summary 族的简化模型摘要 + 确定性回退）；`structured-handoff`（SHS 的消息级迁移，逐字锚点 + 可选模型项 + fallback；见 0011）；`recoverable-cascade`（RC 的消息级迁移 + bookmark 持久化 + `context_restore`；见 0012）；`self-governing-context`（SGC 规则 planner 的消息级迁移；见 0013） | 压缩包测试 35 项（含 SHS 3 项、RC/restore 5 项、SGC 3 项）；UCF 预算/角色过滤；FFE/GFC 错误行优先/最近用户消息/样板行过滤；TOC 长工具输出关键行；OM 旧工具输出掩码/锚点；GRD 初始目标/最近助手决定；模型端口成功/缺失/失败回退；`compression:auto` 经 `contextCore.applyPreStep` 触发并追加 replace digest | self-governing-context-model、hierarchical tree 等 |
+| 压缩 | `window-digest` 确定性折叠 | `user-constraint-first`（forge UCF 的 SDK 适配）；`failure-first-extractive`（forge FFE 的消息级适配）；`tool-output-compact`（forge TOC 的消息级适配）；`observation-masking`（forge OM 的消息级适配）；`goal-and-recent-decisions`（forge GRD）；`goal-failure-constraint`（forge GFC 的消息级适配）；`model-summary`（forge structured/hierarchical model-summary 族的简化模型摘要 + 确定性回退）；`structured-handoff`（SHS 的消息级迁移，逐字锚点 + 可选模型项 + fallback；见 0011）；`recoverable-cascade`（RC 的消息级迁移 + bookmark 持久化 + `context_restore`；见 0012）；`self-governing-context`（SGC 规则 planner 的消息级迁移；见 0013）；`self-governing-context-model`（SGCM 模型 planner + 规则回退；见 0014） | 压缩包测试 37 项（含 SHS 3 项、RC/restore 5 项、SGC 3 项、SGCM 2 项）；UCF 预算/角色过滤；FFE/GFC 错误行优先/最近用户消息/样板行过滤；TOC 长工具输出关键行；OM 旧工具输出掩码/锚点；GRD 初始目标/最近助手决定；模型端口成功/缺失/失败回退；`compression:auto` 经 `contextCore.applyPreStep` 触发并追加 replace digest | hierarchical tree 等 |
 | 记忆 | `ruled-extractor`、`lexical-recall` | `user-constraint-extractive`（forge UCE）；`user-model-evidence-extraction`（forge MEE）；`rule-recency-recall`（forge RPR 的 claim 时间戳适配）；`evidence-consensus-recall`（forge ECR）；`hybrid-recall`（forge HR 的可用信号子集）；`intent-aware-recall`（forge IAR）；`tiered-verified-recall`（forge TVR 的验证标记）；`graph-anchored-recall`（forge GAR）；Host model port 与 service ports 接线；MEE 自动提取输入加入 assistant 与 tool call/result | 记忆包测试 24 项；问句/引用过滤；quote 必须来自引用消息；模型输出校验；RPR 排除 antipattern、新近优先；ECR 多出处/语义状态加权；HR 路径实体召回；IAR 意图重排；TVR 缺失实体/candidate 标记；GAR 图锚定与无图回退；`RecallHit.signals/intentSignals/verification` 与 `RecallRequest.graph` 契约；MEE turn-stopping 事件输入测试；自动召回按配置 scope/limit/priority 注入 | Hybrid 的 embedding/rerank/链接传播信号；TVR 的宿主原文证据取回；reconcile/consolidate 等写侧流程 |
 | Provider | MCP 驱动、内置清单、空闲回收；上一轮的 skills 驱动（SKILL.md / 已存在技能名） | 启动时机修正：激活与 `agent/created` 不再挂载 MCP，仅在 `agent/pre-step` 的 enter 决策懒启动；被拒绝步骤不启动；定时 `idleSweep` 回收 | provider 测试 12 项；新增 boot 不挂载、拒绝步骤不挂载断言；沙盒 headless skills E2E 已通过 | 旧工程的 tools.deny / 会话级工具管线、bootstrap、direct runtime 等细节 |
 | 工具输出 | Hook 截断、Context Mode 外置 | 新增 `tool-output-sdk`：单结果 interceptor 契约/校验/失败隔离包装；运行时管线改为复用 SDK 类型与运行包装 | tool-output-sdk 测试 4 项；tool-output 测试 11 项 | lighten context-mode 的会话级工具管线与其余 hook 行为 |
@@ -61,14 +61,14 @@
 - [0011](design/0011-structured-handoff.md)：从 forge 迁入 SHS 的 message-level 版本（`structured-handoff`，experimental）。无需 session state/bookmark restore，复用现有 `CompressionPorts.model`：确定性 goal / constraint / failure / decision / user 逐字锚点 + 可选模型 JSON 概括句（quote 必须为原消息子串才保留 true）；模型不可用/非 JSON/异常/modelItems=false 退回纯锚点；按 role rank + token 预算裁剪。
 - 新 schema（5 项）自动进入 0010 详情表单；中文 UI 元数据补充。默认仍为 GFC/HR/UCE；压缩内置算法 8→9、总算法 18→19，实验组 2→3。
 - 验证：build / typecheck / **118 tests** 通过；plugin/project checks 通过；沙盒 CDP：`cards=19`、实验组 3，SHS 卡/详情正常，per-alg 4 number + 1 boolean，`modelItems true→false` 保存回读 `algorithmSettingsById.structured-handoff.modelItems=false`，reset 回 true；既有 GFC/HR/UCE、自动保存、失败回滚、Provider 多选、设置页与滚轮回归，`Runtime.exceptionThrown=[]`。
-- 仍未迁移：HS（session state 摘要树/重注入）、SGCM（SGC 的模型 planner）、memory embedding/rerank/consolidate、Provider direct runtime/tools.deny、lighten 会话级工具管线等。
+- 仍未迁移：HS（session state 摘要树/重注入）、memory embedding/rerank/consolidate、Provider direct runtime/tools.deny、lighten 会话级工具管线等。
 
 ## 迁移 self-governing-context（2026-12-27）
 
 - [0013](design/0013-self-governing-context.md)：从 forge 迁入 SGC 规则 planner 的 message-level 版本（`self-governing-context`，experimental，deterministic）。turn 由 user message 起始；tool 由 `isToolMessage` 识别；按最近窗口 fold / mask / prune，重复归一化工具文本剪掉旧对象；goal/constraint/failure/user/decision 锚点 + bookmarks；`keepSkillObjects` 保留 schema 兼容，但当前 message 契约没有 skill event。
 - 新 schema 10 项（7 number + 3 boolean）自动进入详情；中文 UI 元数据补齐。默认仍 GFC/HR/UCE；压缩内置算法 10→11、总算法 20→21，实验组 4→5，tags 61→64。
 - 验证：build / typecheck / **126 tests** 通过；plugin/project checks；compression 35 pass（SGC 默认动作/重复剪枝/bookmarks、三开关、SGC session + 共享 restore）；沙盒 CDP：21 卡、实验 5、21 select/detail zones，SGC 详情 7 number + 3 switch，`keepRecentTurns 2→1` 与 `foldOldTurns true→false` 保存回读、reset 恢复，`Runtime.exceptionThrown=[]`。
-- 仍未迁移：SGCM（模型 planner）、HS（session state 摘要树/重注入）、memory embedding/rerank/consolidate、Provider direct runtime/tools.deny、lighten 会话级工具管线等。
+- 仍未迁移：HS（session state 摘要树/重注入）、memory embedding/rerank/consolidate、Provider direct runtime/tools.deny、lighten 会话级工具管线等。
 
 ## 迁移 recoverable-cascade + context_restore（2026-12-27）
 
@@ -76,4 +76,11 @@
 - 新增 `FileCompressionBookmarkStore`（`<DSH_HOME>/context-suite/compression/bookmarks.json`）与 service `restoreBookmark(sessionId, seq)`；仅在 surface 替换成功后持久化被 bookmark 的完整原文，失败 / 净节省不足不落盘；原文不进 digest。
 - 新增 `context_restore` 工具（seq 或 bookmark id；只读/幂等），返回 `{ok,seq,role,bookmark,text}`；失败 envelope 含 missing-seq / invalid-seq / invalid-bookmark / bookmark-seq-mismatch / no-session / not-found。
 - 验证：build / typecheck / **123 tests** 通过；plugin/project checks；沙盒 CDP：20 张算法卡（压缩 10 / 实验 4），RC 详情 7 个 number，`keepRecentToolEvents 2→1→reset 2` 保存回读；headless mock 真实触发 RC 自动压缩，模型调用 `context_restore {"seq":16}`，tool message 返回 2200 字符原文（200 次 `mock reply `），bookmark 文件已落盘；既有回归 `Runtime.exceptionThrown=[]`。
-- 仍未迁移：HS（session state 摘要树/重注入）、SGCM（SGC 的模型 planner）、memory embedding/rerank/consolidate、Provider direct runtime/tools.deny、lighten 会话级工具管线等。
+- 仍未迁移：HS（session state 摘要树/重注入）、memory embedding/rerank/consolidate、Provider direct runtime/tools.deny、lighten 会话级工具管线等。
+
+## 迁移 self-governing-context-model（2026-12-27）
+
+- [0014](design/0014-self-governing-context-model.md)：从 forge 迁入 SGCM 模型 planner（`self-governing-context-model`，experimental，usesModel=true）。复用 SGC 的对象快照/渲染/bookmark；先规则 planner 为 fallback，再把最近 `maxPlanObjects` 个 turn/tool 对象发给模型，接受合法的 keep/fold/mask/prune；最新 turn/tool 与各类至少一个 keep 受保护；无模型/异常/非 JSON/无有效动作回退规则版。
+- 设置 = SGC 的 10 项 + `useModelPlanner`（bool, default true）+ `maxPlanObjects`（1–80, default 24）；UI 中文卡与两个标签补充，详情自动 8 number + 4 boolean。默认仍 GFC/HR/UCE；压缩算法 11→12、总算法 21→22、实验组 5→6、tags 64→67。
+- 验证：build / typecheck / **128 tests** 通过；compression 37 pass（SGCM 接受合法动作/安全阀保护最新 tool、5 种回退路径）；沙盒 CDP：22 卡、实验 6、22 select/detail zones，SGCM 详情 8 number + 4 switch，`maxPlanObjects 24→12`、`useModelPlanner true→false` 保存回读、reset 恢复，`Runtime.exceptionThrown=[]`。
+- 仍未迁移：HS（session state 摘要树/重注入）、memory embedding/rerank/consolidate、Provider direct runtime/tools.deny、lighten 会话级工具管线等。

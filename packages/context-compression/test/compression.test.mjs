@@ -21,6 +21,7 @@ import {
   modelSummaryAlgorithm,
   recoverableCascadeAlgorithm,
   selfGoverningContextAlgorithm,
+  selfGoverningContextModelAlgorithm,
   structuredHandoffAlgorithm,
   observationMaskingAlgorithm,
   planSurfaceReplacement,
@@ -337,6 +338,101 @@ test('self-governing-context honors foldOldTurns=false, maskOldTools=false and p
   assert.equal(result.meta.stats.objects.turns, 2)
 })
 
+test('self-governing-context-model applies valid model actions and protects the latest tool object', async () => {
+  const input = [
+    { seq: 1, role: 'user', text: 'Plan the migration. Must keep the API stable.' },
+    { seq: 2, role: 'assistant', text: 'We planned the older approach.' },
+    { seq: 3, role: 'tool', text: 'search results: archived duplicate details' },
+    { seq: 4, role: 'user', text: 'Please continue with the migration.' },
+    { seq: 5, role: 'tool', text: 'Error: tests failed in migration.test.ts' },
+    { seq: 6, role: 'assistant', text: 'We chose a staged rollout.' },
+    { seq: 7, role: 'user', text: 'One final question.' },
+    { seq: 8, role: 'tool', text: 'search results: archived duplicate details' },
+  ]
+  const calls = []
+  const result = await selfGoverningContextModelAlgorithm.run({
+    sessionId: 's',
+    messages: input,
+    settings: { maxPlanObjects: 12, maxLinesPerTool: 2, maxBookmarks: 10, budgetTokens: 2000 },
+  }, {
+    model: {
+      complete: async (prompt) => {
+        calls.push(prompt)
+        return JSON.stringify({
+          actions: [
+            { id: 'turn-1', action: 'fold' },
+            { id: 'turn-4', action: 'keep' },
+            { id: 'tool-8', action: 'mask' },
+            { id: 'tool-5', action: 'keep' },
+            { id: 'tool-3', action: 'prune' },
+            { id: 'tool-999', action: 'keep' },
+            { id: 'turn-1', action: 'mask' },
+          ],
+        })
+      },
+    },
+  })
+  assert.match(result.digest, /^\[context-compression · self-governing-context-model\]/)
+  assert.match(calls[0].system, /turn 只可用 keep\/fold；tool 可用 keep\/mask\/prune/)
+  assert.match(calls[0].user, /"id": "tool-8"/)
+  const planner = result.meta.stats.planner
+  assert.equal(planner.modelUsed, true)
+  assert.equal(planner.fallback, false)
+  assert.equal(planner.reason, 'applied')
+  assert.equal(planner.accepted, 5)
+  assert.equal(planner.ignored, 2)
+  assert.equal(planner.protected, 1)
+  assert.equal(planner.objectsTotal, 6)
+  assert.equal(planner.objectsSent, 6)
+  assert.equal(result.meta.stats.actions.keptToolObjects, 2)
+  assert.equal(result.meta.stats.actions.foldedTurns, 1)
+  assert.equal(result.meta.stats.actions.prunedDuplicates, 1)
+  assert.ok(result.meta.bookmarks.some((bookmark) => bookmark.seq === 8))
+})
+
+test('self-governing-context-model falls back to the rule planner when disabled, unavailable, invalid or without valid actions', async () => {
+  const input = [
+    { seq: 1, role: 'user', text: 'Start the task.' },
+    { seq: 2, role: 'tool', text: 'search results: old details' },
+    { seq: 3, role: 'user', text: 'Continue the task.' },
+  ]
+  let disabledCalls = 0
+  const disabled = await selfGoverningContextModelAlgorithm.run(
+    { sessionId: 's', messages: input, settings: { useModelPlanner: false } },
+    { model: { complete: async () => { disabledCalls += 1; return '{}' } } },
+  )
+  assert.equal(disabledCalls, 0)
+  assert.equal(disabled.meta.stats.planner.reason, 'disabled')
+  assert.equal(disabled.meta.stats.planner.fallback, true)
+  assert.match(disabled.digest, /^\[context-compression · self-governing-context-model\]/)
+
+  const unavailable = await selfGoverningContextModelAlgorithm.run({ sessionId: 's', messages: input }, {})
+  assert.equal(unavailable.meta.stats.planner.reason, 'no-model')
+
+  const invalid = await selfGoverningContextModelAlgorithm.run(
+    { sessionId: 's', messages: input },
+    { model: { complete: async () => 'not json' } },
+  )
+  assert.equal(invalid.meta.stats.planner.reason, 'model-output-not-json')
+  assert.equal(invalid.meta.stats.planner.fallback, true)
+
+  const noValid = await selfGoverningContextModelAlgorithm.run(
+    { sessionId: 's', messages: input },
+    { model: { complete: async () => JSON.stringify({ actions: [{ id: 'tool-999', action: 'keep' }] }) } },
+  )
+  assert.equal(noValid.meta.stats.planner.reason, 'no-valid-actions')
+  assert.equal(noValid.meta.stats.planner.ignored, 1)
+  assert.equal(noValid.meta.stats.planner.fallback, true)
+
+  const failed = await selfGoverningContextModelAlgorithm.run(
+    { sessionId: 's', messages: input },
+    { model: { complete: async () => { throw new Error('model down') } } },
+  )
+  assert.equal(failed.meta.stats.planner.reason, 'model-error')
+  assert.match(failed.meta.stats.planner.error, /model down/)
+  assert.equal(failed.meta.stats.planner.fallback, true)
+})
+
 test('file bookmark store round-trips original texts across instances', () => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-compression-bookmarks-'))
   try {
@@ -590,7 +686,7 @@ test('engine: success, empty digest, unknown seqs and the automatic plan', async
 test('service registers built-ins, claims the compression writer, and the plugin row provides the service', () => {
   const core = createContextCore()
   const service = createCompressionService({ core })
-  assert.deepEqual(service.listAlgorithms().map((a) => a.id), ['window-digest', 'user-constraint-first', 'failure-first-extractive', 'tool-output-compact', 'observation-masking', 'goal-and-recent-decisions', 'goal-failure-constraint', 'model-summary', 'structured-handoff', 'recoverable-cascade', 'self-governing-context'])
+  assert.deepEqual(service.listAlgorithms().map((a) => a.id), ['window-digest', 'user-constraint-first', 'failure-first-extractive', 'tool-output-compact', 'observation-masking', 'goal-and-recent-decisions', 'goal-failure-constraint', 'model-summary', 'structured-handoff', 'recoverable-cascade', 'self-governing-context', 'self-governing-context-model'])
   const claim = service.claimWriter('s1')
   assert.equal(claim.ok, true)
   const conflict = core.writers.acquire('compression', 'another-plugin', { sessionId: 's1' })

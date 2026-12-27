@@ -1395,13 +1395,15 @@ function sgcSnapshot(messages: readonly CompressionRequest['messages'][number][]
   return { users, assistants, tools, turns, duplicateSeqs }
 }
 
+interface SgcPlan {
+  readonly turnAction: ReadonlyMap<string, 'keep' | 'fold'>
+  readonly toolAction: ReadonlyMap<number, 'keep' | 'mask' | 'prune'>
+}
+
 function sgcPlan(
   snapshot: ReturnType<typeof sgcSnapshot>,
   settings: Readonly<Record<string, unknown>>,
-): {
-  readonly turnAction: ReadonlyMap<string, 'keep' | 'fold'>
-  readonly toolAction: ReadonlyMap<number, 'keep' | 'mask' | 'prune'>
-} {
+): SgcPlan {
   const keepRecentTurns = Number(settings['keepRecentTurns'] ?? 2)
   const keepRecentTools = Number(settings['keepRecentToolObjects'] ?? 2)
   const foldOldTurns = settings['foldOldTurns'] !== false
@@ -1443,16 +1445,26 @@ export const selfGoverningContextAlgorithm: CompressionAlgorithm = defineCompres
   usesModel: false,
   settings: SGC_SCHEMA,
   run(request: CompressionRequest): CompressionResult {
-    const settings = normalizeSettings(SGC_SCHEMA, request.settings)
+    return runSgcWithPlan({ messages: request.messages, settings: request.settings })
+  },
+})
+
+function runSgcWithPlan(input: {
+  readonly messages: readonly CompressionRequest['messages'][number][]
+  readonly settings?: Readonly<Record<string, unknown>> | undefined
+  readonly plan?: SgcPlan
+  readonly headerId?: string
+}): CompressionResult {
+    const settings = normalizeSettings(SGC_SCHEMA, input.settings)
     const quoteChars = Number(settings['maxQuoteChars'] ?? 200)
     const maxLines = Number(settings['maxLinesPerTool'] ?? 3)
     const maxBookmarks = Number(settings['maxBookmarks'] ?? 24)
     const budgetTokens = Number(settings['budgetTokens'] ?? 500)
-    const messages = [...request.messages].sort((a, b) => a.seq - b.seq)
+    const messages = [...input.messages].sort((a, b) => a.seq - b.seq)
     if (messages.length === 0) return { digest: '', replacedSeqs: [], keptSeqs: [], meta: { foldedCount: 0 } }
     const snapshot = sgcSnapshot(messages)
     const { users, assistants, tools, turns } = snapshot
-    const { turnAction, toolAction } = sgcPlan(snapshot, settings)
+    const { turnAction, toolAction } = input.plan ?? sgcPlan(snapshot, settings)
     const recentTurns = turns.filter((turn) => turnAction.get(turn.id) === 'keep')
     const oldTurns = turns.filter((turn) => turnAction.get(turn.id) === 'fold')
     const oldTurnSeqs = new Set(oldTurns.flatMap((turn) => turn.seqs))
@@ -1571,11 +1583,256 @@ export const selfGoverningContextAlgorithm: CompressionAlgorithm = defineCompres
     }
     if (kept.length === 0 && bookmarks.length === 0) return { digest: '', replacedSeqs: [], keptSeqs: [], meta }
     const digest = [
-      `[context-compression · self-governing-context] kept ${kept.length} item(s); bookmarks ${bookmarks.length}; objects ${stats.objects.total}; dropped ${droppedCount}. Use context_restore with a bookmark seq to recover the original message.`,
+      `[context-compression · ${input.headerId ?? 'self-governing-context'}] kept ${kept.length} item(s); bookmarks ${bookmarks.length}; objects ${stats.objects.total}; dropped ${droppedCount}. Use context_restore with a bookmark seq to recover the original message.`,
       rcRenderItems(kept),
       rcRenderBookmarksLine(bookmarks),
     ].filter((part) => part !== '').join('\n')
     return { digest, replacedSeqs: messages.map((message) => message.seq), meta }
+}
+
+const SGC_MODEL_SCHEMA = {
+  fields: {
+    ...SGC_SCHEMA.fields,
+    useModelPlanner: { type: 'boolean' as const, default: true, description: 'Let the model propose object actions when a model is available; when false only the deterministic planner runs.' },
+    maxPlanObjects: { type: 'number' as const, default: 24, min: 1, max: 80, description: 'Maximum newest objects sent to the model planner.' },
+  },
+}
+
+interface SgcObjectRow {
+  readonly id: string
+  readonly kind: 'turn' | 'tool'
+  readonly startSeq?: number
+  readonly endSeq?: number
+  readonly seq?: number
+  readonly defaultAction: string
+  readonly duplicate?: boolean
+  readonly preview: string
+}
+
+function sgcPlanObjects(
+  snapshot: ReturnType<typeof sgcSnapshot>,
+  fallback: SgcPlan,
+  maxObjects: number,
+  quoteChars: number,
+): SgcObjectRow[] {
+  const turns: SgcObjectRow[] = snapshot.turns.map((turn) => {
+    const user = snapshot.users.find((message) => message.seq === turn.userSeq)
+    return {
+      id: turn.id,
+      kind: 'turn',
+      startSeq: turn.startSeq,
+      endSeq: turn.endSeq,
+      defaultAction: fallback.turnAction.get(turn.id) ?? 'keep',
+      preview: user === undefined ? '' : quoteLineOf(user.text, quoteChars),
+    }
+  })
+  const tools: SgcObjectRow[] = snapshot.tools.map((message) => ({
+    id: `tool-${message.seq}`,
+    kind: 'tool',
+    seq: message.seq,
+    defaultAction: fallback.toolAction.get(message.seq) ?? 'keep',
+    duplicate: snapshot.duplicateSeqs.has(message.seq),
+    preview: clipChars(normalizeQuoteText(message.text), 180),
+  }))
+  return [...turns, ...tools]
+    .sort((a, b) => Number(a.startSeq ?? a.seq ?? 0) - Number(b.startSeq ?? b.seq ?? 0))
+    .slice(-Math.max(1, maxObjects))
+}
+
+function sgcModelSystemPrompt(): string {
+  return [
+    '你是上下文生命周期规划器。给定对象列表，为每个对象选择动作：',
+    '- keep：保留在活跃上下文。',
+    '- fold：只保留目标/约束/失败/决定等锚点，其余进入可恢复 sidecar。',
+    '- mask：不在活跃上下文展开，保留 bookmark 以便 context_restore 取回。',
+    '- prune：重复或噪声对象，保留 bookmark 但不进入活跃上下文。',
+    '只输出 JSON：{"actions":[{"id":"...","action":"keep|fold|mask|prune","reason":"..."}]}。',
+    'turn 只可用 keep/fold；tool 可用 keep/mask/prune。',
+    '可以省略对象（省略即用 defaultAction）。不要编造 id，不要输出解释或 markdown 代码块。',
+  ].join('\n')
+}
+
+function sgcParseModelPlan(text: string): unknown[] | null {
+  const raw = String(text ?? '').replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim()
+  if (raw === '') return null
+  const parse = (value: string): unknown | null => {
+    try {
+      return JSON.parse(value) as unknown
+    } catch {
+      return null
+    }
+  }
+  let parsed = parse(raw)
+  if (parsed === null) {
+    const start = raw.indexOf('{')
+    const end = raw.lastIndexOf('}')
+    if (start < 0 || end <= start) return null
+    parsed = parse(raw.slice(start, end + 1))
+  }
+  if (Array.isArray(parsed)) return parsed
+  if (parsed !== null && typeof parsed === 'object') {
+    const actions = (parsed as Record<string, unknown>)['actions']
+    if (Array.isArray(actions)) return actions
+  }
+  return null
+}
+
+function sgcApplyModelPlan(
+  rawActions: readonly unknown[],
+  snapshot: ReturnType<typeof sgcSnapshot>,
+  base: SgcPlan,
+): {
+  readonly plan: SgcPlan
+  readonly accepted: readonly { readonly id: string; readonly action: string }[]
+  readonly ignored: number
+  readonly protected: number
+} {
+  const allowed = {
+    turn: new Set(['keep', 'fold']),
+    tool: new Set(['keep', 'mask', 'prune']),
+  }
+  const turnIds = new Set(snapshot.turns.map((turn) => turn.id))
+  const toolIds = new Map(snapshot.tools.map((message) => [`tool-${message.seq}`, message.seq]))
+  const turnAction = new Map(base.turnAction)
+  const toolAction = new Map(base.toolAction)
+  const accepted: { id: string; action: string }[] = []
+  let ignored = 0
+  for (const candidate of rawActions) {
+    if (candidate === null || typeof candidate !== 'object' || Array.isArray(candidate)) {
+      ignored += 1
+      continue
+    }
+    const row = candidate as Record<string, unknown>
+    const id = String(row['id'] ?? '').trim()
+    const action = String(row['action'] ?? '').trim().toLowerCase()
+    if (id === '' || action === '') {
+      ignored += 1
+      continue
+    }
+    if (turnIds.has(id) && allowed.turn.has(action)) {
+      turnAction.set(id, action as 'keep' | 'fold')
+      accepted.push({ id, action })
+    } else if (toolIds.has(id) && allowed.tool.has(action)) {
+      toolAction.set(toolIds.get(id) as number, action as 'keep' | 'mask' | 'prune')
+      accepted.push({ id, action })
+    } else {
+      ignored += 1
+    }
+  }
+  let protectedCount = 0
+  const protectTurn = (): void => {
+    const latest = snapshot.turns.at(-1)?.id
+    if (latest === undefined) return
+    if (turnAction.get(latest) !== 'keep') {
+      turnAction.set(latest, 'keep')
+      protectedCount += 1
+    }
+  }
+  const protectTool = (): void => {
+    const latest = snapshot.tools.at(-1)?.seq
+    if (latest === undefined) return
+    if (toolAction.get(latest) !== 'keep') {
+      toolAction.set(latest, 'keep')
+      protectedCount += 1
+    }
+  }
+  protectTurn()
+  protectTool()
+  if (![...turnAction.values()].some((action) => action === 'keep')) protectTurn()
+  if (![...toolAction.values()].some((action) => action === 'keep')) protectTool()
+  return { plan: { turnAction, toolAction }, accepted, ignored, protected: protectedCount }
+}
+
+export const selfGoverningContextModelAlgorithm: CompressionAlgorithm = defineCompressionAlgorithm({
+  id: 'self-governing-context-model',
+  version: 1,
+  title: 'Self-governing context (model planner)',
+  description: 'Lets an optional model choose keep/fold/mask/prune for turn and tool objects, validates the plan against real objects and protects the latest objects; falls back to the deterministic SGC planner.',
+  lifecycle: {
+    stage: 'experimental',
+    since: '0.1.0',
+    replacedBy: null,
+    removeAfter: null,
+    note: 'Self-GC 的模型 planner 版本；模型只选对象动作，原文仍由 SGC 渲染与 context_restore 恢复，模型不可用时回退规则版。',
+  },
+  deterministic: false,
+  usesModel: true,
+  settings: SGC_MODEL_SCHEMA,
+  async run(request: CompressionRequest, ports?: CompressionPorts): Promise<CompressionResult> {
+    const settings = normalizeSettings(SGC_MODEL_SCHEMA, request.settings)
+    const quoteChars = Number(settings['maxQuoteChars'] ?? 200)
+    const maxObjects = Number(settings['maxPlanObjects'] ?? 24)
+    const messages = [...request.messages].sort((a, b) => a.seq - b.seq)
+    const snapshot = sgcSnapshot(messages)
+    const basePlan = sgcPlan(snapshot, settings)
+    const useModel = settings['useModelPlanner'] !== false && ports?.model !== undefined
+    let plan = basePlan
+    let planner: {
+      mode: 'rules' | 'model'
+      modelUsed: boolean
+      fallback: boolean
+      reason: string
+      accepted: number
+      ignored: number
+      protected: number
+      objectsTotal: number
+      objectsSent: number
+      actions: readonly { readonly id: string; readonly action: string }[]
+      error?: string
+    } = {
+      mode: 'rules',
+      modelUsed: false,
+      fallback: true,
+      reason: settings['useModelPlanner'] === false ? 'disabled' : 'no-model',
+      accepted: 0,
+      ignored: 0,
+      protected: 0,
+      objectsTotal: snapshot.turns.length + snapshot.tools.length,
+      objectsSent: 0,
+      actions: [],
+    }
+    if (useModel) {
+      const objects = sgcPlanObjects(snapshot, basePlan, maxObjects, quoteChars)
+      planner = { ...planner, mode: 'model', reason: 'requested', objectsSent: objects.length }
+      try {
+        const raw = await (ports as CompressionPorts).model!.complete({
+          system: sgcModelSystemPrompt(),
+          user: `对象列表（JSON）：\n${JSON.stringify({ objects }, null, 2)}`,
+          maxTokens: 700,
+        })
+        const actions = sgcParseModelPlan(String(raw ?? ''))
+        if (actions === null) {
+          planner = { ...planner, reason: 'model-output-not-json' }
+        } else {
+          const applied = sgcApplyModelPlan(actions, snapshot, basePlan)
+          if (applied.accepted.length === 0) {
+            planner = { ...planner, reason: 'no-valid-actions', ignored: applied.ignored, protected: applied.protected }
+          } else {
+            plan = applied.plan
+            planner = {
+              ...planner,
+              modelUsed: true,
+              fallback: false,
+              reason: 'applied',
+              accepted: applied.accepted.length,
+              ignored: applied.ignored,
+              protected: applied.protected,
+              actions: applied.accepted,
+            }
+          }
+        }
+      } catch (caught) {
+        planner = { ...planner, reason: 'model-error', error: (caught instanceof Error ? caught.message : String(caught)).slice(0, 200) }
+      }
+    }
+    const ruleSettings: Record<string, unknown> = {}
+    for (const key of Object.keys(SGC_SCHEMA.fields)) {
+      if (key in settings) ruleSettings[key] = settings[key]
+    }
+    const result = runSgcWithPlan({ messages, settings: ruleSettings, plan, headerId: 'self-governing-context-model' })
+    const meta = (result.meta ?? {}) as Record<string, unknown>
+    const stats = (meta['stats'] ?? {}) as Record<string, unknown>
+    return { ...result, meta: { ...meta, stats: { ...stats, planner } } }
   },
 })
 
@@ -1591,4 +1848,5 @@ export const BUILTIN_COMPRESSION_ALGORITHMS: readonly CompressionAlgorithm[] = O
   structuredHandoffAlgorithm,
   recoverableCascadeAlgorithm,
   selfGoverningContextAlgorithm,
+  selfGoverningContextModelAlgorithm,
 ])

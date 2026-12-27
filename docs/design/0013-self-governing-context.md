@@ -3,7 +3,7 @@
 - 日期：2026-12-27
 - 状态：已实现并在沙盒验证
 - 触发：用户「继续完成迁移，每迁移一个，提交一个」，承接 [migration-status](../migration-status.md) 的剩余压缩算法清单。
-- 关系：在 [0012](0012-recoverable-cascade.md) 之后新增第 11 个压缩算法 / 第 21 张算法卡；复用 0010 的逐算法 schema 表单，以及 0012 的 bookmark store 与 `context_restore`。本次只迁移 SGC（规则 planner），SGCM（模型 planner）与 HS 仍未迁。
+- 关系：在 [0012](0012-recoverable-cascade.md) 之后新增第 11 个压缩算法 / 第 21 张算法卡；复用 0010 的逐算法 schema 表单，以及 0012 的 bookmark store 与 `context_restore`。本文记录 SGC（规则 planner）；SGCM（模型 planner）已由 [0014](0014-self-governing-context-model.md) 迁移，HS 仍未迁。
 
 ## 1. 选择理由与范围
 
@@ -107,7 +107,7 @@ digest 头：
 
 ## 8. 已知边界 / 后续
 
-- 只迁规则版 SGC，未迁 `self-governing-context-model`（SGCM，模型 planner）与 HS（session state 摘要树/重注入）。
+- 本文只迁规则版 SGC；`self-governing-context-model`（SGCM，模型 planner）已由 [0014](0014-self-governing-context-model.md) 迁移，HS（session state 摘要树/重注入）仍未迁。
 - message 契约没有 skill event，`keepSkillObjects` 只是兼容 schema；skill 对象/锚点在本实现中为空。
 - `quoted` 仅在 meta 诊断；digest 仍是文本 + bookmarks。
 - 未在真实模型下评估 SGC 对象动作选择质量；本轮用确定性单测 + UI 实测 + 共享 restore 链路测试。

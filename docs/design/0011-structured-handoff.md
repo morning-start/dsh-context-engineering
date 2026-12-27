@@ -77,6 +77,6 @@ Forge 里 SHS 被标记 deprecated（replacedBy HS），但 Suite 尚未迁 HS�
 ## 5. 已知边界 / 剩余
 
 - 只迁了 SHS 的 message-level 版本：原 forge 的 `quoted:true` item 校验/结构化摘要数组/DigestMessage JSON 在 Suite 里压缩为文本 digest + meta.items；`quoted` 不直接显示在 digest 正文。
-- HS 的摘要树/跨次压缩 session state/重注入、SGCM 的模型 planner 仍未迁移；RC 的 bookmark/`context_restore` 已于 [0012](0012-recoverable-cascade.md) 迁移，SGC 规则版于 [0013](0013-self-governing-context.md) 迁移。
+- HS 的摘要树/跨次压缩 session state/重注入仍未迁移；RC 的 bookmark/`context_restore` 已于 [0012](0012-recoverable-cascade.md) 迁移，SGC 规则版于 [0013](0013-self-governing-context.md) 迁移，SGCM 模型 planner 于 [0014](0014-self-governing-context-model.md) 迁移。
 - 没有真实模型下对 SHS 摘要质量做评估；沙盒测试用 deterministic fallback 与伪模型端口。
 - SHS 仍是 experimental，不抢默认；没有为此加新的 UI 提醒文案（沿用 lifecycle badge）。

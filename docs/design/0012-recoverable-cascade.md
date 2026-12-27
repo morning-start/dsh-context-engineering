@@ -101,5 +101,5 @@ Forge 源：`dsh-context-forge/algorithms/compression-recoverable-cascade.mjs` +
 - 仍只迁了 RC 的 message-level 版本：没有 forge 的 skill 事件识别/Skill 锚点；bookmark kind 用简化角色+关键字检测；`quoted` 仅用于诊断，digest 正文仍是文本。
 - `bookmarks.json` 没有 TTL/自动清理，会随压缩会话增长；`seq` 只在当前 sessionId 下有效。`context_restore` 返回完整原文给调用方，这是工具本意；使用方需遵守本地 DSH_HOME 的访问边界。
 - 持久化失败目前不会回滚已替换的 surface（`save` 返回 false 仅吞掉，不改变压缩成功结果）；后续可记录 warning / 将失败暴露到运行记录。
-- 未迁 HS（session state 摘要树/重注入）、SGCM、memory embedding/rerank/consolidate、provider direct runtime/tools.deny、lighten 会话级工具管线；SGC 规则版已于 [0013](0013-self-governing-context.md) 迁移。
+- 未迁 HS（session state 摘要树/重注入）、memory embedding/rerank/consolidate、provider direct runtime/tools.deny、lighten 会话级工具管线；SGC 规则版已于 [0013](0013-self-governing-context.md) 迁移，SGCM 模型 planner 于 [0014](0014-self-governing-context-model.md) 迁移。
 - 未在真实模型上评测 RC 的关键行/书签质量；本轮验证用确定性 mock 模型 + 真实 headless tool 链。
