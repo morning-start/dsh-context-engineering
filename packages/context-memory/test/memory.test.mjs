@@ -685,6 +685,78 @@ test('tiered verified recall flags missing entity and candidate claims but keeps
   assert.equal(disabled.meta.verification.needs, 0)
 })
 
+test('TVR recall injection attaches cited raw evidence or marks it as needing verification', async () => {
+  const core = createContextCore({ config: { injectionBudgetTokens: 3000 } })
+  const service = createMemoryService({
+    core,
+    config: { recallerId: 'tiered-verified-recall', recallBudgetTokens: 3000 },
+  })
+  try {
+    service.remember({
+      text: '修复构建失败',
+      kind: 'fact',
+      support: [{ episode: 'ep', seq: 2, quote: '修复构建失败' }],
+      state: 'candidate',
+    })
+    const found = await service.recallInjection(
+      '修复 src/app.ts 崩溃',
+      '*',
+      's1',
+      new Map([[2, '原始证据：src/app.ts 的解析会因空指针崩溃，需要先检查配置。']]),
+    )
+    assert.ok(found)
+    const foundText = found.message.content[0].text
+    assert.match(foundText, /原文证据 seq=2/)
+    assert.match(foundText, /src\/app\.ts 的解析会因空指针崩溃/)
+    assert.deepEqual(found.message.source.evidenceSeqs, [2])
+
+    const missing = await service.recallInjection('修复 src/app.ts 崩溃', '*', 's1', new Map())
+    assert.ok(missing)
+    assert.match(missing.message.content[0].text, /需要核对原文/)
+    assert.match(missing.message.content[0].text, /seq=2/)
+    assert.deepEqual(missing.message.source.evidenceSeqs, [2])
+  } finally {
+    service.dispose()
+  }
+})
+
+test('memory:recall TVR phase reads raw evidence from live session snapshot events', async () => {
+  const core = createContextCore({ config: { injectionBudgetTokens: 3000 } })
+  const service = createMemoryService({
+    core,
+    config: { recallerId: 'tiered-verified-recall', recallBudgetTokens: 3000 },
+  })
+  try {
+    service.remember({
+      text: '修复构建失败',
+      kind: 'fact',
+      support: [{ episode: 'ep', seq: 2, quote: '修复构建失败' }],
+      state: 'observed',
+    })
+    const payload = {
+      agent: {
+        id: 's1',
+        session: {
+          snapshotEvents: () => [
+            { type: 'user/message', seq: 2, data: { role: 'user', content: [{ type: 'text', text: '原始证据：src/app.ts 的修复需要保留回归测试。' }], source: { kind: 'user' } } },
+            { type: 'user/message', seq: 7, data: { role: 'user', content: [{ type: 'text', text: '修复 src/app.ts 崩溃' }], source: { kind: 'user' } } },
+          ],
+        },
+      },
+      messages: [{ role: 'user', content: [{ type: 'text', text: '修复 src/app.ts 崩溃' }], source: { kind: 'user' } }],
+    }
+    const decision = { kind: 'enter', messages: payload.messages }
+    const out = await core.applyPreStep(payload, decision)
+    assert.equal(out.messages.length, 2)
+    const injected = out.messages[1]
+    assert.match(injected.content[0].text, /原文证据 seq=2/)
+    assert.match(injected.content[0].text, /src\/app\.ts 的修复需要保留回归测试/)
+    assert.deepEqual(injected.source.evidenceSeqs, [2])
+  } finally {
+    service.dispose()
+  }
+})
+
 test('graph-anchored recall boosts supported claims and falls back to lexical recall without a graph', async () => {
   const edge = { episode: 'ep', seq: 1, quote: 'deploy process', edgeId: 'e1' }
   const plain = { episode: 'ep', seq: 2, quote: 'deploy process' }

@@ -19,6 +19,7 @@ import {
   type RecallGraph,
 } from '@morning-start/dsh-context-memory-sdk'
 import { BUILTIN_MEMORY_EXTRACTORS, BUILTIN_MEMORY_RECALLERS, renderClaimLine } from './algorithms.js'
+import { conversationMessagesFromEvents, sessionEventsOf } from './events.js'
 import { MemoryAlgorithmRegistry } from './registry.js'
 import { InMemoryClaimStore } from './store.js'
 
@@ -59,6 +60,12 @@ function settingsByAlgorithm(value: unknown): Record<string, Record<string, unkn
     out[id] = { ...(candidate as Record<string, unknown>) }
   }
   return out
+}
+
+function clipEvidence(text: string, maxChars: number): string {
+  const normalized = String(text ?? '').replace(/\s+/g, ' ').trim()
+  const chars = [...normalized]
+  return chars.length <= maxChars ? normalized : chars.slice(0, maxChars).join('')
 }
 
 export function readMemoryServiceConfig(input: unknown): MemoryServiceConfig {
@@ -159,7 +166,12 @@ export interface MemoryService {
   ingestUnique(input: ExtractInput): Promise<IngestOutcome>
   recall(input: RecallInput): Promise<readonly RecallHit[]>
   /** Ready-to-inject recall message, or null when nothing matched / recall is disabled. */
-  recallInjection(query: string, scopeKey?: string, sessionId?: string): Promise<Injection | null>
+  recallInjection(
+    query: string,
+    scopeKey?: string,
+    sessionId?: string,
+    evidenceBySeq?: ReadonlyMap<number, string>,
+  ): Promise<Injection | null>
   /** Last recall/extract observed for a session; null fields mean no recorded activity. */
   sessionActivity(sessionId: string): MemorySessionActivity
   listClaims(filter?: ClaimFilter): readonly Claim[]
@@ -359,7 +371,12 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
       return hits
     },
 
-    async recallInjection(query: string, scopeKey?: string, sessionId?: string): Promise<Injection | null> {
+    async recallInjection(
+      query: string,
+      scopeKey?: string,
+      sessionId?: string,
+      evidenceBySeq?: ReadonlyMap<number, string>,
+    ): Promise<Injection | null> {
       if (!config.recallEnabled || query.trim() === '') return null
       const scope = scopeKey ?? config.defaultScopeKey
       const hits = await service.recall({
@@ -373,8 +390,18 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
         `[context-memory · recall · scope=${scope}]`,
         'Recalled claims for the current user message (may be outdated; the current message wins):',
       ]
+      const selectedRecaller = registry.selectRecaller(config.recallerId)
+      const verificationSettings = selectedRecaller?.id === 'tiered-verified-recall'
+        ? config.recallerSettingsById['tiered-verified-recall'] ?? {}
+        : {}
+      const requestInteger = (value: unknown, fallback: number, min: number, max: number): number =>
+        typeof value === 'number' && Number.isInteger(value) ? Math.max(min, Math.min(max, value)) : fallback
+      const verifyLimit = requestInteger(verificationSettings['verifyLimit'], 2, 0, 5)
+      const verifyMaxChars = requestInteger(verificationSettings['verifyMaxChars'], 240, 60, 2000)
       let used = estimateTokens(lines.join('\n'))
       const claimIds: string[] = []
+      const evidenceSeqs: number[] = []
+      let evidenceCount = 0
       for (const hit of hits) {
         const line = renderClaimLine(hit.claim)
         const cost = estimateTokens(line)
@@ -382,6 +409,25 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
         used += cost
         lines.push(line)
         claimIds.push(hit.claim.id)
+        if (evidenceCount < verifyLimit && hit.verification?.needsEscalation === true) {
+          const support = Array.isArray(hit.claim.support)
+            ? hit.claim.support.find((candidate) => typeof candidate.seq === 'number' && Number.isInteger(candidate.seq))
+            : undefined
+          const seq = support?.seq
+          if (typeof seq === 'number') {
+            const raw = evidenceBySeq?.get(seq)
+            const evidenceLine = typeof raw === 'string' && raw.trim() !== ''
+              ? `  ↳ 原文证据 seq=${seq}${support?.episode ? ` · episode=${support.episode}` : ''}: ${clipEvidence(raw, verifyMaxChars)}`
+              : `  ↳ 需要核对原文：未能在当前会话取回 cite seq=${seq} 的原文`
+            const evidenceCost = estimateTokens(evidenceLine)
+            if (used + evidenceCost <= config.recallBudgetTokens) {
+              used += evidenceCost
+              lines.push(evidenceLine)
+              evidenceSeqs.push(seq)
+              evidenceCount += 1
+            }
+          }
+        }
       }
       if (claimIds.length === 0) return null
       return makeInjection({
@@ -393,7 +439,7 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
         priority: config.recallPriority,
         placement: 'append',
         text: lines.join('\n'),
-        source: { scopeKey: scope, claimIds },
+        source: { scopeKey: scope, claimIds, ...(evidenceSeqs.length > 0 ? { evidenceSeqs } : {}) },
       })
     },
 
@@ -425,7 +471,10 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
       order: 20,
       async run(context) {
         if (!config.recallEnabled || context.query.trim() === '') return {}
-        const injection = await service.recallInjection(context.query, config.defaultScopeKey, context.sessionId)
+        const evidenceBySeq = new Map(
+          conversationMessagesFromEvents(sessionEventsOf(context.payload)).map((message) => [message.seq, message.text]),
+        )
+        const injection = await service.recallInjection(context.query, config.defaultScopeKey, context.sessionId, evidenceBySeq)
         return injection === null ? {} : { injections: [injection] }
       },
     })
