@@ -2,6 +2,7 @@ import {
   ContractError,
   defineProviderPack,
   type ProviderPack,
+  type ProviderDirectSpec,
   type ProviderScope,
 } from '@morning-start/dsh-context-provider-sdk'
 
@@ -11,6 +12,7 @@ export interface ProviderSummary {
   readonly scope: ProviderScope
   readonly hasMcp: boolean
   readonly skillCount: number
+  readonly direct?: ProviderDirectSpec
 }
 
 export class ProviderRegistry {
@@ -51,6 +53,7 @@ export class ProviderRegistry {
       scope: pack.manifest.scope,
       hasMcp: pack.manifest.mcp !== undefined,
       skillCount: pack.manifest.skills?.length ?? 0,
+      ...(pack.manifest.direct !== undefined ? { direct: pack.manifest.direct } : {}),
     }))
   }
 }

@@ -117,6 +117,13 @@ window.__ModuleLoader__.load({
       truncateMaxChars: '截断字符上限',
       truncateMaxLines: '截断行数上限',
       idleMs: '空闲回收 (ms)',
+      directRuntimeTitle: '直连运行时（可选）',
+      directRuntimeHint: '使用指定的 Node/Python 解释器绕过 npx/uvx；保存前会校验依赖与入口。',
+      directRuntime: '运行时',
+      directRuntimeAuto: '自动（Manifest 命令）',
+      directRuntimeExecutable: '解释器可执行文件',
+      directRuntimeEntry: '入口脚本（Node，可留空）',
+      directRuntimeSave: '保存直连运行时',
       algorithmSetting: '默认压缩算法',
       scopeKey: '默认范围',
       memoryRecaller: '默认召回算法',
@@ -288,6 +295,13 @@ contextErrorPreviewChars: 'Context Mode 错误预览 (chars)',
       truncateMaxChars: 'Max chars',
       truncateMaxLines: 'Max lines',
       idleMs: 'Idle recycle (ms)',
+      directRuntimeTitle: 'Direct runtime (optional)',
+      directRuntimeHint: 'Use a chosen Node/Python interpreter instead of npx/uvx; dependencies and entry are probed before saving.',
+      directRuntime: 'Runtime',
+      directRuntimeAuto: 'Auto (manifest command)',
+      directRuntimeExecutable: 'Interpreter executable',
+      directRuntimeEntry: 'Entry script (Node, optional)',
+      directRuntimeSave: 'Save direct runtime',
       algorithmSetting: 'Default compression algorithm',
       scopeKey: 'Default scope',
       memoryRecaller: 'Default recaller',
@@ -2231,6 +2245,16 @@ tags: ['综合召回', '链接传播', '可选向量'],
       if (typeof entry.skillCount === 'number' && entry.skillCount > 0) runtime.push(`${entry.skillCount} ${t('detailSkills')}`)
       const providerStatus = asRecord(provider) || {}
       const idleMs = typeof providerStatus.idleMs === 'number' && Number.isFinite(providerStatus.idleMs) ? providerStatus.idleMs : 300000
+      const directSpec = entry.direct !== null && typeof entry.direct === 'object' ? entry.direct : null
+      const directOverride = entry.directOverride !== null && typeof entry.directOverride === 'object' ? entry.directOverride : {}
+      const [directRuntime, setDirectRuntime] = useState(directSpec !== null && directOverride.runtime === directSpec.runtime ? directSpec.runtime : 'auto')
+      const [directExecutable, setDirectExecutable] = useState(typeof directOverride.executable === 'string' ? directOverride.executable : '')
+      const [directEntry, setDirectEntry] = useState(typeof directOverride.entry === 'string' ? directOverride.entry : '')
+      useEffect(() => {
+        setDirectRuntime(directSpec !== null && directOverride.runtime === directSpec.runtime ? directSpec.runtime : 'auto')
+        setDirectExecutable(typeof directOverride.executable === 'string' ? directOverride.executable : '')
+        setDirectEntry(typeof directOverride.entry === 'string' ? directOverride.entry : '')
+      }, [entry.id])
 
       const saveDetail = async (key, path) => {
         if (busyKey !== null) return
@@ -2239,6 +2263,27 @@ tags: ['综合召回', '链接传播', '可选向量'],
         setNotice(null)
         try {
           await post(path)
+          await load()
+          if (alive.current) setNotice(t('saved'))
+        } catch (failure) {
+          if (alive.current) setError(errorText(failure))
+        } finally {
+          if (alive.current) setBusyKey(null)
+        }
+      }
+      const saveDirectRuntime = async () => {
+        if (busyKey !== null) return
+        setBusyKey('direct-runtime')
+        setError(null)
+        setNotice(null)
+        try {
+          const params = new URLSearchParams({
+            providerId: entry.id,
+            runtime: directRuntime,
+            executable: directRuntime === 'auto' ? '' : directExecutable.trim(),
+            entry: directRuntime === 'node' ? directEntry.trim() : '',
+          })
+          await post(`/context-suite/api/providers/direct?${params.toString()}`)
           await load()
           if (alive.current) setNotice(t('saved'))
         } catch (failure) {
@@ -2294,6 +2339,59 @@ tags: ['综合召回', '链接传播', '可选向量'],
               onSave: (value) => { void saveDetail('config:provider.idleMs', `/context-suite/api/config?setting=provider.idleMs&value=${encodeURIComponent(value)}`) },
               t,
             }),
+            directSpec !== null
+              ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px', paddingTop: '8px', borderTop: '1px solid rgba(127,127,127,.2)' }, 'data-suite-direct-runtime': 'true' },
+                  h('div', { style: { fontWeight: 600 } }, t('directRuntimeTitle')),
+                  h('div', { style: styles.muted }, t('directRuntimeHint')),
+                  h('label', { style: { display: 'flex', flexDirection: 'column', gap: '4px' } }, t('directRuntime'),
+                    h('select', {
+                      style: styles.input,
+                      value: directRuntime,
+                      disabled: busyKey !== null,
+                      'aria-label': t('directRuntime'),
+                      onChange: (event) => setDirectRuntime(event.target.value),
+                    },
+                      h('option', { value: 'auto' }, t('directRuntimeAuto')),
+                      h('option', { value: directSpec.runtime }, directSpec.runtime === 'node' ? 'Node' : 'Python'),
+                    ),
+                  ),
+                  directRuntime !== 'auto'
+                    ? h(React.Fragment, null,
+                        h('label', { style: { display: 'flex', flexDirection: 'column', gap: '4px' } }, t('directRuntimeExecutable'),
+                          h('input', {
+                            type: 'text',
+                            style: styles.input,
+                            value: directExecutable,
+                            disabled: busyKey !== null,
+                            'aria-label': t('directRuntimeExecutable'),
+                            onChange: (event) => setDirectExecutable(event.target.value),
+                          }),
+                        ),
+                        directRuntime === 'node'
+                          ? h('label', { style: { display: 'flex', flexDirection: 'column', gap: '4px' } }, t('directRuntimeEntry'),
+                              h('input', {
+                                type: 'text',
+                                style: styles.input,
+                                value: directEntry,
+                                disabled: busyKey !== null,
+                                'aria-label': t('directRuntimeEntry'),
+                                onChange: (event) => setDirectEntry(event.target.value),
+                              }),
+                            )
+                          : null,
+                      )
+                    : null,
+                  h('div', null,
+                    h('button', {
+                      type: 'button',
+                      className: 'cs-btn',
+                      'data-suite-direct-save': 'true',
+                      disabled: busyKey !== null || (directRuntime !== 'auto' && directExecutable.trim() === ''),
+                      onClick: () => { void saveDirectRuntime() },
+                    }, busyKey === 'direct-runtime' ? t('saving') : t('directRuntimeSave')),
+                  ),
+                )
+              : null,
           ),
           error !== null
             ? h('div', { style: styles.warningLine, role: 'alert' }, `${t('actionFailed')}: ${error}`)

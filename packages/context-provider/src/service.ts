@@ -1,4 +1,4 @@
-import type { ProviderPack } from '@morning-start/dsh-context-provider-sdk'
+import type { ProviderDirectSpec, ProviderPack } from '@morning-start/dsh-context-provider-sdk'
 import {
   DEFAULT_PROVIDER_IDLE_MS,
   ProviderLifecycleManager,
@@ -47,6 +47,7 @@ export interface ProviderService {
   status(): {
     readonly version: string
     readonly idleMs: number
+    readonly direct: Readonly<Record<string, unknown>>
     readonly providers: readonly {
       readonly id: string
       readonly title: string
@@ -71,6 +72,7 @@ export interface ProviderStatusEntry {
   readonly hasMcp: boolean
   readonly skillCount: number
   readonly lastError: string | null
+  readonly direct?: ProviderDirectSpec
 }
 
 export interface CreateProviderServiceOptions {
@@ -186,6 +188,7 @@ export function createProviderService(options: CreateProviderServiceOptions = {}
     status: () => ({
       version: PROVIDER_SERVICE_VERSION,
       idleMs: config.idleMs,
+      direct: config.direct,
       providers: statusOf(),
     }),
   }

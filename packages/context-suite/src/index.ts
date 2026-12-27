@@ -22,6 +22,9 @@ import {
   BUILTIN_PROVIDER_IDS,
   BUILTIN_PROVIDER_PACKS,
   CONTEXT_PROVIDER_SERVICE,
+  normalizeDirectOverride,
+  probeDirectRuntime,
+  type ProviderPack,
 } from '@morning-start/dsh-context-provider'
 import { CONTEXT_TOOL_OUTPUT_SERVICE } from '@morning-start/dsh-context-tool-output'
 
@@ -774,6 +777,11 @@ function providerEntryId(entry: unknown): string | null {
 export function buildProviderCatalog(providerStatus: unknown): readonly Record<string, unknown>[] {
   const status = recordOf(providerStatus)
   const configured = Array.isArray(status['providers']) ? status['providers'] : []
+  const directOverrides = recordOf(status['direct'])
+  const overrideOf = (id: string): Record<string, unknown> | null => {
+    const value = recordOf(directOverrides[id])
+    return Object.keys(value).length > 0 ? value : null
+  }
   const byId = new Map<string, Record<string, unknown>>()
   for (const item of configured) {
     const record = recordOf(item)
@@ -797,6 +805,8 @@ export function buildProviderCatalog(providerStatus: unknown): readonly Record<s
       state: current !== undefined && typeof current['state'] === 'string' ? current['state'] : 'disabled',
       lastError: current !== undefined && typeof current['lastError'] === 'string' ? current['lastError'] : null,
       canToggle: true,
+      direct: manifest.direct ?? null,
+      directOverride: overrideOf(manifest.id),
     })
   }
   for (const [id, current] of byId) {
@@ -813,6 +823,8 @@ export function buildProviderCatalog(providerStatus: unknown): readonly Record<s
       state: typeof current['state'] === 'string' ? current['state'] : 'unknown',
       lastError: typeof current['lastError'] === 'string' ? current['lastError'] : null,
       canToggle: false,
+      direct: current['direct'] ?? null,
+      directOverride: overrideOf(id),
     })
   }
   return catalog
@@ -1328,8 +1340,13 @@ export function createSuiteStatusHandler(service: ContextSuiteService, ctx: DshP
   if (method === 'POST' && (subpath === '/settings' || subpath === '/config' || subpath === '/algorithm-setting' || subpath === '/conflicts/disable' || subpath === '/providers/toggle')) {
       return handleWriteRequest(res, url, subpath, service, ctx).catch((error) => {
         sendJson(res, 500, { ok: false, error: { code: 'suite/write-failed', message: error instanceof Error ? error.message : String(error) } })
-      })
-    }
+    })
+  }
+  if (method === 'POST' && subpath === '/providers/direct') {
+    return handleProviderDirectRequest(res, url, ctx).catch((error) => {
+      sendJson(res, 500, { ok: false, error: { code: 'suite/write-failed', message: error instanceof Error ? error.message : String(error) } })
+    })
+  }
 
     if (method !== 'GET') {
       sendJson(res, 405, { ok: false, error: { code: 'suite/method-not-allowed', message: 'GET only' } })
@@ -1369,6 +1386,68 @@ export function createSuiteStatusHandler(service: ContextSuiteService, ctx: DshP
       sendJson(res, 500, { ok: false, error: { code: 'suite/internal', message: error instanceof Error ? error.message : String(error) } })
     }
   }
+}
+
+async function handleProviderDirectRequest(res: HttpResponseLike, url: URL, ctx: DshPluginContext): Promise<void> {
+  const providerId = (url.searchParams.get('providerId') ?? '').trim()
+  const providerService = getService<{ readonly registry?: { get?(id: string): ProviderPack | undefined } }>(ctx, CONTEXT_PROVIDER_SERVICE)
+  const pack = providerId === ''
+    ? undefined
+    : providerService?.registry?.get?.(providerId) ?? BUILTIN_PROVIDER_PACKS.find((entry) => entry.manifest.id === providerId)
+  if (pack === undefined) {
+    sendJson(res, 404, { ok: false, error: { code: 'suite/provider-not-found', message: `provider not found: ${providerId}` } })
+    return
+  }
+  if (pack.manifest.direct === undefined) {
+    sendJson(res, 400, { ok: false, error: { code: 'suite/direct-unsupported', message: '该 Provider 不支持直连运行时' } })
+    return
+  }
+  const runtime = url.searchParams.get('runtime') ?? 'auto'
+  let normalized: ReturnType<typeof normalizeDirectOverride>
+  try {
+    normalized = normalizeDirectOverride(pack.manifest, runtime === 'auto'
+      ? { runtime: 'auto' }
+      : {
+          runtime,
+          executable: url.searchParams.get('executable') ?? '',
+          entry: url.searchParams.get('entry') ?? '',
+        })
+  } catch (error) {
+    sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-direct', message: error instanceof Error ? error.message : String(error) } })
+    return
+  }
+  let probe: ReturnType<typeof probeDirectRuntime> | null = null
+  if (normalized.runtime !== 'auto') {
+    probe = probeDirectRuntime(pack.manifest, normalized)
+    if (!probe.ok) {
+      sendJson(res, 400, { ok: false, error: { code: 'suite/direct-probe-failed', message: probe.message }, probe })
+      return
+    }
+  }
+  const loader = getService<LoaderLike>(ctx, 'loader')
+  if (loader === undefined || typeof loader.entries !== 'function') {
+    sendJson(res, 503, { ok: false, error: { code: 'suite/loader-unavailable', message: 'host loader is unavailable' } })
+    return
+  }
+  const entry = findRowEntry(loader, 'dsh-context-provider', '@morning-start/dsh-context-provider')
+  if (entry === undefined || entry.options === undefined) {
+    sendJson(res, 404, { ok: false, error: { code: 'suite/row-not-found', message: 'row not found: dsh-context-provider' } })
+    return
+  }
+  const editor = getService<ConfigEditorLike>(ctx, 'configEditor')
+  if (editor === undefined || typeof editor.editRow !== 'function') {
+    sendJson(res, 503, { ok: false, error: { code: 'suite/config-editor-unavailable', message: 'host config editor is unavailable' } })
+    return
+  }
+  await editor.editRow(entry, (current) => {
+    const merged = configObject(current)
+    const direct = configObject(merged['direct'])
+    if (normalized.runtime === 'auto') delete direct[providerId]
+    else direct[providerId] = normalized
+    merged['direct'] = direct
+    return merged
+  })
+  sendJson(res, 200, { ok: true, providerId, direct: normalized, ...(probe !== null ? { probe } : {}) })
 }
 
 function registerStatusRoute(ctx: DshPluginContext, service: ContextSuiteService): void {

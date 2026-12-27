@@ -37,6 +37,7 @@ export * from './direct.js'
 export * from './registry.js'
 export * from './lifecycle.js'
 export * from './service.js'
+export type { ProviderDirectSpec, ProviderPack } from '@morning-start/dsh-context-provider-sdk'
 
 export const name = 'dsh-context-provider'
 export const inject: readonly string[] = []
