@@ -143,10 +143,13 @@ window.__ModuleLoader__.load({
       embeddingModel: 'Embedding 模型',
       embeddingApiKeyEnv: 'Embedding API Key 环境变量名',
       embeddingTimeoutMs: 'Embedding 超时 (ms)',
+      testEmbedding: '测试 Embedding 连接',
       rerankUrl: 'Rerank 服务 URL',
       rerankModel: 'Rerank 模型',
       rerankApiKeyEnv: 'Rerank API Key 环境变量名',
       rerankTimeoutMs: 'Rerank 超时 (ms)',
+      testRerank: '测试 Rerank 连接',
+      testing: '测试中…',
 contextReplaceTriggerBytes: 'Context Mode 替换阈值 (bytes)',
 contextReadDenyBytes: 'Context Mode 整文件读取拦截阈值 (bytes)',
 contextErrorPreviewChars: 'Context Mode 错误预览 (chars)',
@@ -334,10 +337,13 @@ contextErrorPreviewChars: 'Context Mode 错误预览 (chars)',
       embeddingModel: 'Embedding model',
       embeddingApiKeyEnv: 'Embedding API key env var',
       embeddingTimeoutMs: 'Embedding timeout (ms)',
+      testEmbedding: 'Test Embedding connection',
       rerankUrl: 'Rerank endpoint URL',
       rerankModel: 'Rerank model',
       rerankApiKeyEnv: 'Rerank API key env var',
       rerankTimeoutMs: 'Rerank timeout (ms)',
+      testRerank: 'Test Rerank connection',
+      testing: 'Testing…',
 contextReplaceTriggerBytes: 'Context Mode replace threshold (bytes)',
 contextReadDenyBytes: 'Context Mode whole-file read deny threshold (bytes)',
 contextErrorPreviewChars: 'Context Mode error preview (chars)',
@@ -1203,6 +1209,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
       const [busy, setBusy] = useState(null)
       const [actionError, setActionError] = useState(null)
       const [savedNotice, setSavedNotice] = useState(false)
+      const [adapterTest, setAdapterTest] = useState(null)
       const alive = useRef(true)
 
       const load = useCallback(async () => {
@@ -1275,6 +1282,29 @@ tags: ['综合召回', '链接传播', '可选向量'],
           if (alive.current) setBusy(null)
         }
       }, [load])
+      const testAdapter = useCallback(async (kind) => {
+        setBusy(`test:${kind}`)
+        setActionError(null)
+        setAdapterTest(null)
+        try {
+          const response = await fetch(`/context-suite/api/memory-adapters/test?kind=${encodeURIComponent(kind)}`, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { accept: 'application/json' },
+          })
+          let payload = null
+          try { payload = await response.json() } catch { /* ignore */ }
+          if (!response.ok) {
+            const detail = payload && payload.error && typeof payload.error.message === 'string' ? payload.error.message : `HTTP ${response.status}`
+            throw new Error(detail)
+          }
+          if (alive.current) setAdapterTest({ kind, ok: true, message: payload && typeof payload.message === 'string' ? payload.message : 'OK' })
+        } catch (failure) {
+          if (alive.current) setAdapterTest({ kind, ok: false, message: errorText(failure) })
+        } finally {
+          if (alive.current) setBusy(null)
+        }
+      }, [])
 
       if (data === null && error !== null) {
         return h('div', { style: styles.root },
@@ -1596,6 +1626,27 @@ tags: ['综合召回', '链接传播', '可选向量'],
                   onSave: (value) => saveConfig('memory.rerankTimeoutMs', value),
                   t,
                 }),
+                h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', width: '100%' } },
+                  h('button', {
+                    type: 'button', style: styles.smallButton,
+                    'data-suite-adapter-test': 'embedding',
+                    disabled: busy !== null,
+                    onClick: () => { void testAdapter('embedding') },
+                  }, busy === 'test:embedding' ? t('testing') : t('testEmbedding')),
+                  h('button', {
+                    type: 'button', style: styles.smallButton,
+                    'data-suite-adapter-test': 'rerank',
+                    disabled: busy !== null,
+                    onClick: () => { void testAdapter('rerank') },
+                  }, busy === 'test:rerank' ? t('testing') : t('testRerank')),
+                ),
+                adapterTest !== null
+                  ? h('div', {
+                      role: 'status',
+                      style: { width: '100%', ...(adapterTest.ok ? styles.ok : styles.warningLine), fontSize: '12px' },
+                      'data-suite-adapter-test-result': adapterTest.kind,
+                    }, adapterTest.message)
+                  : null,
               ),
         ),
 

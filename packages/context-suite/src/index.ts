@@ -17,7 +17,7 @@ import {
   type WriterClaim,
 } from '@morning-start/dsh-context-core'
 import { CONTEXT_COMPRESSION_SERVICE } from '@morning-start/dsh-context-compression'
-import { CONTEXT_MEMORY_SERVICE } from '@morning-start/dsh-context-memory'
+import { CONTEXT_MEMORY_SERVICE, createMemoryHttpPorts } from '@morning-start/dsh-context-memory'
 import {
   BUILTIN_PROVIDER_IDS,
   BUILTIN_PROVIDER_PACKS,
@@ -1452,6 +1452,11 @@ export function createSuiteStatusHandler(service: ContextSuiteService, ctx: DshP
       sendJson(res, 500, { ok: false, error: { code: 'suite/write-failed', message: error instanceof Error ? error.message : String(error) } })
     })
   }
+  if (method === 'POST' && subpath === '/memory-adapters/test') {
+    return handleMemoryAdapterTestRequest(res, url, ctx).catch((error) => {
+      sendJson(res, 500, { ok: false, error: { code: 'suite/write-failed', message: error instanceof Error ? error.message : String(error) } })
+    })
+  }
 
     if (method !== 'GET') {
       sendJson(res, 405, { ok: false, error: { code: 'suite/method-not-allowed', message: 'GET only' } })
@@ -1553,6 +1558,56 @@ async function handleProviderDirectRequest(res: HttpResponseLike, url: URL, ctx:
     return merged
   })
   sendJson(res, 200, { ok: true, providerId, direct: normalized, ...(probe !== null ? { probe } : {}) })
+}
+
+async function handleMemoryAdapterTestRequest(res: HttpResponseLike, url: URL, ctx: DshPluginContext): Promise<void> {
+  const kind = (url.searchParams.get('kind') ?? '').trim()
+  if (kind !== 'embedding' && kind !== 'rerank') {
+    sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-adapter-kind', message: 'kind must be embedding or rerank' } })
+    return
+  }
+  const loader = getService<LoaderLike>(ctx, 'loader')
+  if (loader === undefined || typeof loader.entries !== 'function') {
+    sendJson(res, 503, { ok: false, error: { code: 'suite/loader-unavailable', message: 'host loader is unavailable' } })
+    return
+  }
+  const entry = findRowEntry(loader, 'dsh-context-memory', '@morning-start/dsh-context-memory')
+  if (entry === undefined || entry.options === undefined) {
+    sendJson(res, 404, { ok: false, error: { code: 'suite/row-not-found', message: 'row not found: dsh-context-memory' } })
+    return
+  }
+  const raw = configObject(entry.options.config)
+  const ports = createMemoryHttpPorts({ config: raw })
+  try {
+    if (kind === 'embedding') {
+      if (ports.embedding === undefined) {
+        sendJson(res, 400, { ok: false, error: { code: 'suite/adapter-not-configured', message: 'embedding endpoint is not configured' } })
+        return
+      }
+      const result = await ports.embedding.embed(['context-suite connection test'], { purpose: 'recall' })
+      const vectors = Array.isArray(result) ? result : []
+      if (vectors.length === 0) throw new Error('empty embedding response')
+      const dimension = Array.isArray(vectors[0]) ? vectors[0].length : 0
+      sendJson(res, 200, { ok: true, kind, message: `Embedding OK (${vectors.length} vector, ${dimension} dims)`, vectors: vectors.length, dimension })
+      return
+    }
+    if (ports.rerank === undefined) {
+      sendJson(res, 400, { ok: false, error: { code: 'suite/adapter-not-configured', message: 'rerank endpoint is not configured' } })
+      return
+    }
+    const result = await ports.rerank.rerank({
+      query: 'context-suite connection test',
+      documents: ['pnpm tests', 'unrelated note'],
+      topK: 2,
+    })
+    const results = result !== null && typeof result === 'object' && Array.isArray((result as Record<string, unknown>)['results'])
+      ? (result as Record<string, unknown>)['results'] as unknown[]
+      : []
+    if (results.length === 0) throw new Error('empty rerank response')
+    sendJson(res, 200, { ok: true, kind, message: `Rerank OK (${results.length} results)`, results: results.length })
+  } catch (error) {
+    sendJson(res, 502, { ok: false, error: { code: 'suite/adapter-test-failed', message: error instanceof Error ? error.message : String(error) } })
+  }
 }
 
 function registerStatusRoute(ctx: DshPluginContext, service: ContextSuiteService): void {
