@@ -92,7 +92,12 @@ export interface ClaimRecordedBy {
   readonly version?: number
 }
 
-export type ClaimLink = string | { readonly claimId: string }
+export type ClaimLink = string | {
+  readonly claimId: string
+  readonly type?: string
+  readonly at?: number
+  readonly similarity?: number
+}
 
 export interface Claim {
   readonly id: string
@@ -105,6 +110,7 @@ export interface Claim {
   readonly recordedBy?: ClaimRecordedBy
   readonly createdAt?: number
   readonly updatedAt?: number
+  readonly validTo?: number
   readonly supersededBy?: string
   readonly tags?: readonly string[]
   /** Optional 0..1 importance used by hybrid recall. */
@@ -115,6 +121,9 @@ export interface Claim {
   readonly _store?: {
     readonly links?: readonly ClaimLink[]
     readonly importance?: number | null
+    readonly reconcile?: Readonly<Record<string, unknown>>
+    readonly validToAuto?: boolean
+    readonly [key: string]: unknown
   }
 }
 

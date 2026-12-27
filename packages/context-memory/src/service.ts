@@ -20,6 +20,12 @@ import {
 } from '@morning-start/dsh-context-memory-sdk'
 import { BUILTIN_MEMORY_EXTRACTORS, BUILTIN_MEMORY_RECALLERS, renderClaimLine } from './algorithms.js'
 import { conversationMessagesFromEvents, sessionEventsOf } from './events.js'
+import {
+  reconcileClaims,
+  type ReconcileIncomingClaim,
+  type ReconcileOperation,
+  type ReconcileSummary,
+} from './reconcile.js'
 import { MemoryAlgorithmRegistry } from './registry.js'
 import { InMemoryClaimStore } from './store.js'
 
@@ -138,6 +144,8 @@ export interface IngestOutcome {
   readonly ok: boolean
   readonly added: readonly Claim[]
   readonly error?: string
+  readonly operations?: readonly ReconcileOperation[]
+  readonly summary?: ReconcileSummary
 }
 
 export interface RecallInput {
@@ -224,6 +232,35 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
       if (oldest !== undefined) map.delete(oldest)
     }
   }
+  const writeExtractedClaims = (
+    outcome: ExtractOutcome,
+    scope: string,
+  ): { added: Claim[]; operations: readonly ReconcileOperation[]; summary: ReconcileSummary } => {
+    const timestamp = now()
+    const extractor = outcome.extractor
+    const incoming: ReconcileIncomingClaim[] = outcome.claims.map((draft) => ({
+      id: store.nextId(),
+      text: draft.text,
+      kind: draft.kind ?? 'rule',
+      state: 'observed',
+      scopeKey: draft.scopeKey ?? scope,
+      ...(draft.pinned !== undefined ? { pinned: draft.pinned } : {}),
+      ...(draft.support !== undefined ? { support: draft.support } : {}),
+      ...(draft.tags !== undefined ? { tags: draft.tags } : {}),
+      ...(extractor !== undefined ? { recordedBy: { algorithm: extractor.id, ...(extractor.version !== undefined ? { version: extractor.version } : {}) } } : {}),
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    }))
+    const plan = reconcileClaims({ incoming, existing: store.list(), now: timestamp })
+    for (const claim of plan.toWrite) store.put(claim)
+    const added: Claim[] = []
+    for (const operation of plan.operations) {
+      if (operation.op !== 'add' && operation.op !== 'update') continue
+      const claim = plan.toWrite.find((candidate) => candidate.id === operation.claimId)
+      if (claim !== undefined && claim.state !== 'invalidated') added.push(claim)
+    }
+    return { added, operations: plan.operations, summary: plan.summary }
+  }
 
   const service: MemoryService = {
     version: MEMORY_VERSION,
@@ -293,21 +330,8 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
       const outcome = await service.extract(input)
       if (!outcome.ok || outcome.extractor === undefined) return { ok: false, added: [], ...(outcome.error !== undefined ? { error: outcome.error } : {}) }
       const scope = input.scopeKey ?? config.defaultScopeKey
-      const added: Claim[] = []
-      for (const draft of outcome.claims) {
-        added.push(
-          service.remember({
-            text: draft.text,
-            kind: draft.kind ?? 'rule',
-            scopeKey: draft.scopeKey ?? scope,
-            ...(draft.pinned !== undefined ? { pinned: draft.pinned } : {}),
-            ...(draft.support !== undefined ? { support: draft.support } : {}),
-            ...(draft.tags !== undefined ? { tags: draft.tags } : {}),
-            recordedBy: { algorithm: outcome.extractor.id, version: outcome.extractor.version },
-          }),
-        )
-      }
-      return { ok: true, added }
+      const written = writeExtractedClaims(outcome, scope)
+      return { ok: true, added: written.added, operations: written.operations, summary: written.summary }
     },
 
     async ingestUnique(input: ExtractInput): Promise<IngestOutcome> {
@@ -316,27 +340,8 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
         return { ok: false, added: [], ...(outcome.error !== undefined ? { error: outcome.error } : {}) }
       }
       const scope = input.scopeKey ?? config.defaultScopeKey
-      const keyOf = (scopeKey: string, text: string): string => `${scopeKey}|${text.replace(/\s+/g, ' ').trim().toLowerCase()}`
-      const existing = new Set(store.list().map((claim) => keyOf(claim.scopeKey, claim.text)))
-      const added: Claim[] = []
-      for (const draft of outcome.claims) {
-        const draftScope = draft.scopeKey ?? scope
-        const key = keyOf(draftScope, draft.text)
-        if (existing.has(key)) continue
-        existing.add(key)
-        added.push(
-          service.remember({
-            text: draft.text,
-            kind: draft.kind ?? 'rule',
-            scopeKey: draftScope,
-            ...(draft.pinned !== undefined ? { pinned: draft.pinned } : {}),
-            ...(draft.support !== undefined ? { support: draft.support } : {}),
-            ...(draft.tags !== undefined ? { tags: draft.tags } : {}),
-            recordedBy: { algorithm: outcome.extractor.id, version: outcome.extractor.version },
-          }),
-        )
-      }
-      return { ok: true, added }
+      const written = writeExtractedClaims(outcome, scope)
+      return { ok: true, added: written.added, operations: written.operations, summary: written.summary }
     },
 
     async recall(input: RecallInput): Promise<readonly RecallHit[]> {

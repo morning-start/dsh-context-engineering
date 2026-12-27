@@ -19,6 +19,8 @@ import {
   ruleRecencyRecaller,
   ruledExtractor,
   recallGraphAnchored,
+  reconcileClaims,
+  textSimilarity,
   tieredVerifiedRecaller,
   tokenize,
   userConstraintExtractor,
@@ -752,6 +754,104 @@ test('memory:recall TVR phase reads raw evidence from live session snapshot even
     assert.match(injected.content[0].text, /原文证据 seq=2/)
     assert.match(injected.content[0].text, /src\/app\.ts 的修复需要保留回归测试/)
     assert.deepEqual(injected.source.evidenceSeqs, [2])
+  } finally {
+    service.dispose()
+  }
+})
+
+test('reconcileClaims exact matches merge support without adding a duplicate or replacing the recorder', () => {
+  const old = {
+    id: 'old', text: 'Always use pnpm', kind: 'rule', state: 'observed', scopeKey: 'project:x',
+    support: [{ episode: 'ep', seq: 1, quote: 'Always use pnpm' }],
+    recordedBy: { algorithm: 'first', version: 1 },
+  }
+  const incoming = {
+    id: 'new', text: '  always   use PNPM  ', kind: 'rule', state: 'observed', scopeKey: 'project:x',
+    support: [{ episode: 'ep', seq: 2, quote: 'always use pnpm' }],
+    recordedBy: { algorithm: 'second', version: 1 },
+  }
+  assert.equal(textSimilarity(old.text, incoming.text), 1)
+  const plan = reconcileClaims({ incoming: [incoming], existing: [old], now: 100 })
+  assert.equal(plan.summary.noop, 1)
+  assert.equal(plan.summary.add, 0)
+  assert.equal(plan.toWrite.some((claim) => claim.id === 'new'), false)
+  assert.equal(plan.operations[0].targetId, 'old')
+  const written = plan.toWrite.find((claim) => claim.id === 'old')
+  assert.equal(written.support.length, 2)
+  assert.equal(written.recordedBy.algorithm, 'first')
+})
+
+test('reconcileClaims updates similar live claims, marks the old claim superseded and links it', () => {
+  const old = {
+    id: 'old', text: 'always use pnpm for tests', kind: 'rule', state: 'observed', scopeKey: 'project:x',
+    support: [{ episode: 'ep', seq: 1, quote: 'always use pnpm for tests' }],
+  }
+  const incoming = {
+    id: 'new', text: 'always use pnpm for project tests', kind: 'rule', state: 'observed', scopeKey: 'project:x',
+    support: [{ episode: 'ep', seq: 2, quote: 'always use pnpm for project tests' }],
+  }
+  const plan = reconcileClaims({ incoming: [incoming], existing: [old], now: 200 })
+  assert.equal(plan.summary.update, 1)
+  const ended = plan.toWrite.find((claim) => claim.id === 'old')
+  assert.equal(ended.state, 'invalidated')
+  assert.equal(ended.supersededBy, 'new')
+  assert.equal(ended.validTo, 200)
+  assert.equal(ended._store.validToAuto, true)
+  const next = plan.toWrite.find((claim) => claim.id === 'new')
+  assert.equal(next.support.length, 2)
+  assert.equal(next._store.links.some((link) => link.type === 'supersedes' && link.claimId === 'old'), true)
+  assert.equal(next._store.reconcile.op, 'update')
+})
+
+test('reconcileClaims adds related links for high-similarity claims below the update threshold', () => {
+  const old = { id: 'old', text: 'always use pnpm', kind: 'rule', state: 'observed', scopeKey: 'project:x' }
+  const incoming = { id: 'new', text: 'use pnpm for builds', kind: 'rule', state: 'observed', scopeKey: 'project:x' }
+  assert.ok(textSimilarity(old.text, incoming.text) < 0.6)
+  const plan = reconcileClaims({ incoming: [incoming], existing: [old], now: 300 })
+  assert.equal(plan.summary.add, 1)
+  const next = plan.toWrite.find((claim) => claim.id === 'new')
+  assert.equal(next._store.links.some((link) => link.type === 'related' && link.claimId === 'old'), true)
+})
+
+test('memory ingestUnique consolidates exact duplicates and supersedes similar drafts through reconcile', async () => {
+  const service = createMemoryService({ core: createContextCore(), registerPhase: false, now: () => 1000 })
+  try {
+    service.registry.registerExtractor({
+      id: 'reconcile-capture', version: 1, title: 'Reconcile capture', deterministic: true, usesModel: false,
+      run: (request) => ({
+        claims: request.messages.map((message) => ({
+          text: message.text,
+          kind: 'rule',
+          support: [{ episode: 'ep', seq: message.seq, quote: message.text }],
+        })),
+      }),
+    })
+    const first = await service.ingestUnique({
+      sessionId: 's', extractorId: 'reconcile-capture',
+      messages: [{ seq: 1, role: 'user', text: 'always use pnpm for tests' }],
+    })
+    assert.equal(first.added.length, 1)
+    assert.equal(first.summary.add, 1)
+    const second = await service.ingestUnique({
+      sessionId: 's', extractorId: 'reconcile-capture',
+      messages: [{ seq: 2, role: 'user', text: 'always use pnpm for tests' }],
+    })
+    assert.equal(second.added.length, 0)
+    assert.equal(second.summary.noop, 1)
+    assert.equal(service.store.size(), 1)
+    assert.equal(service.listClaims()[0].support.length, 2)
+    const third = await service.ingestUnique({
+      sessionId: 's', extractorId: 'reconcile-capture',
+      messages: [{ seq: 3, role: 'user', text: 'always use pnpm for project tests' }],
+    })
+    assert.equal(third.summary.update, 1)
+    assert.equal(third.added.length, 1)
+    const old = service.store.get(first.added[0].id)
+    const next = service.store.get(third.added[0].id)
+    assert.equal(old.state, 'invalidated')
+    assert.equal(old.supersededBy, next.id)
+    assert.equal(next.support.length, 3)
+    assert.equal(next._store.links.some((link) => link.type === 'supersedes' && link.claimId === old.id), true)
   } finally {
     service.dispose()
   }
