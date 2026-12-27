@@ -20,6 +20,7 @@ import {
   goalRecentDecisionsAlgorithm,
   modelSummaryAlgorithm,
   recoverableCascadeAlgorithm,
+  selfGoverningContextAlgorithm,
   structuredHandoffAlgorithm,
   observationMaskingAlgorithm,
   planSurfaceReplacement,
@@ -262,6 +263,80 @@ test('recoverable-cascade masks old tools into bookmarks and keeps readable anch
   assert.equal(capped.meta.bookmarks.length, 1)
 })
 
+test('self-governing-context plans turn/tool objects and prunes duplicate tool objects into bookmarks', async () => {
+  const input = [
+    { seq: 1, role: 'user', text: 'Plan the migration. Must keep the API stable.' },
+    { seq: 2, role: 'assistant', text: 'We planned the older approach.' },
+    { seq: 3, role: 'tool', text: 'search results: archived duplicate details' },
+    { seq: 4, role: 'user', text: 'Please continue with the migration.' },
+    { seq: 5, role: 'tool', text: 'Error: tests failed in migration.test.ts' },
+    { seq: 6, role: 'assistant', text: 'We chose a staged rollout.' },
+    { seq: 7, role: 'user', text: 'One final question.' },
+    { seq: 8, role: 'tool', text: 'search results: archived duplicate details' },
+  ]
+  const settings = {
+    keepRecentTurns: 2,
+    keepRecentToolObjects: 1,
+    foldOldTurns: true,
+    maskOldTools: true,
+    pruneDuplicates: true,
+    maxLinesPerTool: 2,
+    maxBookmarks: 10,
+    budgetTokens: 2000,
+  }
+  const result = await selfGoverningContextAlgorithm.run({ sessionId: 's', messages: input, settings })
+  assert.match(result.digest, /^\[context-compression · self-governing-context\]/)
+  assert.match(result.digest, /\[seq 1 · goal\]/)
+  assert.match(result.digest, /\[seq 1 · constraint\] Plan the migration\. Must keep the API stable\./)
+  assert.match(result.digest, /\[seq 5 · failure\] Error: tests failed in migration\.test\.ts/)
+  assert.match(result.digest, /\[bookmarks\] .*p3\.s=3.*p5\.t=5.*p8\.s=8/)
+  assert.deepEqual([...new Set(result.meta.bookmarks.map((bookmark) => bookmark.seq))].sort((a, b) => a - b), [2, 3, 5, 8])
+  assert.deepEqual(result.meta.stats.objects, { turns: 3, toolSpans: 3, skillStates: 0, total: 6 })
+  assert.deepEqual(result.meta.stats.actions, {
+    keptTurns: 2,
+    foldedTurns: 1,
+    keptToolObjects: 1,
+    maskedTools: 1,
+    prunedDuplicates: 1,
+  })
+  assert.equal(result.meta.stats.bookmarks, 4)
+  assert.ok(result.meta.tokensEstimate <= 2000)
+  assert.ok(result.meta.bookmarks.every((bookmark) => input.some((message) => message.seq === bookmark.seq)))
+})
+
+test('self-governing-context honors foldOldTurns=false, maskOldTools=false and pruneDuplicates=false', async () => {
+  const input = [
+    { seq: 1, role: 'user', text: 'Start the task.' },
+    { seq: 2, role: 'tool', text: 'search results: old details' },
+    { seq: 3, role: 'user', text: 'Continue the task.' },
+    { seq: 4, role: 'assistant', text: 'We decided on a plan.' },
+    { seq: 5, role: 'tool', text: 'search results: old details' },
+  ]
+  const result = await selfGoverningContextAlgorithm.run({
+    sessionId: 's',
+    messages: input,
+    settings: {
+      keepRecentTurns: 0,
+      keepRecentToolObjects: 0,
+      foldOldTurns: false,
+      maskOldTools: false,
+      pruneDuplicates: false,
+      maxLinesPerTool: 2,
+      maxBookmarks: 10,
+      budgetTokens: 3000,
+    },
+  })
+  assert.deepEqual(result.meta.stats.actions, {
+    keptTurns: 2,
+    foldedTurns: 0,
+    keptToolObjects: 2,
+    maskedTools: 0,
+    prunedDuplicates: 0,
+  })
+  assert.deepEqual(result.meta.bookmarks.map((bookmark) => bookmark.seq).sort((a, b) => a - b), [2, 5])
+  assert.equal(result.meta.stats.objects.turns, 2)
+})
+
 test('file bookmark store round-trips original texts across instances', () => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-compression-bookmarks-'))
   try {
@@ -357,6 +432,44 @@ test('failed recoverable-cascade compression does not persist bookmarks', async 
   assert.equal(appends.length, 0)
   assert.deepEqual(store.list('rc-failed'), [])
   assert.equal(service.restoreBookmark('rc-failed', 2), null)
+})
+
+test('successful self-governing-context compression persists bookmark sources for the shared restore path', async () => {
+  const store = new InMemoryCompressionBookmarkStore()
+  const service = createCompressionService({
+    core: createContextCore(),
+    bookmarkStore: store,
+    now: () => 1000,
+    config: {
+      policy: { enabled: true, triggerRatio: 0.1, cooldownMs: 60_000, targetRatio: 0.5 },
+      algorithmId: 'self-governing-context',
+      algorithmSettingsById: {
+        'self-governing-context': {
+          keepRecentTurns: 0,
+          keepRecentToolObjects: 1,
+          maxBookmarks: 10,
+          budgetTokens: 2000,
+        },
+      },
+      minNetSavingTokens: 0,
+      minNetSavingRatio: 0,
+      keepRecentTurns: 1,
+    },
+  })
+  const { session } = fakeRcSession()
+  const outcome = await service.autoCompressSession({
+    sessionId: 'sgc-session',
+    session,
+    usage: { promptTokens: 9000, windowTokens: 10000 },
+  })
+  assert.equal(outcome.ok, true)
+  assert.equal(outcome.algorithm, 'self-governing-context')
+  const restored = service.restoreBookmark('sgc-session', 2)
+  assert.equal(restored?.seq, 2)
+  assert.equal(restored?.role, 'tool')
+  assert.equal(restored?.bookmark, 'p2.s')
+  assert.match(restored?.text ?? '', /^search results: old-file\.ts/)
+  assert.ok(store.list('sgc-session').some((record) => record.seq === 1 && record.role === 'assistant'))
 })
 
 test('context_restore tool returns persisted source by seq or bookmark and reports precise failures', async () => {
@@ -477,7 +590,7 @@ test('engine: success, empty digest, unknown seqs and the automatic plan', async
 test('service registers built-ins, claims the compression writer, and the plugin row provides the service', () => {
   const core = createContextCore()
   const service = createCompressionService({ core })
-  assert.deepEqual(service.listAlgorithms().map((a) => a.id), ['window-digest', 'user-constraint-first', 'failure-first-extractive', 'tool-output-compact', 'observation-masking', 'goal-and-recent-decisions', 'goal-failure-constraint', 'model-summary', 'structured-handoff', 'recoverable-cascade'])
+  assert.deepEqual(service.listAlgorithms().map((a) => a.id), ['window-digest', 'user-constraint-first', 'failure-first-extractive', 'tool-output-compact', 'observation-masking', 'goal-and-recent-decisions', 'goal-failure-constraint', 'model-summary', 'structured-handoff', 'recoverable-cascade', 'self-governing-context'])
   const claim = service.claimWriter('s1')
   assert.equal(claim.ok, true)
   const conflict = core.writers.acquire('compression', 'another-plugin', { sessionId: 's1' })

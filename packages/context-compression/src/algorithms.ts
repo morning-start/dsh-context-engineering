@@ -1337,6 +1337,248 @@ export const recoverableCascadeAlgorithm: CompressionAlgorithm = defineCompressi
   },
 })
 
+const SGC_SCHEMA = {
+  fields: {
+    keepRecentTurns: { type: 'number' as const, default: 2, min: 0, max: 20, description: 'Keep the newest N user turns active as objects.' },
+    keepRecentToolObjects: { type: 'number' as const, default: 2, min: 0, max: 20, description: 'Keep key lines from the newest N tool objects.' },
+    foldOldTurns: { type: 'boolean' as const, default: true, description: 'Fold older turns and put their assistant reasoning into bookmarks.' },
+    maskOldTools: { type: 'boolean' as const, default: true, description: 'Mask tool objects older than the recent window as typed bookmarks.' },
+    pruneDuplicates: { type: 'boolean' as const, default: true, description: 'Keep only the newest copy of tools with identical normalized text.' },
+    keepSkillObjects: { type: 'number' as const, default: 1, min: 0, max: 4, description: 'Keep the newest N skill state objects; message contracts with no skill objects are unaffected.' },
+    maxQuoteChars: { type: 'number' as const, default: 200, min: 20, max: 2000, description: 'Maximum characters kept from each anchor or tool line.' },
+    maxLinesPerTool: { type: 'number' as const, default: 3, min: 1, max: 10, description: 'Maximum selected lines per kept tool object.' },
+    maxBookmarks: { type: 'number' as const, default: 24, min: 0, max: 64, description: 'Maximum recoverable bookmarks kept in the digest.' },
+    budgetTokens: { type: 'number' as const, default: 500, min: 40, max: 40000, description: 'Token budget for anchors, kept tool lines and bookmarks.' },
+  },
+}
+
+interface SgcTurn {
+  readonly id: string
+  readonly startSeq: number
+  readonly endSeq: number
+  readonly userSeq: number | null
+  readonly seqs: number[]
+}
+
+function sgcSnapshot(messages: readonly CompressionRequest['messages'][number][]): {
+  readonly users: readonly CompressionRequest['messages'][number][]
+  readonly assistants: readonly CompressionRequest['messages'][number][]
+  readonly tools: readonly CompressionRequest['messages'][number][]
+  readonly turns: readonly SgcTurn[]
+  readonly duplicateSeqs: ReadonlySet<number>
+} {
+  const users = messages.filter((message) => message.role === 'user')
+  const assistants = messages.filter((message) => message.role === 'assistant')
+  const tools = messages.filter(isToolMessage)
+  const turns: SgcTurn[] = []
+  let current: { id: string; startSeq: number; endSeq: number; userSeq: number | null; seqs: number[] } | null = null
+  for (const message of [...messages].filter((entry) => Number.isInteger(entry.seq)).sort((a, b) => a.seq - b.seq)) {
+    if (current === null || message.role === 'user') {
+      current = {
+        id: `turn-${message.seq}`,
+        startSeq: message.seq,
+        endSeq: message.seq,
+        userSeq: message.role === 'user' ? message.seq : null,
+        seqs: [],
+      }
+      turns.push(current)
+    }
+    current.endSeq = message.seq
+    current.seqs.push(message.seq)
+  }
+  const latestByText = new Map<string, CompressionRequest['messages'][number]>()
+  for (const message of tools) latestByText.set(normalizeQuoteText(message.text), message)
+  const duplicateSeqs = new Set<number>()
+  for (const message of tools) {
+    if (latestByText.get(normalizeQuoteText(message.text))?.seq !== message.seq) duplicateSeqs.add(message.seq)
+  }
+  return { users, assistants, tools, turns, duplicateSeqs }
+}
+
+function sgcPlan(
+  snapshot: ReturnType<typeof sgcSnapshot>,
+  settings: Readonly<Record<string, unknown>>,
+): {
+  readonly turnAction: ReadonlyMap<string, 'keep' | 'fold'>
+  readonly toolAction: ReadonlyMap<number, 'keep' | 'mask' | 'prune'>
+} {
+  const keepRecentTurns = Number(settings['keepRecentTurns'] ?? 2)
+  const keepRecentTools = Number(settings['keepRecentToolObjects'] ?? 2)
+  const foldOldTurns = settings['foldOldTurns'] !== false
+  const maskOldTools = settings['maskOldTools'] !== false
+  const pruneDuplicates = settings['pruneDuplicates'] !== false
+  const recentTurns = keepRecentTurns <= 0 ? [] : snapshot.turns.slice(-keepRecentTurns)
+  const recentTurnIds = new Set(recentTurns.map((turn) => turn.id))
+  const recentToolSeqs = new Set((keepRecentTools <= 0 ? [] : snapshot.tools.slice(-keepRecentTools)).map((message) => message.seq))
+  const turnAction = new Map<string, 'keep' | 'fold'>()
+  for (const turn of snapshot.turns) turnAction.set(turn.id, recentTurnIds.has(turn.id) ? 'keep' : foldOldTurns ? 'fold' : 'keep')
+  const toolAction = new Map<number, 'keep' | 'mask' | 'prune'>()
+  for (const message of snapshot.tools) {
+    let action: 'keep' | 'mask' | 'prune' = recentToolSeqs.has(message.seq) ? 'keep' : maskOldTools ? 'mask' : 'keep'
+    if (pruneDuplicates && snapshot.duplicateSeqs.has(message.seq)) action = 'prune'
+    toolAction.set(message.seq, action)
+  }
+  return { turnAction, toolAction }
+}
+
+/**
+ * Message-level adaptation of forge's self-governing-context (rule planner).
+ * Turns are delimited by user messages; tool messages are the tool objects.
+ * The suite message contract has no skill-state objects, so skills stay empty
+ * even though keepSkillObjects remains part of the compatible settings schema.
+ */
+export const selfGoverningContextAlgorithm: CompressionAlgorithm = defineCompressionAlgorithm({
+  id: 'self-governing-context',
+  version: 1,
+  title: 'Self-governing context',
+  description: 'Treats user turns and tool spans as objects, then a deterministic planner folds old turns, masks old tools and prunes duplicate tool objects into recoverable bookmarks.',
+  lifecycle: {
+    stage: 'experimental',
+    since: '0.1.0',
+    replacedBy: null,
+    removeAfter: null,
+    note: 'Self-GC 风格规则 planner；对象动作可统计，被折叠/掩码的原文由 context_restore 取回。',
+  },
+  deterministic: true,
+  usesModel: false,
+  settings: SGC_SCHEMA,
+  run(request: CompressionRequest): CompressionResult {
+    const settings = normalizeSettings(SGC_SCHEMA, request.settings)
+    const quoteChars = Number(settings['maxQuoteChars'] ?? 200)
+    const maxLines = Number(settings['maxLinesPerTool'] ?? 3)
+    const maxBookmarks = Number(settings['maxBookmarks'] ?? 24)
+    const budgetTokens = Number(settings['budgetTokens'] ?? 500)
+    const messages = [...request.messages].sort((a, b) => a.seq - b.seq)
+    if (messages.length === 0) return { digest: '', replacedSeqs: [], keptSeqs: [], meta: { foldedCount: 0 } }
+    const snapshot = sgcSnapshot(messages)
+    const { users, assistants, tools, turns } = snapshot
+    const { turnAction, toolAction } = sgcPlan(snapshot, settings)
+    const recentTurns = turns.filter((turn) => turnAction.get(turn.id) === 'keep')
+    const oldTurns = turns.filter((turn) => turnAction.get(turn.id) === 'fold')
+    const oldTurnSeqs = new Set(oldTurns.flatMap((turn) => turn.seqs))
+    const oldTools = tools.filter((message) => toolAction.get(message.seq) === 'mask')
+    const duplicates = tools.filter((message) => toolAction.get(message.seq) === 'prune')
+    const maskedTools = tools.filter((message) => {
+      const action = toolAction.get(message.seq)
+      return action === 'mask' || action === 'prune'
+    })
+    const keptToolObjects = tools.filter((message) => toolAction.get(message.seq) === 'keep')
+    const foldedAssistants = assistants.filter((message) => oldTurnSeqs.has(message.seq))
+
+    const candidates: RcItem[] = []
+    const seen = new Set<string>()
+    const add = (item: RcItem): void => {
+      if (!Number.isInteger(item.seq) || item.text === '') return
+      const key = `${item.seq}\u0000${item.role}\u0000${item.text}`
+      if (seen.has(key)) return
+      seen.add(key)
+      candidates.push(item)
+    }
+    const goal = users[0]
+    if (goal !== undefined) {
+      add({ seq: goal.seq, role: 'goal', reason: 'initial-goal', text: clipChars(normalizeQuoteText(goal.text), quoteChars), quoted: true })
+    }
+    for (const message of users) {
+      for (const line of String(message.text ?? '').split(/\r?\n/)) {
+        const normalized = normalizeQuoteText(line)
+        if (normalized === '' || !SHS_HARD_RE.test(normalized)) continue
+        add({ seq: message.seq, role: 'constraint', reason: 'user-constraint', text: clipChars(normalized, quoteChars).trim(), quoted: true })
+        if (candidates.filter((item) => item.role === 'constraint').length >= 6) break
+      }
+    }
+    for (const message of [...tools].sort((a, b) => b.seq - a.seq)) {
+      const text = shsFailureLine(message.text, quoteChars)
+      if (text !== '') add({ seq: message.seq, role: 'failure', reason: 'object-failure', text, quoted: true })
+      if (candidates.filter((item) => item.role === 'failure').length >= 8) break
+    }
+    for (const message of users.length > 1 ? users.slice(-2) : []) {
+      if (message.seq === goal?.seq) continue
+      add({ seq: message.seq, role: 'user', reason: 'recent-user', text: clipChars(normalizeQuoteText(message.text), quoteChars).trim(), quoted: true })
+    }
+    for (const message of assistants.slice(-2)) {
+      const text = quoteLineOf(message.text, quoteChars)
+      if (text !== '') add({ seq: message.seq, role: 'decision', reason: 'recent-decision', text, quoted: true })
+    }
+
+    const kept: RcItem[] = []
+    const droppedFailures: number[] = []
+    const droppedUsers: number[] = []
+    const droppedOther: number[] = []
+    const tryAdd = (item: RcItem): void => {
+      if (kept.some((existing) => existing.seq === item.seq && existing.role === item.role && existing.text === item.text)) return
+      const next = [...kept, item]
+      if (estimateTokens(rcRenderItems(next)) <= budgetTokens) kept.push(item)
+      else if (item.role === 'failure') droppedFailures.push(item.seq)
+      else if (item.role === 'user') droppedUsers.push(item.seq)
+      else droppedOther.push(item.seq)
+    }
+    for (const item of candidates) tryAdd(item)
+    for (const message of [...keptToolObjects].sort((a, b) => b.seq - a.seq)) {
+      for (const line of keyLinesForMessage(message, quoteChars, maxLines)) {
+        tryAdd({ seq: line.seq, role: line.role, reason: line.reason, text: line.text, quoted: true })
+      }
+    }
+    kept.sort((a, b) => a.seq - b.seq || a.reason.localeCompare(b.reason))
+
+    const bookmarkCandidates = [
+      ...maskedTools.slice().sort((a, b) => b.seq - a.seq),
+      ...keptToolObjects.slice().sort((a, b) => b.seq - a.seq),
+      ...foldedAssistants.slice().sort((a, b) => b.seq - a.seq),
+    ].map(rcBookmarkForMessage).filter((bookmark): bookmark is RcBookmark => bookmark !== null)
+    const bookmarks = rcBookmarksWithinBudget({
+      kept,
+      candidates: bookmarkCandidates,
+      budgetTokens,
+      maxBookmarks,
+    })
+
+    const failureDrop = [...new Set([
+      ...droppedFailures,
+      ...tools.filter((message) => FFE_ERROR_LINE_RE.test(normalizeQuoteText(message.text))).map((message) => message.seq),
+    ])]
+      .filter((seq) => !kept.some((item) => item.seq === seq && item.role === 'failure'))
+      .sort((a, b) => a - b)
+    const userDrop = [...new Set([...droppedUsers, ...(goal !== undefined ? [goal.seq] : [])])]
+      .filter((seq) => !kept.some((item) => item.seq === seq && (item.role === 'user' || item.role === 'goal')))
+      .sort((a, b) => a - b)
+    const observationDrop = bookmarks.map((bookmark) => bookmark.seq)
+    const droppedCount = new Set([...failureDrop, ...userDrop, ...observationDrop]).size
+    const tokensEstimate = estimateTokens([rcRenderItems(kept), rcRenderBookmarksLine(bookmarks)].filter(Boolean).join('\n'))
+    const stats = {
+      objects: {
+        turns: turns.length,
+        toolSpans: tools.length,
+        skillStates: 0,
+        total: turns.length + tools.length,
+      },
+      actions: {
+        keptTurns: recentTurns.length,
+        foldedTurns: oldTurns.length,
+        keptToolObjects: keptToolObjects.length,
+        maskedTools: oldTools.length,
+        prunedDuplicates: duplicates.length,
+      },
+      bookmarks: bookmarks.length,
+      kept: kept.length,
+    }
+    const meta = {
+      foldedCount: messages.length,
+      items: kept,
+      bookmarks,
+      dropped: { failures: failureDrop, users: userDrop, observations: observationDrop, count: droppedCount },
+      stats,
+      tokensEstimate,
+    }
+    if (kept.length === 0 && bookmarks.length === 0) return { digest: '', replacedSeqs: [], keptSeqs: [], meta }
+    const digest = [
+      `[context-compression · self-governing-context] kept ${kept.length} item(s); bookmarks ${bookmarks.length}; objects ${stats.objects.total}; dropped ${droppedCount}. Use context_restore with a bookmark seq to recover the original message.`,
+      rcRenderItems(kept),
+      rcRenderBookmarksLine(bookmarks),
+    ].filter((part) => part !== '').join('\n')
+    return { digest, replacedSeqs: messages.map((message) => message.seq), meta }
+  },
+})
+
 export const BUILTIN_COMPRESSION_ALGORITHMS: readonly CompressionAlgorithm[] = Object.freeze([
   windowDigestAlgorithm,
   userConstraintFirstAlgorithm,
@@ -1348,4 +1590,5 @@ export const BUILTIN_COMPRESSION_ALGORITHMS: readonly CompressionAlgorithm[] = O
   modelSummaryAlgorithm,
   structuredHandoffAlgorithm,
   recoverableCascadeAlgorithm,
+  selfGoverningContextAlgorithm,
 ])
