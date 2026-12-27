@@ -265,3 +265,9 @@
 - [0043](design/0043-session-provider-cwd-rebuild.md)：session effectiveContext.projectRoot 归一化；ensureStarted 发现 ready session record 的 projectRoot 与新 context root 不同则先 stopRecord 旧实例再 start 新实例；无新 root 时复用旧实例；pending 任务不抢占。
 - 验证：build / typecheck / **160 tests** 通过（无新增 test 数量，新增断言）；provider 23 pass（s1 C:/p1 → C:/p1-moved 时旧实例 stop 1 次、新 start 用 moved root，后续 stopSession s2 计数正确）。
 - 仍未迁移：session skills 重建（cwd MCP 重建已做）；bootstrap 安装授权问答、非 CodeGraph refresh/降级；真实 Agent scope restrict E2E、direct 在线重启。
+
+## Direct runtime valid 保存路径验证（2026-12-27）
+
+- [0044](design/0044-direct-valid-save-verification.md)：无代码变更；修正 CDP 测试脚本 Windows 路径转义（正斜杠）后跑通 codegraph direct valid 保存：fake package + 真实 node probe 成功，notice 已保存、overview direct.codegraph 写入 runtime node/exe/entry；切 auto 保存后 direct null。`Runtime.exceptionThrown=[]`。
+- 说明：该沙盒配置中 codegraph 未 enabled，只验证持久化/probe，未验证在线运行实例自动重启/重挂载 E2E。
+- 仍未迁移：会话 Provider skills 重建、bootstrap 安装授权问答/非 CodeGraph refresh、真实 Agent scope restrict E2E、direct 在线重启。
