@@ -302,6 +302,11 @@ test('plugin registers Context Mode session listeners and pre-step phase when co
   apply(ctx, { contextMode: { enabled: true, serverName: 'probe' } })
   assert.equal(typeof listeners.get('agent/inbox/claimed'), 'function')
   assert.equal(typeof listeners.get('session/event'), 'function')
+  assert.equal(typeof listeners.get('tools/result'), 'function')
+  listeners.get('tools/result')({ agent: { id: 's1' } }, { isError: true })
+  const stats = services.get('contextToolOutput').status().stats
+  assert.equal(stats.results, 1)
+  assert.equal(stats.errorResults, 1)
   assert.ok(core.listPhases().some((phase) => phase.id === 'context-tool-output:context-mode-session'))
 })
 
@@ -315,6 +320,9 @@ test('tool-output service tracks per-session counters from the agent metadata', 
   assert.equal(first.changed, 1)
   assert.ok(first.savedChars > 0)
   assert.equal(service.sessionStats('s2')?.processed, 1)
+  service.observeResult({ isError: true, meta: { agent: { id: 's1' } } })
+  assert.equal(service.sessionStats('s1')?.results, 1)
+  assert.equal(service.sessionStats('s1')?.errorResults, 1)
   assert.equal(service.sessionStats('other'), null)
   assert.equal(service.status().stats.processed, 2)
 })

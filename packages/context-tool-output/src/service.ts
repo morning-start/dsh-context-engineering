@@ -9,6 +9,8 @@ export interface ToolOutputStats {
   readonly changed: number
   readonly errors: number
   readonly savedChars: number
+  readonly results: number
+  readonly errorResults: number
 }
 
 export interface ToolOutputConfig {
@@ -92,6 +94,8 @@ export interface ToolOutputService {
   registerInterceptor(interceptor: ToolOutputInterceptor): () => void
   /** Apply the interceptor pipeline to one tool output. */
   process(input: { readonly toolName: string; readonly text: string; readonly meta?: Readonly<Record<string, unknown>> }): Promise<{ readonly text: string; readonly changed: boolean; readonly errors: readonly { readonly interceptorId: string; readonly message: string }[] }>
+  /** Record a tools/result observation (error counters only; never changes content). */
+  observeResult(input: { readonly isError?: boolean; readonly meta?: Readonly<Record<string, unknown>> }): void
   status(): {
     readonly version: string
     readonly config: ToolOutputConfig
@@ -110,7 +114,7 @@ export interface CreateToolOutputServiceOptions {
 export function createToolOutputService(options: CreateToolOutputServiceOptions = {}): ToolOutputService {
   const config = readToolOutputConfig(options.config)
   const pipeline = options.pipeline ?? new ToolOutputPipeline()
-  const stats = { processed: 0, changed: 0, errors: 0, savedChars: 0 }
+  const stats = { processed: 0, changed: 0, errors: 0, savedChars: 0, results: 0, errorResults: 0 }
   const bySession = new Map<string, ToolOutputStats>()
   if (config.truncate.enabled) {
     pipeline.register({
@@ -139,12 +143,14 @@ export function createToolOutputService(options: CreateToolOutputServiceOptions 
       if (result.text.length < input.text.length) stats.savedChars += input.text.length - result.text.length
       const sessionId = sessionIdOfMeta(input.meta)
       if (sessionId !== '') {
-        const current = bySession.get(sessionId) ?? { processed: 0, changed: 0, errors: 0, savedChars: 0 }
+        const current = bySession.get(sessionId) ?? { processed: 0, changed: 0, errors: 0, savedChars: 0, results: 0, errorResults: 0 }
         const next = {
           processed: current.processed + 1,
           changed: current.changed + (result.changed ? 1 : 0),
           errors: current.errors + result.errors.length,
           savedChars: current.savedChars + Math.max(0, input.text.length - result.text.length),
+          results: current.results,
+          errorResults: current.errorResults,
         }
         bySession.set(sessionId, next)
         if (bySession.size > 100) {
@@ -153,6 +159,24 @@ export function createToolOutputService(options: CreateToolOutputServiceOptions 
         }
       }
       return result
+    },
+    observeResult: (input) => {
+      const isError = input.isError === true
+      stats.results += 1
+      if (isError) stats.errorResults += 1
+      const sessionId = sessionIdOfMeta(input.meta)
+      if (sessionId === '') return
+      const current = bySession.get(sessionId) ?? { processed: 0, changed: 0, errors: 0, savedChars: 0, results: 0, errorResults: 0 }
+      const next = {
+        ...current,
+        results: current.results + 1,
+        errorResults: current.errorResults + (isError ? 1 : 0),
+      }
+      bySession.set(sessionId, next)
+      if (bySession.size > 100) {
+        const oldest = bySession.keys().next().value
+        if (oldest !== undefined) bySession.delete(oldest)
+      }
     },
     status: () => ({
       version: TOOL_OUTPUT_VERSION,

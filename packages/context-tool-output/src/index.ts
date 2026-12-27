@@ -110,6 +110,14 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
             sessionHooks.onCompaction(sessionId, cwdOfSession(session))
           })
           if (typeof sessionEvent === 'function') disposers.push(sessionEvent as () => void)
+          const resultEvent = ctx.on?.('tools/result', (exec: unknown, result: unknown) => {
+            const agent = agentOf(exec)
+            service.observeResult({
+              isError: isObject(result) && result['isError'] === true,
+              ...(agent !== undefined ? { meta: { agent } } : {}),
+            })
+          })
+          if (typeof resultEvent === 'function') disposers.push(resultEvent as () => void)
           return () => { for (const dispose of disposers) dispose() }
         }
         if (typeof ctx.effect === 'function') {
