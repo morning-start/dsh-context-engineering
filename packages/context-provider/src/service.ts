@@ -13,12 +13,23 @@ export const PROVIDER_SERVICE_VERSION = '0.1.0'
 
 export interface ProviderServiceConfig {
   readonly idleMs: number
+  readonly direct: Readonly<Record<string, unknown>>
 }
 
 export function readProviderServiceConfig(input: unknown): ProviderServiceConfig {
   const raw = input !== null && typeof input === 'object' && !Array.isArray(input) ? (input as Record<string, unknown>) : {}
   const idle = raw['idleMs']
-  return { idleMs: typeof idle === 'number' && Number.isFinite(idle) && idle >= 0 ? idle : DEFAULT_PROVIDER_IDLE_MS }
+  const directRaw = raw['direct']
+  const direct: Record<string, unknown> = {}
+  if (directRaw !== null && typeof directRaw === 'object' && !Array.isArray(directRaw)) {
+    for (const [id, value] of Object.entries(directRaw)) {
+      if (value !== null && typeof value === 'object' && !Array.isArray(value)) direct[id] = { ...(value as Record<string, unknown>) }
+    }
+  }
+  return {
+    idleMs: typeof idle === 'number' && Number.isFinite(idle) && idle >= 0 ? idle : DEFAULT_PROVIDER_IDLE_MS,
+    direct,
+  }
 }
 
 export interface ProviderService {

@@ -43,6 +43,30 @@ export type McpTransport = (typeof MCP_TRANSPORTS)[number]
 export const TOOL_LOADING_MODES = ['eager', 'on-demand'] as const
 export type ToolLoadingMode = (typeof TOOL_LOADING_MODES)[number]
 
+export const DIRECT_RUNTIMES = ['python', 'node'] as const
+export type ProviderDirectRuntime = (typeof DIRECT_RUNTIMES)[number]
+
+export interface ProviderDirectSpec {
+  readonly runtime: ProviderDirectRuntime
+  readonly package?: string
+  readonly version?: string
+  readonly minVersion?: string
+  readonly entry?: string
+  readonly module?: string
+  readonly call?: string
+  readonly args: readonly string[]
+}
+
+export interface ProviderDirectOverride {
+  readonly runtime: 'auto' | ProviderDirectRuntime
+  readonly executable: string
+  readonly entry: string
+}
+
+export interface ProviderToolsPolicy {
+  readonly deny?: readonly string[]
+}
+
 export interface ProviderMcpDeclaration {
   readonly transport: McpTransport
   /** stdio only: executable to launch. */
@@ -66,6 +90,12 @@ export interface ProviderManifest {
   readonly mcp?: ProviderMcpDeclaration
   /** Skill names (or skill directories) this provider contributes. */
   readonly skills?: readonly string[]
+  /** Optional interpreter/package launcher descriptor (node or python). */
+  readonly direct?: ProviderDirectSpec
+  /** Tool names hidden while this provider is active. */
+  readonly tools?: ProviderToolsPolicy
+  /** Version of the upstream package that the built-in manifest pins. */
+  readonly upstreamVersion?: string
   /** Machine prerequisites checked before the provider may start. */
   readonly requires?: readonly string[]
   readonly permissions?: readonly string[]

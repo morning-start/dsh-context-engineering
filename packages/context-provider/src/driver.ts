@@ -2,6 +2,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
 import { getService, type DshPluginContext } from '@morning-start/dsh-context-core'
 import type { ProviderPack } from '@morning-start/dsh-context-provider-sdk'
+import { buildDirectLaunch } from './direct.js'
 import type { ProviderDriver, ProviderRuntimeContext, ProviderStartResult } from './lifecycle.js'
 
 /**
@@ -49,6 +50,8 @@ interface SkillsServiceLike {
 export interface ProviderDriverOptions {
   readonly ctx: DshPluginContext
   readonly debug?: boolean
+  /** Optional per-provider direct runtime override (stored settings value). */
+  readonly directOf?: (providerId: string) => unknown
 }
 
 interface McpHandle {
@@ -269,6 +272,16 @@ async function startMcp(
     return { ok: false, reason: 'mcp-client-host-unavailable', message: 'the host does not expose mcpClientHost' }
   }
   let config: unknown = mcpInputOf(pack)
+  if (options.directOf !== undefined) {
+    try {
+      const launch = buildDirectLaunch(manifest, options.directOf(manifest.id))
+      if (launch !== null) {
+        config = { ...(config as Record<string, unknown>), command: launch.command, args: launch.args }
+      }
+    } catch (error) {
+      return { ok: false, reason: 'direct-runtime-failed', message: errorMessage(error) }
+    }
+  }
   try {
     if (typeof host.validate === 'function') {
       config = host.validate(config, ['context-provider', manifest.id, 'mcp'])

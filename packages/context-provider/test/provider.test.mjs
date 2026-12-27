@@ -7,8 +7,13 @@ import {
   apply,
   BUILTIN_PROVIDER_IDS,
   BUILTIN_PROVIDER_PACKS,
+  buildDirectLaunch,
+  createProviderDriver,
   createProviderService,
+  normalizeDirectOverride,
+  probeDirectRuntime,
   ProviderRegistry,
+  validateDirectSpec,
 } from '../dist/index.js'
 
 const pack = (id, overrides = {}) => ({
@@ -126,6 +131,54 @@ test('built-in provider catalog is valid and exposes expected ids', () => {
     assert.ok(entry.manifest.id.length > 0)
     assert.ok(entry.manifest.title.length > 0)
     assert.ok(entry.manifest.mcp !== undefined)
+  }
+})
+
+test('direct runtime validates/normalizes, resolves node entry, probes and overrides driver MCP launch', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-provider-direct-'))
+  try {
+    const pkgDir = join(root, 'node_modules', 'fake-provider')
+    mkdirSync(pkgDir, { recursive: true })
+    writeFileSync(join(pkgDir, 'package.json'), JSON.stringify({ name: 'fake-provider', version: '1.2.3' }))
+    const entryFile = join(pkgDir, 'entry.mjs')
+    writeFileSync(entryFile, '')
+    const direct = { runtime: 'node', package: 'fake-provider', version: '1.2.3', entry: 'entry.mjs', args: ['serve'] }
+    const manifest = {
+      id: 'fake-provider', title: 'Fake', scope: 'project',
+      mcp: { transport: 'stdio', command: 'fake', args: ['auto'] },
+      direct,
+    }
+    const normalized = validateDirectSpec(direct, 'fake-provider', manifest.mcp)
+    assert.equal(normalized.runtime, 'node')
+    const override = normalizeDirectOverride(manifest, { runtime: 'node', executable: process.execPath, entry: entryFile })
+    assert.equal(override.entry, entryFile)
+    const launch = buildDirectLaunch(manifest, override, { cwd: root })
+    assert.equal(launch.command, process.execPath)
+    assert.deepEqual(launch.args, [entryFile, 'serve'])
+    const probe = probeDirectRuntime(manifest, override, { timeoutMs: 10_000 })
+    assert.equal(probe.ok, true)
+    assert.equal(probe.versionMatch, true)
+    assert.match(probe.message, /检查通过/)
+
+    let mounted
+    const host = {
+      mount: (config) => {
+        mounted = config
+        return { ready: Promise.resolve({}), dispose: () => {} }
+      },
+    }
+    const ctx = { get: (name) => (name === 'mcpClientHost' ? host : undefined), logger: { warn: () => {} } }
+    const driver = createProviderDriver({
+      ctx,
+      directOf: (id) => (id === 'fake-provider' ? override : undefined),
+    })
+    const started = await driver.start({ manifest }, { scope: 'project' })
+    assert.equal(started.ok, true)
+    assert.equal(mounted.command, process.execPath)
+    assert.deepEqual(mounted.args, [entryFile, 'serve'])
+    await driver.stop({ manifest }, started.handle, { scope: 'project' })
+  } finally {
+    rmSync(root, { recursive: true, force: true })
   }
 })
 

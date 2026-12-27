@@ -31,6 +31,7 @@ import {
 
 export * from './builtins.js'
 export * from './driver.js'
+export * from './direct.js'
 export * from './registry.js'
 export * from './lifecycle.js'
 export * from './service.js'
@@ -125,7 +126,12 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
       warn(ctx, message)
       debugLog(debug, message)
     }
-    const driver = createProviderDriver({ ctx, ...(debug ? { debug: true } : {}) })
+    const direct = readProviderServiceConfig(config).direct
+    const driver = createProviderDriver({
+      ctx,
+      ...(debug ? { debug: true } : {}),
+      directOf: (id) => direct[id],
+    })
     const service = createProviderService({ config, driver })
     if (!provide(ctx, CONTEXT_PROVIDER_SERVICE, service)) return
     for (const pack of packs) {
