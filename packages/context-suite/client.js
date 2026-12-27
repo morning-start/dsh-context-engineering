@@ -137,6 +137,14 @@ window.__ModuleLoader__.load({
       reconcileUpdateSimilarity: '记忆对账：更新相似度阈值',
       reconcileRelatedSimilarity: '记忆对账：关联相似度阈值',
       reconcileMaxRelated: '记忆对账：最多关联数',
+      memoryHttpTitle: 'HTTP Embedding / Rerank（可选）',
+      memoryHttpHint: '填写完整 endpoint URL；留空时回退环境变量 DSH_CONTEXT_*，都没有则不启用对应信号。',
+      embeddingUrl: 'Embedding 服务 URL',
+      embeddingModel: 'Embedding 模型',
+      embeddingApiKeyEnv: 'Embedding API Key 环境变量名',
+      rerankUrl: 'Rerank 服务 URL',
+      rerankModel: 'Rerank 模型',
+      rerankApiKeyEnv: 'Rerank API Key 环境变量名',
 contextReplaceTriggerBytes: 'Context Mode 替换阈值 (bytes)',
 contextReadDenyBytes: 'Context Mode 整文件读取拦截阈值 (bytes)',
 contextErrorPreviewChars: 'Context Mode 错误预览 (chars)',
@@ -318,6 +326,14 @@ contextErrorPreviewChars: 'Context Mode 错误预览 (chars)',
       reconcileUpdateSimilarity: 'Memory reconcile: update similarity',
       reconcileRelatedSimilarity: 'Memory reconcile: related similarity',
       reconcileMaxRelated: 'Memory reconcile: max related links',
+      memoryHttpTitle: 'HTTP Embedding / Rerank (optional)',
+      memoryHttpHint: 'Use full endpoint URLs; blank falls back to DSH_CONTEXT_* env vars, and no URL disables that signal.',
+      embeddingUrl: 'Embedding endpoint URL',
+      embeddingModel: 'Embedding model',
+      embeddingApiKeyEnv: 'Embedding API key env var',
+      rerankUrl: 'Rerank endpoint URL',
+      rerankModel: 'Rerank model',
+      rerankApiKeyEnv: 'Rerank API key env var',
 contextReplaceTriggerBytes: 'Context Mode replace threshold (bytes)',
 contextReadDenyBytes: 'Context Mode whole-file read deny threshold (bytes)',
 contextErrorPreviewChars: 'Context Mode error preview (chars)',
@@ -911,13 +927,13 @@ tags: ['综合召回', '链接传播', '可选向量'],
       )
     }
 
-    function TextSetting({ label, value, maxLength, busy, disabled, onSave, t }) {
+    function TextSetting({ label, value, maxLength, busy, disabled, onSave, t, allowEmpty = false }) {
       const [draft, setDraft] = useState(value ?? '')
       useEffect(() => {
         setDraft(value ?? '')
       }, [value])
       const trimmed = draft.trim()
-      const valid = trimmed !== '' && !/\s/.test(trimmed) && trimmed.length <= maxLength
+      const valid = (allowEmpty || trimmed !== '') && !/\s/.test(trimmed) && trimmed.length <= maxLength
       return h('div', { style: styles.settingRow },
         h('div', { style: { minWidth: '96px', flex: '1 1 96px' } },
           h('div', null, label),
@@ -1274,6 +1290,8 @@ tags: ['综合召回', '链接传播', '可选向量'],
       const toolOutput = asRecord(details.toolOutput)
       const toolConfig = toolOutput && asRecord(toolOutput.config)
       const memoryConfig = memory && asRecord(memory.config)
+      const memoryEmbedding = asRecord(memoryConfig.embedding)
+      const memoryRerank = asRecord(memoryConfig.rerank)
       const features = Array.isArray(data.features)
         ? data.features
         : [
@@ -1486,6 +1504,68 @@ tags: ['综合召回', '链接传播', '可选向量'],
                   busy: busy === 'config:memory.reconcileMaxRelated',
                   disabled: busy !== null,
                   onSave: (value) => saveConfig('memory.reconcileMaxRelated', value),
+                  t,
+                }),
+                h('div', { style: { width: '100%', fontWeight: 600 } }, t('memoryHttpTitle')),
+                h('div', { style: { width: '100%', ...styles.muted } }, t('memoryHttpHint')),
+                h(TextSetting, {
+                  label: t('embeddingUrl'),
+                  value: String(memoryEmbedding.url !== undefined ? memoryEmbedding.url : ''),
+                  maxLength: 500,
+                  allowEmpty: true,
+                  busy: busy === 'config:memory.embeddingUrl',
+                  disabled: busy !== null,
+                  onSave: (value) => saveConfig('memory.embeddingUrl', value),
+                  t,
+                }),
+                h(TextSetting, {
+                  label: t('embeddingModel'),
+                  value: String(memoryEmbedding.model !== undefined ? memoryEmbedding.model : ''),
+                  maxLength: 160,
+                  allowEmpty: true,
+                  busy: busy === 'config:memory.embeddingModel',
+                  disabled: busy !== null,
+                  onSave: (value) => saveConfig('memory.embeddingModel', value),
+                  t,
+                }),
+                h(TextSetting, {
+                  label: t('embeddingApiKeyEnv'),
+                  value: String(memoryEmbedding.apiKeyEnv !== undefined ? memoryEmbedding.apiKeyEnv : ''),
+                  maxLength: 80,
+                  allowEmpty: true,
+                  busy: busy === 'config:memory.embeddingApiKeyEnv',
+                  disabled: busy !== null,
+                  onSave: (value) => saveConfig('memory.embeddingApiKeyEnv', value),
+                  t,
+                }),
+                h(TextSetting, {
+                  label: t('rerankUrl'),
+                  value: String(memoryRerank.url !== undefined ? memoryRerank.url : ''),
+                  maxLength: 500,
+                  allowEmpty: true,
+                  busy: busy === 'config:memory.rerankUrl',
+                  disabled: busy !== null,
+                  onSave: (value) => saveConfig('memory.rerankUrl', value),
+                  t,
+                }),
+                h(TextSetting, {
+                  label: t('rerankModel'),
+                  value: String(memoryRerank.model !== undefined ? memoryRerank.model : ''),
+                  maxLength: 160,
+                  allowEmpty: true,
+                  busy: busy === 'config:memory.rerankModel',
+                  disabled: busy !== null,
+                  onSave: (value) => saveConfig('memory.rerankModel', value),
+                  t,
+                }),
+                h(TextSetting, {
+                  label: t('rerankApiKeyEnv'),
+                  value: String(memoryRerank.apiKeyEnv !== undefined ? memoryRerank.apiKeyEnv : ''),
+                  maxLength: 80,
+                  allowEmpty: true,
+                  busy: busy === 'config:memory.rerankApiKeyEnv',
+                  disabled: busy !== null,
+                  onSave: (value) => saveConfig('memory.rerankApiKeyEnv', value),
                   t,
                 }),
               ),

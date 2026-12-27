@@ -393,6 +393,48 @@ const STRING_PATCHES: Readonly<Record<string, SuiteStringPatch>> = Object.freeze
       config['extractorId'] = value
     },
   },
+  'memory.embeddingUrl': {
+    rowId: 'dsh-context-memory',
+    rowName: '@morning-start/dsh-context-memory',
+    apply: (config, value) => {
+      section(config, 'embedding')['url'] = value
+    },
+  },
+  'memory.embeddingModel': {
+    rowId: 'dsh-context-memory',
+    rowName: '@morning-start/dsh-context-memory',
+    apply: (config, value) => {
+      section(config, 'embedding')['model'] = value
+    },
+  },
+  'memory.embeddingApiKeyEnv': {
+    rowId: 'dsh-context-memory',
+    rowName: '@morning-start/dsh-context-memory',
+    apply: (config, value) => {
+      section(config, 'embedding')['apiKeyEnv'] = value
+    },
+  },
+  'memory.rerankUrl': {
+    rowId: 'dsh-context-memory',
+    rowName: '@morning-start/dsh-context-memory',
+    apply: (config, value) => {
+      section(config, 'rerank')['url'] = value
+    },
+  },
+  'memory.rerankModel': {
+    rowId: 'dsh-context-memory',
+    rowName: '@morning-start/dsh-context-memory',
+    apply: (config, value) => {
+      section(config, 'rerank')['model'] = value
+    },
+  },
+  'memory.rerankApiKeyEnv': {
+    rowId: 'dsh-context-memory',
+    rowName: '@morning-start/dsh-context-memory',
+    apply: (config, value) => {
+      section(config, 'rerank')['apiKeyEnv'] = value
+    },
+  },
   'toolOutput.truncateMode': {
     rowId: 'dsh-context-tool-output',
     rowName: '@morning-start/dsh-context-tool-output',
@@ -550,6 +592,21 @@ async function handleWriteRequest(
       } else if (setting === 'memory.recallerId' || setting === 'memory.extractorId') {
         if (value !== '' && (value.length > 80 || !kebab.test(value))) {
           sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: 'value must be empty or a kebab-case algorithm id' } })
+          return
+        }
+      } else if (setting.startsWith('memory.') && setting.endsWith('Url')) {
+        if (value !== '' && (value.length > 500 || !/^https?:\/\//i.test(value) || /\s/.test(value))) {
+          sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: 'value must be empty or an http(s) URL without spaces' } })
+          return
+        }
+      } else if (setting.startsWith('memory.') && setting.endsWith('Model')) {
+        if (value !== '' && (value.length > 160 || /\s/.test(value))) {
+          sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: 'value must be empty or a model name without spaces' } })
+          return
+        }
+      } else if (setting.startsWith('memory.') && setting.endsWith('ApiKeyEnv')) {
+        if (value !== '' && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(value)) {
+          sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: 'value must be empty or an environment variable name' } })
           return
         }
       } else if (value === '' || value.length > 80 || !kebab.test(value)) {

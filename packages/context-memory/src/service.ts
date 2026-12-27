@@ -52,6 +52,18 @@ export interface MemoryServiceConfig {
     readonly relatedSimilarity: number
     readonly maxRelated: number
   }
+  readonly embedding: {
+    readonly url: string
+    readonly model: string
+    readonly apiKeyEnv: string
+    readonly timeoutMs: number
+  }
+  readonly rerank: {
+    readonly url: string
+    readonly model: string
+    readonly apiKeyEnv: string
+    readonly timeoutMs: number
+  }
 }
 
 function intOr(value: unknown, fallback: number, min: number, max: number): number {
@@ -88,6 +100,8 @@ export function readMemoryServiceConfig(input: unknown): MemoryServiceConfig {
   const raw = asObject(input)
   const recall = 'recall' in raw ? asObject(raw['recall']) : raw
   const reconcile = asObject(raw['reconcile'])
+  const embedding = asObject(raw['embedding'])
+  const rerank = asObject(raw['rerank'])
   const defaultScopeKey = typeof raw['scopeKey'] === 'string' && raw['scopeKey'].trim() !== '' ? raw['scopeKey'] : '*'
   const extractorId = typeof raw['extractorId'] === 'string' && raw['extractorId'] !== '' ? raw['extractorId'] : null
   const recallerId = typeof raw['recallerId'] === 'string' && raw['recallerId'] !== '' ? raw['recallerId'] : null
@@ -106,6 +120,18 @@ export function readMemoryServiceConfig(input: unknown): MemoryServiceConfig {
       updateSimilarity: ratioOr(reconcile['updateSimilarity'], 0.6),
       relatedSimilarity: ratioOr(reconcile['relatedSimilarity'], 0.25),
       maxRelated: intOr(reconcile['maxRelated'], 3, 0, 20),
+    },
+    embedding: {
+      url: typeof embedding['url'] === 'string' ? embedding['url'].trim() : '',
+      model: typeof embedding['model'] === 'string' ? embedding['model'].trim() : '',
+      apiKeyEnv: typeof embedding['apiKeyEnv'] === 'string' ? embedding['apiKeyEnv'].trim() : '',
+      timeoutMs: intOr(embedding['timeoutMs'], 20_000, 1000, 600_000),
+    },
+    rerank: {
+      url: typeof rerank['url'] === 'string' ? rerank['url'].trim() : '',
+      model: typeof rerank['model'] === 'string' ? rerank['model'].trim() : '',
+      apiKeyEnv: typeof rerank['apiKeyEnv'] === 'string' ? rerank['apiKeyEnv'].trim() : '',
+      timeoutMs: intOr(rerank['timeoutMs'], 20_000, 1000, 600_000),
     },
   }
 }
