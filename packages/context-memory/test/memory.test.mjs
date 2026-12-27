@@ -8,6 +8,7 @@ import {
   apply,
   createInMemoryClaimStore,
   createMemoryService,
+  createMemoryHttpPorts,
   createGraphIndex,
   conversationMessagesFromEvents,
   evidenceConsensusRecaller,
@@ -574,6 +575,60 @@ test('hybrid recall applies an optional rerank port and ignores a rerank failure
   )
   assert.equal(failed.hits[0].claim.id, 'a')
   assert.equal(failed.meta.reranked, false)
+})
+
+test('HTTP memory adapters send OpenAI/rerank payloads and normalize responses', async () => {
+  const calls = []
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, init })
+    if (url === 'https://embed.test/v1/embeddings') {
+      return { ok: true, status: 200, json: async () => ({ data: [{ embedding: [1, 0] }, { embedding: [0, 1] }] }), text: async () => '' }
+    }
+    if (url === 'https://rerank.test/rerank') {
+      return {
+        ok: true, status: 200,
+        json: async () => ({ results: [{ index: 1, relevance_score: 0.9 }, { index: 0, score: 0.1 }] }),
+        text: async () => '',
+      }
+    }
+    return { ok: false, status: 500, json: async () => ({}), text: async () => 'boom' }
+  }
+  const ports = createMemoryHttpPorts({
+    config: {
+      embedding: { url: 'https://embed.test/v1/embeddings', model: 'embed-1', apiKeyEnv: 'TEST_EMBED_KEY', timeoutMs: 1000 },
+      rerank: { url: 'https://rerank.test/rerank', model: 'rerank-1', apiKey: 'rerank-secret', headers: { 'x-test': '1' } },
+    },
+    env: { TEST_EMBED_KEY: 'embed-secret' },
+    fetchImpl,
+  })
+  assert.ok(ports.embedding && ports.rerank)
+  const vectors = await ports.embedding.embed(['query', 'doc'], { purpose: 'recall' })
+  assert.deepEqual(vectors, [[1, 0], [0, 1]])
+  assert.equal(calls[0].url, 'https://embed.test/v1/embeddings')
+  assert.equal(calls[0].init.headers.authorization, 'Bearer embed-secret')
+  assert.deepEqual(JSON.parse(calls[0].init.body), { model: 'embed-1', input: ['query', 'doc'], purpose: 'recall' })
+
+  const reranked = await ports.rerank.rerank({ query: 'q', documents: ['a', 'b'], topK: 1 })
+  assert.deepEqual(reranked, { results: [{ index: 1, score: 0.9 }, { index: 0, score: 0.1 }] })
+  assert.equal(calls[1].init.headers['x-test'], '1')
+  assert.equal(calls[1].init.headers.authorization, 'Bearer rerank-secret')
+  assert.deepEqual(JSON.parse(calls[1].init.body), { model: 'rerank-1', query: 'q', documents: ['a', 'b'], top_k: 1 })
+
+  const envPorts = createMemoryHttpPorts({
+    config: {},
+    env: { DSH_CONTEXT_EMBEDDING_URL: 'https://env-embed.test/embeddings', DSH_CONTEXT_EMBEDDING_MODEL: 'env-model' },
+    fetchImpl,
+  })
+  assert.ok(envPorts.embedding)
+  assert.equal(envPorts.rerank, undefined)
+})
+
+test('HTTP memory adapter failures surface as rejections for HR fallback', async () => {
+  const ports = createMemoryHttpPorts({
+    config: { embedding: { url: 'https://down.test/embeddings' } },
+    fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({}), text: async () => 'unavailable' }),
+  })
+  await assert.rejects(() => ports.embedding.embed(['x']), /HTTP 503: unavailable/)
 })
 
 test('hybrid recall propagates scores across direct and legacy claim links up to maxHops', async () => {

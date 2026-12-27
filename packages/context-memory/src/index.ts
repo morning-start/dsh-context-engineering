@@ -24,6 +24,7 @@ import {
 import { conversationMessagesFromEvents, sessionEventsOf } from './events.js'
 import { loadClaimsFromFile, saveClaimsToFile } from './persistence.js'
 import { createMemoryService, CONTEXT_MEMORY_SERVICE } from './service.js'
+import { createMemoryHttpPorts } from './http-adapters.js'
 import { InMemoryClaimStore } from './store.js'
 import { registerMemoryTools } from './tools.js'
 
@@ -31,6 +32,7 @@ export * from './store.js'
 export * from './algorithms.js'
 export * from './registry.js'
 export * from './reconcile.js'
+export * from './http-adapters.js'
 export * from './events.js'
 export * from './persistence.js'
 export * from './tools.js'
@@ -75,11 +77,17 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
       })
     }
     const model = createHostModelPort(ctx)
+    const httpPorts = createMemoryHttpPorts({ config })
+    const ports = {
+      ...(model !== undefined ? { model } : {}),
+      ...(httpPorts.embedding !== undefined ? { embedding: httpPorts.embedding } : {}),
+      ...(httpPorts.rerank !== undefined ? { rerank: httpPorts.rerank } : {}),
+    }
     const service = createMemoryService({
       core,
       ...(config !== undefined ? { config } : {}),
       ...(store !== undefined ? { store } : {}),
-      ...(model !== undefined ? { ports: { model } } : {}),
+      ...(Object.keys(ports).length > 0 ? { ports } : {}),
     })
     provideService(ctx, CONTEXT_MEMORY_SERVICE, service)
     if (typeof ctx.effect === 'function') {
