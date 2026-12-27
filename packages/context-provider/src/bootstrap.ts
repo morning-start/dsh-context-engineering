@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { delimiter, extname, isAbsolute, join } from 'node:path'
 import { normalizeProjectRoot } from './lifecycle.js'
 
@@ -92,6 +93,38 @@ export function formatBootstrapCommand(command: string, args: readonly string[] 
     const text = String(part)
     return text === '' ? '""' : /[\s"'`$&|<>^()%;]/.test(text) ? `"${text.replace(/"/g, '\\"')}"` : text
   }).join(' ')
+}
+
+/** Prepend existing extra directories to a PATH string without duplicates. */
+export function prependPathDirs(
+  pathValue: string,
+  dirs: readonly string[],
+  exists: (path: string) => boolean = (path) => {
+    try { return statSync(path).isDirectory() } catch { return false }
+  },
+): string {
+  const existing = pathValue.split(delimiter).filter(Boolean)
+  const seen = new Set(existing.map((entry) => IS_WINDOWS ? entry.toLowerCase() : entry))
+  const additions: string[] = []
+  for (const dir of dirs) {
+    if (dir === '') continue
+    const key = IS_WINDOWS ? dir.toLowerCase() : dir
+    if (seen.has(key) || !exists(dir)) continue
+    seen.add(key)
+    additions.push(dir)
+  }
+  return [...additions, ...existing].join(delimiter)
+}
+
+/** uv installers update shell profiles; make their common bin dirs visible to this process. */
+function refreshInstallPath(): void {
+  const home = homedir()
+  const dirs = [join(home, '.local', 'bin'), join(home, '.cargo', 'bin')]
+  const current = envPath(process.env)
+  const next = prependPathDirs(current, dirs)
+  if (next === current) return
+  process.env['PATH'] = next
+  if (IS_WINDOWS && 'Path' in process.env) process.env['Path'] = next
 }
 
 /** Fixed official uv installer command for the current platform. */
@@ -419,6 +452,7 @@ export function createProviderBootstrap(options: ProviderBootstrapOptions = {}):
         records.set(key, failed)
         return failed
       }
+      refreshInstallPath()
       return await service.ensure(providerId, normalized)
     },
     get,

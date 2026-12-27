@@ -14,6 +14,7 @@ import {
   createProviderService,
   normalizeDirectOverride,
   probeDirectRuntime,
+  prependPathDirs,
   resolveBootstrapRoot,
   ProviderRegistry,
   validateDirectSpec,
@@ -766,4 +767,22 @@ test('bootstrap missing uvx returns a platform-specific fixed install command', 
     assert.match(progress.install.args.join(' '), /astral\.sh\/uv\/install\.sh/)
   }
   assert.match(progress.command, /astral\.sh/)
+})
+
+test('prependPathDirs adds existing dirs once and keeps their order', () => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-path-dirs-'))
+  try {
+    const first = join(root, 'first')
+    const second = join(root, 'second')
+    mkdirSync(first)
+    mkdirSync(second)
+    const existing = process.platform === 'win32' ? 'C:/existing' : '/existing'
+    const once = prependPathDirs(existing, [first, second, first], (path) => path === first || path === second)
+    const parts = once.split(process.platform === 'win32' ? ';' : ':')
+    assert.deepEqual(parts, [first, second, existing])
+    const twice = prependPathDirs(once, [first, second], () => true)
+    assert.equal(twice, once)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })
