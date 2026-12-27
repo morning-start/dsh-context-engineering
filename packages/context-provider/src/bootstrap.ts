@@ -280,6 +280,7 @@ export interface ProviderBootstrapOptions {
 export interface ProviderBootstrap {
   ensure(providerId: string, root: string): Promise<BootstrapProgress | undefined>
   get(providerId: string, root: string): BootstrapProgress | undefined
+  retry(providerId: string, root: string): Promise<BootstrapProgress | undefined>
   status(): readonly BootstrapProgress[]
   isReady(providerId: string, root: string): boolean
   isGated(providerId: string): boolean
@@ -295,7 +296,7 @@ export function createProviderBootstrap(options: ProviderBootstrapOptions = {}):
   const keyOf = (providerId: string, root: string): string => `${providerId}\u0000${normalizeProjectRoot(root)}`
   const get = (providerId: string, root: string): BootstrapProgress | undefined => records.get(keyOf(providerId, root))
 
-  return {
+  const service: ProviderBootstrap = {
     async ensure(providerId, root) {
       const definition = DEFINITIONS[providerId]
       if (definition === undefined || root === '') return undefined
@@ -334,8 +335,14 @@ export function createProviderBootstrap(options: ProviderBootstrapOptions = {}):
       try { return await task } finally { pending.delete(key) }
     },
     get,
+    retry: (providerId, root) => {
+      const key = keyOf(providerId, normalizeProjectRoot(root))
+      if (!pending.has(key)) records.delete(key)
+      return service.ensure(providerId, root)
+    },
     status: () => [...records.values()],
     isReady: (providerId, root) => get(providerId, root)?.state === 'ready',
     isGated: (providerId) => DEFINITIONS[providerId]?.gated === true,
   }
+  return service
 }

@@ -7,6 +7,7 @@ import {
   type ProviderRuntimeContext,
 } from './lifecycle.js'
 import { ProviderRegistry } from './registry.js'
+import type { BootstrapProgress, ProviderBootstrap } from './bootstrap.js'
 
 export const CONTEXT_PROVIDER_SERVICE = 'contextProvider'
 export const PROVIDER_SERVICE_VERSION = '0.1.0'
@@ -43,6 +44,7 @@ export interface ProviderService {
   /** Stop all session-scoped instances owned by one session. */
   stopSession(sessionId: string): Promise<readonly string[]>
   stopAll(): Promise<readonly string[]>
+  retryBootstrap(providerId: string, root: string): Promise<BootstrapProgress | undefined>
   idleSweep(now?: number): Promise<readonly string[]>
   /** Providers touched by this session (from startProvider's session context). */
   sessionProviders(sessionId: string): readonly ProviderStatusEntry[]
@@ -50,6 +52,7 @@ export interface ProviderService {
     readonly version: string
     readonly idleMs: number
     readonly direct: Readonly<Record<string, unknown>>
+    readonly bootstrap: readonly BootstrapProgress[]
     readonly providers: readonly {
       readonly id: string
       readonly title: string
@@ -85,6 +88,7 @@ export interface CreateProviderServiceOptions {
   readonly now?: () => number
   /** Host tools service used to enforce manifest tools.deny for ready providers. */
   readonly tools?: ProviderToolsApiLike
+  readonly bootstrap?: ProviderBootstrap
 }
 
 export function createProviderService(options: CreateProviderServiceOptions = {}): ProviderService {
@@ -189,6 +193,9 @@ export function createProviderService(options: CreateProviderServiceOptions = {}
       refreshRestrictions()
       return stopped
     }),
+    retryBootstrap: (providerId, root) => options.bootstrap === undefined
+      ? Promise.resolve(undefined)
+      : options.bootstrap.retry(providerId, root),
     sessionProviders: (sessionId: string): readonly ProviderStatusEntry[] => {
       const ids = providersBySession.get(sessionId)
       if (ids === undefined) return []
@@ -198,6 +205,7 @@ export function createProviderService(options: CreateProviderServiceOptions = {}
       version: PROVIDER_SERVICE_VERSION,
       idleMs: config.idleMs,
       direct: config.direct,
+      bootstrap: options.bootstrap?.status() ?? [],
       providers: statusOf(),
     }),
   }

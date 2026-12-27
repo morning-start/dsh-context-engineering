@@ -154,12 +154,13 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
       ...(debug ? { debug: true } : {}),
       directOf: (id) => direct[id],
     })
+    const bootstrap = createProviderBootstrap()
     const service = createProviderService({
       config,
       driver,
       ...(tools !== undefined ? { tools } : {}),
+      bootstrap,
     })
-    const bootstrap = createProviderBootstrap()
     if (!provide(ctx, CONTEXT_PROVIDER_SERVICE, service)) return
     const scopeModule = import('@deepseek-ai/dsh-scope')
       .then((module) => module.createScope)

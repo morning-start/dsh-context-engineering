@@ -124,6 +124,11 @@ window.__ModuleLoader__.load({
       directRuntimeExecutable: '解释器可执行文件',
       directRuntimeEntry: '入口脚本（Node，可留空）',
       directRuntimeSave: '保存直连运行时',
+      bootstrapTitle: '项目初始化',
+      bootstrapRoot: '项目根',
+      bootstrapCommand: '命令',
+      bootstrapRetry: '重试初始化',
+      bootstrapLog: '初始化日志',
       algorithmSetting: '默认压缩算法',
       scopeKey: '默认范围',
       memoryRecaller: '默认召回算法',
@@ -318,6 +323,11 @@ contextErrorPreviewChars: 'Context Mode 错误预览 (chars)',
       directRuntimeExecutable: 'Interpreter executable',
       directRuntimeEntry: 'Entry script (Node, optional)',
       directRuntimeSave: 'Save direct runtime',
+      bootstrapTitle: 'Project bootstrap',
+      bootstrapRoot: 'Project root',
+      bootstrapCommand: 'Command',
+      bootstrapRetry: 'Retry initialization',
+      bootstrapLog: 'Bootstrap log',
       algorithmSetting: 'Default compression algorithm',
       scopeKey: 'Default scope',
       memoryRecaller: 'Default recaller',
@@ -2444,6 +2454,9 @@ tags: ['综合召回', '链接传播', '可选向量'],
       if (typeof entry.skillCount === 'number' && entry.skillCount > 0) runtime.push(`${entry.skillCount} ${t('detailSkills')}`)
       const providerStatus = asRecord(provider) || {}
       const idleMs = typeof providerStatus.idleMs === 'number' && Number.isFinite(providerStatus.idleMs) ? providerStatus.idleMs : 300000
+      const bootstrapRows = Array.isArray(providerStatus.bootstrap)
+        ? providerStatus.bootstrap.filter((row) => row && typeof row === 'object' && row.providerId === entry.id)
+        : []
       const directSpec = entry.direct !== null && typeof entry.direct === 'object' ? entry.direct : null
       const directOverride = entry.directOverride !== null && typeof entry.directOverride === 'object' ? entry.directOverride : {}
       const [directRuntime, setDirectRuntime] = useState(directSpec !== null && directOverride.runtime === directSpec.runtime ? directSpec.runtime : 'auto')
@@ -2598,6 +2611,38 @@ tags: ['综合召回', '链接传播', '可选向量'],
               ? h('div', { className: 'cs-detail-message', role: 'status' }, notice)
               : null,
         ),
+        bootstrapRows.length > 0
+          ? h('section', { className: 'cs-detail-card', 'data-suite-bootstrap': 'true' },
+              h('div', { className: 'cs-detail-section-head' },
+                h('h3', { className: 'cs-detail-section-title' }, t('bootstrapTitle')),
+              ),
+              ...bootstrapRows.map((row, index) => h('div', {
+                key: `${String(row.providerId)}-${String(row.root)}-${index}`,
+                'data-suite-bootstrap-row': String(row.state),
+                style: { display: 'flex', flexDirection: 'column', gap: '4px', padding: '8px 0', borderTop: index === 0 ? 'none' : '1px solid rgba(127,127,127,.2)' },
+              },
+                h('div', { style: { fontWeight: 600 } }, `${String(row.state)} · ${String(row.step ?? '')}`),
+                h('div', { style: styles.muted }, `${t('bootstrapRoot')}: ${String(row.root ?? '')}`),
+                row.message ? h('div', { style: styles.warningLine }, String(row.message)) : null,
+                row.command ? h('div', { style: { ...styles.muted, wordBreak: 'break-all' } }, `${t('bootstrapCommand')}: ${String(row.command)}`) : null,
+                row.log ? h('details', null,
+                  h('summary', null, t('bootstrapLog')),
+                  h('pre', { style: { whiteSpace: 'pre-wrap', maxHeight: '200px', overflow: 'auto', fontSize: '12px' } }, String(row.log)),
+                ) : null,
+                ['failed', 'needs-install', 'skipped'].includes(String(row.state))
+                  ? h('div', null, h('button', {
+                      type: 'button',
+                      className: 'cs-btn',
+                      'data-suite-bootstrap-retry': 'true',
+                      disabled: busyKey !== null,
+                      onClick: () => {
+                        void saveDetail(`bootstrap:${String(row.root)}`, `/context-suite/api/providers/bootstrap/retry?providerId=${encodeURIComponent(String(row.providerId))}&root=${encodeURIComponent(String(row.root))}`)
+                      },
+                    }, busyKey === `bootstrap:${String(row.root)}` ? t('saving') : t('bootstrapRetry')))
+                  : null,
+              )),
+            )
+          : null,
       )
     }
 

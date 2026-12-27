@@ -1457,6 +1457,11 @@ export function createSuiteStatusHandler(service: ContextSuiteService, ctx: DshP
       sendJson(res, 500, { ok: false, error: { code: 'suite/write-failed', message: error instanceof Error ? error.message : String(error) } })
     })
   }
+  if (method === 'POST' && subpath === '/providers/bootstrap/retry') {
+    return handleProviderBootstrapRetryRequest(res, url, ctx).catch((error) => {
+      sendJson(res, 500, { ok: false, error: { code: 'suite/write-failed', message: error instanceof Error ? error.message : String(error) } })
+    })
+  }
 
     if (method !== 'GET') {
       sendJson(res, 405, { ok: false, error: { code: 'suite/method-not-allowed', message: 'GET only' } })
@@ -1608,6 +1613,26 @@ async function handleMemoryAdapterTestRequest(res: HttpResponseLike, url: URL, c
   } catch (error) {
     sendJson(res, 502, { ok: false, error: { code: 'suite/adapter-test-failed', message: error instanceof Error ? error.message : String(error) } })
   }
+}
+
+async function handleProviderBootstrapRetryRequest(res: HttpResponseLike, url: URL, ctx: DshPluginContext): Promise<void> {
+  const providerId = (url.searchParams.get('providerId') ?? '').trim()
+  const root = (url.searchParams.get('root') ?? '').trim()
+  if (providerId === '' || root === '') {
+    sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-request', message: 'providerId and root are required' } })
+    return
+  }
+  const providerService = getService<{ retryBootstrap?(providerId: string, root: string): Promise<unknown> }>(ctx, CONTEXT_PROVIDER_SERVICE)
+  if (providerService === undefined || typeof providerService.retryBootstrap !== 'function') {
+    sendJson(res, 503, { ok: false, error: { code: 'suite/provider-service-unavailable', message: 'contextProvider bootstrap is unavailable' } })
+    return
+  }
+  const progress = await providerService.retryBootstrap(providerId, root)
+  if (progress === undefined) {
+    sendJson(res, 404, { ok: false, error: { code: 'suite/bootstrap-unsupported', message: `bootstrap is not available for ${providerId}` } })
+    return
+  }
+  sendJson(res, 200, { ok: true, progress })
 }
 
 function registerStatusRoute(ctx: DshPluginContext, service: ContextSuiteService): void {
