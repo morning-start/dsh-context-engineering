@@ -189,14 +189,15 @@ export class ProviderLifecycleManager {
     const sessionId = context.scope === 'session' && typeof context.sessionId === 'string' && context.sessionId !== ''
       ? context.sessionId
       : undefined
-    const projectRoot = context.scope === 'project' && typeof context.projectRoot === 'string' && context.projectRoot !== ''
+    const normalizedContextRoot = typeof context.projectRoot === 'string' && context.projectRoot !== ''
       ? normalizeProjectRoot(context.projectRoot)
       : undefined
+    const projectRoot = context.scope === 'project' ? normalizedContextRoot : undefined
     const scopeKey = sessionId !== undefined ? `session:${sessionId}` : projectRoot !== undefined ? `project:${projectRoot}` : undefined
     const effectiveContext: ProviderRuntimeContext = scopeKey !== undefined
       ? {
           ...context,
-          ...(projectRoot !== undefined ? { projectRoot } : {}),
+          ...(normalizedContextRoot !== undefined ? { projectRoot: normalizedContextRoot } : {}),
           ...(context.serverName === undefined ? { serverName: instanceServerName(id, scopeKey) } : {}),
         }
       : context
@@ -204,13 +205,17 @@ export class ProviderLifecycleManager {
       ? sessionInstanceKey(id, sessionId)
       : projectRoot !== undefined ? projectInstanceKey(id, projectRoot) : id
     const record = this.record(id, pack.manifest.scope, key)
-    if (record.state === 'ready') {
-      record.lastUsedAt = this.now()
-      return this.view(record)
-    }
     if (context.scope !== pack.manifest.scope) {
       record.state = 'failed'
       record.lastError = `scope-mismatch: provider is ${pack.manifest.scope}, started with ${context.scope}`
+      return this.view(record)
+    }
+    if (sessionId !== undefined && record.state === 'ready' && normalizedContextRoot !== undefined
+      && record.context.projectRoot !== undefined && normalizeProjectRoot(record.context.projectRoot) !== normalizedContextRoot) {
+      await this.stopRecord(id, record)
+    }
+    if (record.state === 'ready') {
+      record.lastUsedAt = this.now()
       return this.view(record)
     }
     const inFlight = this.pending.get(key)
