@@ -1569,6 +1569,11 @@ async function handleProviderDirectRequest(res: HttpResponseLike, url: URL, ctx:
     sendJson(res, 503, { ok: false, error: { code: 'suite/config-editor-unavailable', message: 'host config editor is unavailable' } })
     return
   }
+  const stopActiveProvider = async (): Promise<void> => {
+    const live = getService<{ stopProvider?(id: string): Promise<boolean> }>(ctx, CONTEXT_PROVIDER_SERVICE)
+    try { await live?.stopProvider?.(providerId) } catch { /* restart is best-effort; next pre-step can retry */ }
+  }
+  await stopActiveProvider()
   await editor.editRow(entry, (current) => {
     const merged = configObject(current)
     const direct = configObject(merged['direct'])
@@ -1577,6 +1582,7 @@ async function handleProviderDirectRequest(res: HttpResponseLike, url: URL, ctx:
     merged['direct'] = direct
     return merged
   })
+  await stopActiveProvider()
   sendJson(res, 200, { ok: true, providerId, direct: normalized, ...(probe !== null ? { probe } : {}) })
 }
 
