@@ -33,6 +33,7 @@ export interface ProviderInstance {
   readonly handle?: unknown
   readonly instanceKey?: string
   readonly serverName?: string
+  readonly sessionId?: string
 }
 
 interface InstanceRecord {
@@ -147,6 +148,7 @@ export class ProviderLifecycleManager {
       lastError: record.lastError,
       instanceKey: record.instanceKey,
       ...(record.serverName !== undefined ? { serverName: record.serverName } : {}),
+      ...(record.context.sessionId !== undefined ? { sessionId: record.context.sessionId } : {}),
       ...(record.handle !== undefined ? { handle: record.handle } : {}),
     }
   }

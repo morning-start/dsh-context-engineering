@@ -30,6 +30,7 @@ import {
   readProviderServiceConfig,
   type ProviderToolsApiLike,
 } from './service.js'
+import { computeAgentToolDeny } from './tool-visibility.js'
 
 export * from './builtins.js'
 export * from './driver.js'
@@ -37,6 +38,7 @@ export * from './direct.js'
 export * from './registry.js'
 export * from './lifecycle.js'
 export * from './service.js'
+export * from './tool-visibility.js'
 export type { ProviderDirectSpec, ProviderPack } from '@morning-start/dsh-context-provider-sdk'
 
 export const name = 'dsh-context-provider'
@@ -156,6 +158,70 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
       ...(tools !== undefined ? { tools } : {}),
     })
     if (!provide(ctx, CONTEXT_PROVIDER_SERVICE, service)) return
+    const scopeModule = import('@deepseek-ai/dsh-scope')
+      .then((module) => module.createScope)
+      .catch(() => undefined)
+    interface AgentBinding {
+      readonly agent: unknown
+      readonly scope: { readonly ctx: { readonly tools?: ProviderToolsApiLike }; dispose?(): Promise<void> | void }
+      restrictDispose: (() => void) | undefined
+      denyKey: string
+    }
+    const agentBindings = new Map<string, AgentBinding>()
+    const agentIdOf = (agent: unknown): string => isObject(agent) && typeof agent['id'] === 'string' ? agent['id'] : ''
+    const ensureAgentBinding = async (agent: unknown): Promise<AgentBinding | undefined> => {
+      const agentId = agentIdOf(agent)
+      if (agentId === '') return undefined
+      const existing = agentBindings.get(agentId)
+      if (existing !== undefined) return existing
+      const createScope = await scopeModule
+      if (createScope === undefined) return undefined
+      try {
+        const scope = createScope(ctx, agent)
+        const binding: AgentBinding = {
+          agent,
+          scope: scope as AgentBinding['scope'],
+          restrictDispose: undefined,
+          denyKey: '',
+        }
+        agentBindings.set(agentId, binding)
+        return binding
+      } catch {
+        return undefined
+      }
+    }
+    const refreshAgentBinding = (agentId: string, agent: unknown, binding: AgentBinding): void => {
+      const api = binding.scope.ctx.tools
+      if (api === undefined || typeof api.restrict !== 'function') return
+      const allTools = tools?.getAll?.(agent) ?? []
+      const denyList = computeAgentToolDeny({
+        agentId,
+        allTools,
+        instances: service.lifecycle.instancesSnapshot(),
+        denyOf: (providerId) => service.registry.get(providerId)?.manifest.tools?.deny ?? [],
+      })
+      const key = denyList.join('\n')
+      if (key === binding.denyKey) return
+      try { binding.restrictDispose?.() } catch { /* ignore */ }
+      binding.restrictDispose = undefined
+      binding.denyKey = key
+      if (denyList.length === 0) return
+      try {
+        binding.restrictDispose = api.restrict({ deny: denyList })
+      } catch {
+        /* scope restriction failure must not fail provider startup */
+      }
+    }
+    const refreshAllAgentRestrictions = (): void => {
+      for (const [agentId, binding] of agentBindings) refreshAgentBinding(agentId, binding.agent, binding)
+    }
+    const releaseAgentBinding = async (agentId: string): Promise<void> => {
+      const binding = agentBindings.get(agentId)
+      if (binding === undefined) return
+      agentBindings.delete(agentId)
+      try { binding.restrictDispose?.() } catch { /* ignore */ }
+      try { await binding.scope.dispose?.() } catch { /* ignore */ }
+    }
     for (const pack of packs) {
       try {
         service.registerProvider(pack)
@@ -165,6 +231,10 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
     }
     if (typeof ctx.on === 'function') {
       try {
+        ctx.on('agent/created', (payload: unknown) => {
+          const agent = isObject(payload) && isObject(payload['agent']) ? payload['agent'] : undefined
+          void ensureAgentBinding(agent).then(() => refreshAllAgentRestrictions())
+        })
         ctx.on('agent/disposed', (payload: unknown) => {
           const agent = isObject(payload) && isObject(payload['agent']) ? payload['agent'] : undefined
           const sessionId = typeof agent?.['id'] === 'string'
@@ -172,7 +242,14 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
             : isObject(agent?.['session']) && typeof agent['session']['id'] === 'string'
               ? agent['session']['id']
               : ''
-          if (sessionId !== '') void service.stopSession(sessionId).catch(() => undefined)
+          if (sessionId !== '') {
+            void service.stopSession(sessionId)
+              .then(async () => {
+                await releaseAgentBinding(sessionId)
+                refreshAllAgentRestrictions()
+              })
+              .catch(() => undefined)
+          }
         })
       } catch (error) {
         warn(ctx, `could not register agent/disposed cleanup: ${describeError(error)}`)
@@ -214,6 +291,8 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
             } finally {
               if (timer !== undefined) clearTimeout(timer)
             }
+            if (agent !== undefined) await ensureAgentBinding(agent)
+            refreshAllAgentRestrictions()
             if (debug) {
               for (const provider of service.status().providers) {
                 debugLog(true, `pre-step ${provider.id}: state=${provider.state} error=${provider.lastError ?? 'none'}`)
@@ -233,7 +312,7 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
     const idleMs = readProviderServiceConfig(raw).idleMs
     const interval = positiveInt(raw['sweepIntervalMs'], Math.min(60_000, Math.max(1_000, Math.floor(idleMs / 2) || 30_000)))
     const timer = setInterval(() => {
-      void service.idleSweep().catch(() => undefined)
+      void service.idleSweep().then(() => refreshAllAgentRestrictions()).catch(() => undefined)
     }, interval)
     timer.unref?.()
     if (typeof ctx.effect === 'function') {

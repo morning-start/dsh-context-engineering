@@ -64,6 +64,7 @@ export interface ProviderService {
 
 export interface ProviderToolsApiLike {
   restrict?(constraint: { readonly deny: readonly string[] }): (() => void) | undefined
+  getAll?(scope?: unknown): readonly { readonly name?: string }[] | undefined
 }
 
 export interface ProviderStatusEntry {

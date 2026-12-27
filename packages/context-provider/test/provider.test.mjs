@@ -8,6 +8,7 @@ import {
   BUILTIN_PROVIDER_IDS,
   BUILTIN_PROVIDER_PACKS,
   buildDirectLaunch,
+  computeAgentToolDeny,
   createProviderDriver,
   createProviderService,
   normalizeDirectOverride,
@@ -247,6 +248,24 @@ test('session-scoped providers get independent instances, unique server names an
   assert.equal(service.lifecycle.instancesSnapshot().filter((instance) => instance.id === 'session-prov' && instance.state === 'ready').length, 1)
   assert.deepEqual(await service.stopSession('s2'), ['session-prov'])
   assert.equal(stops.length, 2)
+})
+
+test('computeAgentToolDeny hides other sessions MCP tools and applies own manifest deny', () => {
+  const instances = [
+    { id: 'context-mode', scope: 'session', state: 'ready', sessionId: 's1', serverName: 'cm-aaaa', instanceKey: 'k1' },
+    { id: 'context-mode', scope: 'session', state: 'ready', sessionId: 's2', serverName: 'cm-bbbb', instanceKey: 'k2' },
+    { id: 'context-mode', scope: 'session', state: 'starting', sessionId: 's3', serverName: 'cm-cccc', instanceKey: 'k3' },
+  ]
+  const tools = ['mcp__cm-aaaa__own', 'mcp__cm-aaaa__secret', 'mcp__cm-bbbb__other', 'mcp__cm-bbbb__second', 'read']
+    .map((name) => ({ name }))
+  const deny = computeAgentToolDeny({
+    agentId: 's1', allTools: tools, instances,
+    denyOf: (id) => id === 'context-mode' ? ['secret'] : [],
+  })
+  assert.deepEqual(deny, ['mcp__cm-aaaa__secret', 'mcp__cm-bbbb__other', 'mcp__cm-bbbb__second'])
+  assert.ok(!deny.includes('mcp__cm-aaaa__own'))
+  assert.ok(!deny.includes('read'))
+  assert.deepEqual(computeAgentToolDeny({ agentId: 's9', allTools: tools, instances: [], denyOf: () => [] }), [])
 })
 
 test('plugin registers configured providers, mounts MCP on pre-step, and disposes on stop', async () => {
