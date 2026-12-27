@@ -15,6 +15,7 @@ import {
   normalizeDirectOverride,
   probeDirectRuntime,
   prependPathDirs,
+  registerDeclaredSkills,
   resolveBootstrapRoot,
   ProviderRegistry,
   validateDirectSpec,
@@ -746,6 +747,15 @@ test('driver uses a context-supplied scoped skills registry for session provider
     assert.equal(rootSkillsAsked, false)
     await driver.stop(pack, started.handle, { scope: 'session', sessionId: 's1', skills: scopedSkills })
     assert.deepEqual(unregistered, ['scoped-skill'])
+    const skipped = await driver.start(pack, { scope: 'session', sessionId: 's2', skills: scopedSkills, skipSkills: true })
+    assert.equal(skipped.ok, true)
+    assert.deepEqual(registered, ['scoped-skill'])
+    const scopedDisposers = []
+    const names = await registerDeclaredSkills(pack, scopedSkills, scopedDisposers, false)
+    assert.deepEqual(names, ['scoped-skill'])
+    assert.deepEqual(registered, ['scoped-skill', 'scoped-skill'])
+    for (const dispose of scopedDisposers) dispose()
+    await driver.stop(pack, skipped.handle, { scope: 'session', sessionId: 's2', skills: scopedSkills })
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

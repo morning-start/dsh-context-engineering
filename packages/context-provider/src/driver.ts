@@ -219,7 +219,7 @@ function disposeAll(disposers: readonly (() => void)[]): void {
   }
 }
 
-async function registerDeclaredSkills(
+export async function registerDeclaredSkills(
   pack: ProviderPack,
   skills: SkillsServiceLike,
   disposers: (() => void)[],
@@ -337,7 +337,7 @@ export function createProviderDriver(options: ProviderDriverOptions): ProviderDr
 
       const disposers: (() => void)[] = []
       let skillNames: readonly string[] = []
-      if (hasSkills) {
+      if (hasSkills && context.skipSkills !== true) {
         const skills = (context.skills !== undefined ? context.skills : getService<SkillsServiceLike>(options.ctx, 'skills')) as SkillsServiceLike | undefined
         if (skills === undefined || typeof skills.register !== 'function') {
           return { ok: false, reason: 'skills-service-unavailable', message: 'the host does not expose the skills registry' }

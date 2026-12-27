@@ -23,7 +23,7 @@ import {
   type ProviderPack,
 } from '@morning-start/dsh-context-provider-sdk'
 import { BUILTIN_PROVIDER_IDS, findBuiltinProviderPack } from './builtins.js'
-import { createProviderDriver } from './driver.js'
+import { createProviderDriver, registerDeclaredSkills } from './driver.js'
 import { createProviderBootstrap } from './bootstrap.js'
 import { resolveBootstrapRoot } from './roots.js'
 import {
@@ -173,6 +173,7 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
       readonly scope: { readonly ctx: { readonly tools?: ProviderToolsApiLike; readonly skills?: unknown }; dispose?(): Promise<void> | void }
       restrictDispose: (() => void) | undefined
       denyKey: string
+      readonly scopedSkills: Map<string, { readonly root: string | undefined; readonly disposers: (() => void)[] }>
     }
     const agentBindings = new Map<string, AgentBinding>()
     const agentIdOf = (agent: unknown): string => isObject(agent) && typeof agent['id'] === 'string' ? agent['id'] : ''
@@ -190,6 +191,7 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
           scope: scope as AgentBinding['scope'],
           restrictDispose: undefined,
           denyKey: '',
+          scopedSkills: new Map(),
         }
         agentBindings.set(agentId, binding)
         return binding
@@ -229,6 +231,12 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
       if (binding === undefined) return
       agentBindings.delete(agentId)
       try { binding.restrictDispose?.() } catch { /* ignore */ }
+      for (const entry of binding.scopedSkills.values()) {
+        for (let index = entry.disposers.length - 1; index >= 0; index -= 1) {
+          try { entry.disposers[index]?.() } catch { /* keep releasing scoped skills */ }
+        }
+      }
+      binding.scopedSkills.clear()
       try { await binding.scope.dispose?.() } catch { /* ignore */ }
     }
     for (const pack of packs) {
@@ -302,11 +310,16 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
                   if (bootstrap.isGated(bootstrapId)) continue
                 }
               }
+              const scopedSkills = agentBinding?.scope.ctx.skills
+              const useScopedSkills = (pack.manifest.scope === 'project' || pack.manifest.scope === 'global')
+                && scopedSkills !== undefined
+                && Array.isArray(pack.manifest.skills) && pack.manifest.skills.length > 0
               tasks.push(service.startProvider(pack.manifest.id, {
                 scope: pack.manifest.scope,
                 ...(sessionId !== '' ? { sessionId } : {}),
                 ...(providerRoot !== undefined ? { projectRoot: providerRoot } : {}),
                 ...(pack.manifest.scope === 'session' && agentBinding?.scope.ctx.skills !== undefined ? { skills: agentBinding.scope.ctx.skills } : {}),
+                ...(useScopedSkills ? { skipSkills: true } : {}),
               }))
             }
             let timer: ReturnType<typeof setTimeout> | undefined
@@ -320,6 +333,37 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
               ])
             } finally {
               if (timer !== undefined) clearTimeout(timer)
+            }
+            if (agentBinding !== undefined) {
+              const scopedSkills = agentBinding.scope.ctx.skills
+              if (scopedSkills !== undefined && typeof (scopedSkills as { register?: unknown }).register === 'function') {
+                for (const pack of service.registry.list()) {
+                  if ((pack.manifest.scope !== 'project' && pack.manifest.scope !== 'global') || !Array.isArray(pack.manifest.skills) || pack.manifest.skills.length === 0) continue
+                  if (service.lifecycle.stateOf(pack.manifest.id) !== 'ready') continue
+                  const bootstrapId = pack.manifest.bootstrap
+                  const providerRoot = pack.manifest.scope === 'project'
+                    ? (bootstrapId !== undefined && projectRoot !== undefined ? resolveBootstrapRoot(bootstrapId, projectRoot) : projectRoot)
+                    : undefined
+                  const existing = agentBinding.scopedSkills.get(pack.manifest.id)
+                  if (existing !== undefined && existing.root === providerRoot) continue
+                  if (existing !== undefined) {
+                    for (let index = existing.disposers.length - 1; index >= 0; index -= 1) {
+                      try { existing.disposers[index]?.() } catch { /* ignore */ }
+                    }
+                    agentBinding.scopedSkills.delete(pack.manifest.id)
+                  }
+                  const disposers: (() => void)[] = []
+                  try {
+                    await registerDeclaredSkills(pack, scopedSkills as Parameters<typeof registerDeclaredSkills>[1], disposers, debug)
+                    agentBinding.scopedSkills.set(pack.manifest.id, { root: providerRoot, disposers })
+                  } catch (error) {
+                    for (let index = disposers.length - 1; index >= 0; index -= 1) {
+                      try { disposers[index]?.() } catch { /* ignore */ }
+                    }
+                    warn(ctx, `could not register agent-scoped skills for ${pack.manifest.id}: ${describeError(error)}`)
+                  }
+                }
+              }
             }
             refreshAllAgentRestrictions()
             if (debug) {

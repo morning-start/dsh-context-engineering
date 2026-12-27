@@ -13,6 +13,8 @@ export interface ProviderRuntimeContext {
   readonly serverName?: string
   /** Optional agent-scoped skills registry for session providers. */
   readonly skills?: unknown
+  /** Register skills outside the provider lifecycle (per-agent shared providers). */
+  readonly skipSkills?: boolean
 }
 
 export type ProviderStartResult =
