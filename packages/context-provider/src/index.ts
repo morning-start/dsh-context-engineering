@@ -143,6 +143,7 @@ function collectProviderPacks(raw: Record<string, unknown>): { packs: ProviderPa
 export function apply(ctx: DshPluginContext, config?: unknown): void {
   try {
     const raw = readConfigObject(config)
+    const installConsent = isObject(raw['installConsent']) ? raw['installConsent'] : {}
     const { packs, warnings } = collectProviderPacks(raw)
     const debug = raw['debug'] === true
     for (const message of warnings) {
@@ -290,7 +291,14 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
               if (bootstrapId !== undefined && providerRoot !== undefined) {
                 const progress = bootstrap.get(bootstrapId, providerRoot)
                 if (progress?.state !== 'ready') {
-                  void bootstrap.ensure(bootstrapId, providerRoot).catch(() => undefined)
+                  void bootstrap.ensure(bootstrapId, providerRoot)
+                    .then((next) => {
+                      if (next?.state === 'needs-install' && next.install !== undefined && installConsent[bootstrapId] === true) {
+                        return bootstrap.install(bootstrapId, providerRoot)
+                      }
+                      return next
+                    })
+                    .catch(() => undefined)
                   if (bootstrap.isGated(bootstrapId)) continue
                 }
               }

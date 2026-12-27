@@ -1472,6 +1472,11 @@ export function createSuiteStatusHandler(service: ContextSuiteService, ctx: DshP
       sendJson(res, 500, { ok: false, error: { code: 'suite/write-failed', message: error instanceof Error ? error.message : String(error) } })
     })
   }
+  if (method === 'POST' && subpath === '/providers/bootstrap/consent') {
+    return handleProviderBootstrapConsentRequest(res, url, ctx).catch((error) => {
+      sendJson(res, 500, { ok: false, error: { code: 'suite/write-failed', message: error instanceof Error ? error.message : String(error) } })
+    })
+  }
 
     if (method !== 'GET') {
       sendJson(res, 405, { ok: false, error: { code: 'suite/method-not-allowed', message: 'GET only' } })
@@ -1678,6 +1683,40 @@ async function handleProviderBootstrapInstallRequest(res: HttpResponseLike, url:
     return
   }
   sendJson(res, 200, { ok: true, progress })
+}
+
+async function handleProviderBootstrapConsentRequest(res: HttpResponseLike, url: URL, ctx: DshPluginContext): Promise<void> {
+  const providerId = (url.searchParams.get('providerId') ?? '').trim()
+  const rawValue = url.searchParams.get('value')
+  if (providerId === '' || (rawValue !== 'true' && rawValue !== 'false')) {
+    sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-request', message: 'providerId and value=true|false are required' } })
+    return
+  }
+  const loader = getService<LoaderLike>(ctx, 'loader')
+  if (loader === undefined || typeof loader.entries !== 'function') {
+    sendJson(res, 503, { ok: false, error: { code: 'suite/loader-unavailable', message: 'host loader is unavailable' } })
+    return
+  }
+  const entry = findRowEntry(loader, 'dsh-context-provider', '@morning-start/dsh-context-provider')
+  if (entry === undefined || entry.options === undefined) {
+    sendJson(res, 404, { ok: false, error: { code: 'suite/row-not-found', message: 'row not found: dsh-context-provider' } })
+    return
+  }
+  const editor = getService<ConfigEditorLike>(ctx, 'configEditor')
+  if (editor === undefined || typeof editor.editRow !== 'function') {
+    sendJson(res, 503, { ok: false, error: { code: 'suite/config-editor-unavailable', message: 'host config editor is unavailable' } })
+    return
+  }
+  const consent = rawValue === 'true'
+  await editor.editRow(entry, (current) => {
+    const merged = configObject(current)
+    const map = configObject(merged['installConsent'])
+    if (consent) map[providerId] = true
+    else delete map[providerId]
+    merged['installConsent'] = map
+    return merged
+  })
+  sendJson(res, 200, { ok: true, providerId, consent })
 }
 
 function registerStatusRoute(ctx: DshPluginContext, service: ContextSuiteService): void {
