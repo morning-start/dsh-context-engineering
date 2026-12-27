@@ -3,11 +3,15 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { createContextCore } from '@morning-start/dsh-context-core'
 import {
   apply,
   createContextModeIndexInterceptor,
+  createContextModeSessionHooks,
   createReadDenyHook,
   createToolPostExecuteHook,
+  extractAdditionalContext,
+  rewriteToolPrefix,
   ToolOutputPipeline,
   truncateOutput,
   createToolOutputService,
@@ -236,6 +240,69 @@ test('plugin registers context-mode interceptor when enabled and tools service e
   )
   assert.match(out.content[0].text, /ctx_search/)
   assert.equal(calls.length, 1)
+})
+
+test('Context Mode hook answer parsing and tool prefix rewriting', () => {
+  assert.equal(rewriteToolPrefix('use mcp__context-mode__ctx_search now', 'probe'), 'use mcp__probe__ctx_search now')
+  assert.equal(rewriteToolPrefix('unchanged', 'probe'), 'unchanged')
+  assert.equal(extractAdditionalContext(JSON.stringify({ hookSpecificOutput: { additionalContext: 'resume block' } })), 'resume block')
+  assert.equal(extractAdditionalContext(JSON.stringify({ additionalContext: 'plain block' })), 'plain block')
+  assert.equal(extractAdditionalContext('raw text'), 'raw text')
+})
+
+test('Context Mode session hooks journal prompts, emit startup once and resume after compaction', async () => {
+  const runCalls = []
+  const toolCalls = []
+  const hooks = createContextModeSessionHooks({
+    runHook: async (input) => {
+      runCalls.push(input)
+      if (input.event === 'SessionStart' && input.fields?.source === 'startup') return 'startup notice'
+      if (input.event === 'SessionStart' && input.fields?.source === 'compact') return ''
+      return ''
+    },
+    callTool: async (input) => {
+      toolCalls.push(input)
+      return 'ctx_resume block'
+    },
+  })
+  hooks.onPrompt('s1', 'remember this prompt', 'C:/work')
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.equal(runCalls.some((call) => call.event === 'UserPromptSubmit' && call.fields.prompt === 'remember this prompt' && call.cwd === 'C:/work'), true)
+  assert.deepEqual(await hooks.messagesFor('s1', { cwd: 'C:/work', agent: { id: 'a1' } }), ['startup notice'])
+  assert.deepEqual(await hooks.messagesFor('s1'), [])
+  hooks.onCompaction('s1', 'C:/work')
+  assert.deepEqual(await hooks.messagesFor('s1', { cwd: 'C:/work', agent: { id: 'a1' } }), ['ctx_resume block'])
+  assert.equal(toolCalls[0].toolName, 'ctx_resume')
+  assert.equal(toolCalls[0].agent.id, 'a1')
+  assert.deepEqual(await hooks.messagesFor('s1'), [])
+  const stats = hooks.stats()
+  assert.equal(stats.prompts, 1)
+  assert.equal(stats.compactions, 1)
+  assert.equal(stats.resumed, 1)
+  assert.equal(stats.sessionStarted, 1)
+  assert.equal(stats.compactionPending, 0)
+})
+
+test('plugin registers Context Mode session listeners and pre-step phase when core and context mode are enabled', () => {
+  const core = createContextCore()
+  const listeners = new Map()
+  const services = new Map([['contextCore', core]])
+  const ctx = {
+    provide: (name, value) => services.set(name, value),
+    get: (name) => services.get(name),
+    on: (event, listener) => {
+      listeners.set(event, listener)
+      return () => listeners.delete(event)
+    },
+    effect: (callback) => {
+      callback()
+      return () => {}
+    },
+  }
+  apply(ctx, { contextMode: { enabled: true, serverName: 'probe' } })
+  assert.equal(typeof listeners.get('agent/inbox/claimed'), 'function')
+  assert.equal(typeof listeners.get('session/event'), 'function')
+  assert.ok(core.listPhases().some((phase) => phase.id === 'context-tool-output:context-mode-session'))
 })
 
 test('tool-output service tracks per-session counters from the agent metadata', async () => {
