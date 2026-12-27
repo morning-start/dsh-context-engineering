@@ -12,7 +12,7 @@
  */
 import { errorMessage, getService, provideService, type DshPluginContext } from '@morning-start/dsh-context-core'
 import { createContextModeIndexInterceptor, type ToolExecutorLike } from './context-mode.js'
-import { createToolPostExecuteHook } from './hook.js'
+import { createReadDenyHook, createToolPostExecuteHook } from './hook.js'
 import { createToolOutputService, CONTEXT_TOOL_OUTPUT_SERVICE } from './service.js'
 
 export * from './context-mode.js'
@@ -80,6 +80,23 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
         }, 'context-tool-output: post-execute hook')
       } else {
         register()
+      }
+    }
+    if (service.config.contextMode.enabled && typeof ctx.on === 'function') {
+      const readHandler = createReadDenyHook({
+        serverName: service.config.contextMode.serverName,
+        readDenyBytes: service.config.contextMode.readDenyBytes,
+      })
+      const registerRead = (): unknown => ctx.on?.('tools/pre-execute', readHandler)
+      if (typeof ctx.effect === 'function') {
+        ctx.effect(() => {
+          const dispose = registerRead()
+          return () => {
+            if (typeof dispose === 'function') dispose()
+          }
+        }, 'context-tool-output: pre-execute read deny')
+      } else {
+        registerRead()
       }
     }
   } catch (error) {

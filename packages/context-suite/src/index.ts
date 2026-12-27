@@ -311,6 +311,16 @@ const CONFIG_PATCHES: Readonly<Record<string, SuiteConfigPatch>> = Object.freeze
       section(config, 'contextMode')['errorPreviewChars'] = value
     },
   },
+  'toolOutput.contextReadDenyBytes': {
+    rowId: 'dsh-context-tool-output',
+    rowName: '@morning-start/dsh-context-tool-output',
+    min: 1024,
+    max: 1_048_576,
+    integer: true,
+    apply: (config, value) => {
+      section(config, 'contextMode')['readDenyBytes'] = value
+    },
+  },
   'provider.idleMs': {
     rowId: 'dsh-context-provider',
     rowName: '@morning-start/dsh-context-provider',

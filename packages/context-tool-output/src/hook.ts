@@ -1,4 +1,6 @@
 import type { ToolOutputService } from './service.js'
+import { statSync } from 'node:fs'
+import { isAbsolute, resolve } from 'node:path'
 
 /**
  * DSH 的 `tools/post-execute` waterfall：
@@ -18,8 +20,70 @@ export interface ToolOutputHookOptions {
   readonly excludeTools?: readonly string[]
 }
 
+export interface ToolReadDenyHookOptions {
+  readonly serverName?: string
+  readonly readDenyBytes?: number
+}
+
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function cwdOf(exec: Record<string, unknown>): string | undefined {
+  if (typeof exec['cwd'] === 'string' && exec['cwd'] !== '') return exec['cwd']
+  const agent = isObject(exec['agent']) ? exec['agent'] : undefined
+  if (agent === undefined) return undefined
+  if (typeof agent['cwd'] === 'string' && agent['cwd'] !== '') return agent['cwd']
+  const session = isObject(agent['session']) ? agent['session'] : undefined
+  if (session !== undefined) {
+    if (typeof session['cwd'] === 'string' && session['cwd'] !== '') return session['cwd']
+    if (typeof session['workingDirectory'] === 'string' && session['workingDirectory'] !== '') return session['workingDirectory']
+  }
+  return undefined
+}
+
+function readDenyReason(serverName: string, path: string, size: number): string {
+  const execTool = `mcp__${serverName}__ctx_execute`
+  const code = [
+    "const fs = require('node:fs');",
+    "const lines = fs.readFileSync(process.env.CTX_FILE, 'utf8').split('\\n');",
+    "console.log(lines.slice(0, 200).join('\\n'));",
+  ].join(' ')
+  const example = JSON.stringify({
+    language: 'javascript',
+    code,
+    file: path,
+    intent: 'inspect the relevant part of this file',
+  })
+  return `context-mode: "${path}" is ${size} bytes; reading it whole would put all of it in the conversation. Use a ranged read (offset/limit), or call ${execTool} with ${example} and adjust the printed range/intent.`
+}
+
+/** `tools/pre-execute`: deny a whole large `read` and point at ctx_execute / ranged reads. */
+export function createReadDenyHook(options: ToolReadDenyHookOptions = {}) {
+  const serverName = options.serverName !== undefined && options.serverName.trim() !== '' ? options.serverName : 'context-mode'
+  const limit = options.readDenyBytes !== undefined && Number.isFinite(options.readDenyBytes) && options.readDenyBytes > 0 ? Math.floor(options.readDenyBytes) : 16_384
+  return async (exec: unknown, next: () => unknown): Promise<unknown> => {
+    const decision = await next()
+    if (!isObject(decision) || decision['kind'] !== 'allow') return decision
+    if (!isObject(exec) || exec['name'] !== 'read' || !isObject(exec['agent'])) return decision
+    let args: unknown = exec['arguments']
+    if (typeof args === 'string') {
+      try { args = JSON.parse(args) as unknown } catch { return decision }
+    }
+    if (!isObject(args) || args['offset'] !== undefined || args['limit'] !== undefined) return decision
+    const path = args['file_path']
+    if (typeof path !== 'string' || path === '') return decision
+    const cwd = cwdOf(exec)
+    if (!isAbsolute(path) && cwd === undefined) return decision
+    const absolute = isAbsolute(path) ? path : resolve(cwd as string, path)
+    try {
+      const stat = statSync(absolute)
+      if (!stat.isFile() || stat.size <= limit) return decision
+      return { kind: 'deny', reason: readDenyReason(serverName, path, stat.size) }
+    } catch {
+      return decision
+    }
+  }
 }
 
 /** 把 content 里的文本块拼成一段文本；没有任何文本块时返回 undefined。 */

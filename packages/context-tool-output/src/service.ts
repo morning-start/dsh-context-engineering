@@ -29,6 +29,8 @@ export interface ToolOutputConfig {
     readonly serverName: string
     readonly replaceTriggerBytes: number
     readonly errorPreviewChars: number
+    /** Whole-file read over this size is denied with a ctx_execute suggestion. */
+    readonly readDenyBytes: number
   }
 }
 
@@ -40,6 +42,7 @@ export const DEFAULT_TOOL_OUTPUT_CONFIG: ToolOutputConfig = Object.freeze({
     serverName: 'context-mode',
     replaceTriggerBytes: 4096,
     errorPreviewChars: 300,
+    readDenyBytes: 16_384,
   }),
 })
 
@@ -77,6 +80,7 @@ export function readToolOutputConfig(input: unknown): ToolOutputConfig {
           : DEFAULT_TOOL_OUTPUT_CONFIG.contextMode.serverName,
       replaceTriggerBytes: intOr(contextMode['replaceTriggerBytes'], DEFAULT_TOOL_OUTPUT_CONFIG.contextMode.replaceTriggerBytes, 1),
       errorPreviewChars: intOr(contextMode['errorPreviewChars'], DEFAULT_TOOL_OUTPUT_CONFIG.contextMode.errorPreviewChars, 0),
+      readDenyBytes: Math.min(1_048_576, intOr(contextMode['readDenyBytes'], DEFAULT_TOOL_OUTPUT_CONFIG.contextMode.readDenyBytes, 1024)),
     },
   }
 }

@@ -1,8 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import {
   apply,
   createContextModeIndexInterceptor,
+  createReadDenyHook,
   createToolPostExecuteHook,
   ToolOutputPipeline,
   truncateOutput,
@@ -90,6 +94,43 @@ test('post-execute hook truncates accepted results, keeps non-text blocks and re
   assert.equal(skipped, decision)
   const denied = await hook({ name: 'pwsh' }, result, async () => ({ kind: 'deny', reason: 'no' }))
   assert.equal(denied.kind, 'deny')
+})
+
+test('pre-execute read hook denies whole large reads with a ctx_execute suggestion and allows bounded reads', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-read-deny-'))
+  try {
+    writeFileSync(join(root, 'big.txt'), 'x'.repeat(20_000))
+    writeFileSync(join(root, 'small.txt'), 'ok')
+    const hook = createReadDenyHook({ serverName: 'probe', readDenyBytes: 10_000 })
+    const allow = { kind: 'allow' }
+    const big = await hook(
+      { name: 'read', arguments: { file_path: 'big.txt' }, agent: { session: { cwd: root } } },
+      async () => allow,
+    )
+    assert.equal(big.kind, 'deny')
+    assert.match(big.reason, /"big\.txt" is 20000 bytes/)
+    assert.match(big.reason, /ranged read \(offset\/limit\)/)
+    assert.match(big.reason, /mcp__probe__ctx_execute/)
+
+    const small = { name: 'read', arguments: { file_path: 'small.txt' }, agent: { session: { cwd: root } } }
+    assert.equal(await hook(small, async () => allow), allow)
+    const ranged = { name: 'read', arguments: { file_path: 'big.txt', offset: 0, limit: 100 }, agent: { session: { cwd: root } } }
+    assert.equal(await hook(ranged, async () => allow), allow)
+    const other = { name: 'pwsh', arguments: { file_path: 'big.txt' }, agent: { session: { cwd: root } } }
+    assert.equal(await hook(other, async () => allow), allow)
+    const noAgent = { name: 'read', arguments: { file_path: 'big.txt' } }
+    assert.equal(await hook(noAgent, async () => allow), allow)
+    const stringArgs = {
+      name: 'read', arguments: JSON.stringify({ file_path: join(root, 'big.txt') }),
+      agent: { session: { cwd: root } },
+    }
+    assert.equal((await hook(stringArgs, async () => allow)).kind, 'deny')
+    const alreadyDenied = { kind: 'deny', reason: 'downstream' }
+    assert.equal(await hook({ name: 'read', arguments: { file_path: 'big.txt' }, agent: {} }, async () => alreadyDenied), alreadyDenied)
+    assert.equal(await hook({ name: 'read', arguments: { file_path: 'missing.txt' }, agent: { session: { cwd: root } } }, async () => allow), allow)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })
 
 test('plugin registers a tools/post-execute listener and honors hook.enabled=false', async () => {
@@ -185,6 +226,7 @@ test('plugin registers context-mode interceptor when enabled and tools service e
   apply(ctx, { contextMode: { enabled: true, serverName: 'probe', replaceTriggerBytes: 100 } })
   const service = services.get('contextToolOutput')
   assert.deepEqual(service.status().interceptors.map((interceptor) => interceptor.id), ['context-mode', 'truncate'])
+  assert.equal(typeof listeners.get('tools/pre-execute'), 'function')
   const hook = listeners.get('tools/post-execute')
   const content = [{ type: 'text', text: 'z'.repeat(500) }]
   const out = await hook(
