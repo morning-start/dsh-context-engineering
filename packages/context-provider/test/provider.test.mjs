@@ -323,6 +323,28 @@ test('provider bootstrap runs fixed project setup single-flight and reports read
   assert.match(warm.message, /符号索引未完成/)
 })
 
+test('bootstrap cancel aborts a running setup and records skipped', async () => {
+  let started
+  const startedPromise = new Promise((resolve) => { started = resolve })
+  const bootstrap = createProviderBootstrap({
+    exists: () => false,
+    exec: (spec) => new Promise((resolve) => {
+      started()
+      spec.signal.addEventListener('abort', () => {
+        resolve({ ok: false, code: -1, stdout: '', stderr: '', timedOut: false, aborted: true, error: 'aborted' })
+      }, { once: true })
+    }),
+  })
+  const running = bootstrap.ensure('codegraph', 'C:/cancel-root')
+  await startedPromise
+  assert.equal(bootstrap.get('codegraph', 'C:/cancel-root').state, 'running')
+  assert.equal(bootstrap.cancel('codegraph', 'c:\\cancel-root\\'), true)
+  const result = await running
+  assert.equal(result.state, 'skipped')
+  assert.equal(result.message, '初始化已取消')
+  assert.equal(bootstrap.cancel('codegraph', 'C:/cancel-root'), false)
+})
+
 test('CocoIndex and Sidegraph bootstrap run fixed commands, create markers and gitignore entries', async () => {
   const cocoRoot = mkdtempSync(join(tmpdir(), 'dsh-coco-bootstrap-'))
   const sideRoot = mkdtempSync(join(tmpdir(), 'dsh-side-bootstrap-'))

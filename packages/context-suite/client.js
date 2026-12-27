@@ -128,6 +128,7 @@ window.__ModuleLoader__.load({
       bootstrapRoot: '项目根',
       bootstrapCommand: '命令',
       bootstrapRetry: '重试初始化',
+      bootstrapCancel: '取消初始化',
       bootstrapLog: '初始化日志',
       algorithmSetting: '默认压缩算法',
       scopeKey: '默认范围',
@@ -327,6 +328,7 @@ contextErrorPreviewChars: 'Context Mode 错误预览 (chars)',
       bootstrapRoot: 'Project root',
       bootstrapCommand: 'Command',
       bootstrapRetry: 'Retry initialization',
+      bootstrapCancel: 'Cancel initialization',
       bootstrapLog: 'Bootstrap log',
       algorithmSetting: 'Default compression algorithm',
       scopeKey: 'Default scope',
@@ -2639,6 +2641,17 @@ tags: ['综合召回', '链接传播', '可选向量'],
                         void saveDetail(`bootstrap:${String(row.root)}`, `/context-suite/api/providers/bootstrap/retry?providerId=${encodeURIComponent(String(row.providerId))}&root=${encodeURIComponent(String(row.root))}`)
                       },
                     }, busyKey === `bootstrap:${String(row.root)}` ? t('saving') : t('bootstrapRetry')))
+                  : null,
+                String(row.state) === 'running'
+                  ? h('div', null, h('button', {
+                      type: 'button',
+                      className: 'cs-btn',
+                      'data-suite-bootstrap-cancel': 'true',
+                      disabled: busyKey !== null,
+                      onClick: () => {
+                        void saveDetail(`bootstrap-cancel:${String(row.root)}`, `/context-suite/api/providers/bootstrap/cancel?providerId=${encodeURIComponent(String(row.providerId))}&root=${encodeURIComponent(String(row.root))}`)
+                      },
+                    }, busyKey === `bootstrap-cancel:${String(row.root)}` ? t('saving') : t('bootstrapCancel')))
                   : null,
               )),
             )

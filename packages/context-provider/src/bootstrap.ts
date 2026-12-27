@@ -25,6 +25,7 @@ export interface BootstrapExecSpec {
   readonly cwd?: string
   readonly env?: Readonly<Record<string, string | undefined>>
   readonly timeoutMs?: number
+  readonly signal?: AbortSignal
 }
 
 export interface BootstrapExecResult {
@@ -33,6 +34,7 @@ export interface BootstrapExecResult {
   readonly stdout: string
   readonly stderr: string
   readonly timedOut: boolean
+  readonly aborted?: boolean
   readonly error?: string
 }
 
@@ -119,12 +121,24 @@ export function createBootstrapExec(defaultTimeoutMs = 180_000): BootstrapExec {
       let stderr = ''
       let settled = false
       let timedOut = false
+      let aborted = false
       const cap = (text: string): string => text.length > MAX_OUTPUT ? text.slice(-MAX_OUTPUT) : text
       const finish = (result: BootstrapExecResult): void => {
         if (settled) return
         settled = true
         clearTimeout(timer)
+        spec.signal?.removeEventListener('abort', onAbort)
         resolvePromise({ ...result, stdout: cap(stdout), stderr: cap(stderr) })
+      }
+      const onAbort = (): void => {
+        aborted = true
+        try { child.kill() } catch { /* ignore */ }
+      }
+      if (spec.signal?.aborted === true) {
+        aborted = true
+        try { child.kill() } catch { /* ignore */ }
+      } else {
+        spec.signal?.addEventListener('abort', onAbort, { once: true })
       }
       child.stdout?.setEncoding?.('utf8')
       child.stderr?.setEncoding?.('utf8')
@@ -132,10 +146,10 @@ export function createBootstrapExec(defaultTimeoutMs = 180_000): BootstrapExec {
       child.stderr?.on('data', (chunk: unknown) => { stderr = cap(stderr + String(chunk)) })
       child.on('error', (error) => finish({ ok: false, code: -1, stdout: '', stderr: '', timedOut, error: error.message }))
       child.on('close', (code, signal) => finish({
-        ok: !timedOut && signal === null && code === 0,
+        ok: !timedOut && !aborted && signal === null && code === 0,
         code: typeof code === 'number' ? code : -1,
-        stdout: '', stderr: '', timedOut,
-        ...(timedOut ? { error: 'timed out' } : signal !== null && signal !== undefined ? { error: `terminated by signal ${signal}` } : {}),
+        stdout: '', stderr: '', timedOut, aborted,
+        ...(timedOut ? { error: 'timed out' } : aborted ? { error: 'aborted' } : signal !== null && signal !== undefined ? { error: `terminated by signal ${signal}` } : {}),
       }))
       const timer = setTimeout(() => {
         timedOut = true
@@ -151,6 +165,7 @@ interface SetupContext {
   readonly root: string
   readonly exec: BootstrapExec
   readonly exists: (path: string) => boolean
+  readonly signal: AbortSignal
 }
 
 interface SetupResult {
@@ -176,10 +191,10 @@ const DEFINITIONS: Readonly<Record<string, BootstrapDefinition>> = {
     id: 'codegraph',
     gated: true,
     probe: (root, exists) => exists(join(root, '.codegraph')),
-    async setup({ root, exec, exists }) {
+    async setup({ root, exec, exists, signal }) {
       const marker = join(root, '.codegraph')
       const commandLine = `codegraph init -y ${root}`
-      const result = await exec({ command: 'codegraph', args: ['init', '-y', root], cwd: root, timeoutMs: 300_000 })
+      const result = await exec({ command: 'codegraph', args: ['init', '-y', root], cwd: root, timeoutMs: 300_000, signal })
       const log = joinedLog(result)
       if (result.error?.startsWith('command not found') === true) {
         return { state: 'needs-install', command: 'npm install -g @colbymchenry/codegraph@1.6.7', message: 'CodeGraph CLI 不可用', ...(log !== '' ? { log } : {}) }
@@ -193,11 +208,11 @@ const DEFINITIONS: Readonly<Record<string, BootstrapDefinition>> = {
     id: 'serena',
     gated: false,
     probe: (root, exists) => exists(join(root, '.serena', 'project.yml')),
-    async setup({ root, exec, exists }) {
+    async setup({ root, exec, exists, signal }) {
       const marker = join(root, '.serena', 'project.yml')
       const commandLine = 'uvx --from serena-agent==2.1.0 --python 3.13 serena project index .'
       const result = await exec({
-        command: 'uvx', args: ['--from', 'serena-agent==2.1.0', '--python', '3.13', 'serena', 'project', 'index', '.'], cwd: root, timeoutMs: 300_000,
+        command: 'uvx', args: ['--from', 'serena-agent==2.1.0', '--python', '3.13', 'serena', 'project', 'index', '.'], cwd: root, timeoutMs: 300_000, signal,
       })
       const log = joinedLog(result)
       if (result.error?.startsWith('command not found') === true) {
@@ -211,21 +226,21 @@ const DEFINITIONS: Readonly<Record<string, BootstrapDefinition>> = {
     id: 'cocoindex-code',
     gated: true,
     probe: (root, exists) => exists(join(root, '.cocoindex_code', 'settings.yml')) && exists(join(root, '.cocoindex_code', 'target_sqlite.db')),
-    async setup({ root, exec, exists }) {
+    async setup({ root, exec, exists, signal }) {
       const settings = join(root, '.cocoindex_code', 'settings.yml')
       const database = join(root, '.cocoindex_code', 'target_sqlite.db')
       const env = { COCOINDEX_DISABLE_USAGE_TRACKING: '1' }
       const uvxArgs = ['--from', 'cocoindex-code[full]==0.2.45', 'ccc']
       const installHint = '安装 uv/uvx 后重试'
       if (!exists(settings)) {
-        const init = await exec({ command: 'uvx', args: [...uvxArgs, 'init'], cwd: root, env, timeoutMs: 600_000 })
+        const init = await exec({ command: 'uvx', args: [...uvxArgs, 'init'], cwd: root, env, timeoutMs: 600_000, signal })
         const log = joinedLog(init)
         if (init.error?.startsWith('command not found') === true) return { state: 'needs-install', message: 'uv/uvx 不可用', command: installHint }
         if (!init.ok) return { state: 'failed', message: init.timedOut ? 'CocoIndex Code 初始化超时' : 'CocoIndex Code 初始化失败', command: 'uvx --from cocoindex-code[full]==0.2.45 ccc init', ...(log !== '' ? { log } : {}) }
         if (!exists(settings)) return { state: 'failed', message: 'CocoIndex Code 初始化结束但没有生成 .cocoindex_code/settings.yml', command: 'uvx --from cocoindex-code[full]==0.2.45 ccc init' }
       }
       ensureGitignoreEntry(root, '.cocoindex_code/')
-      const index = await exec({ command: 'uvx', args: [...uvxArgs, 'index'], cwd: root, env, timeoutMs: 900_000 })
+      const index = await exec({ command: 'uvx', args: [...uvxArgs, 'index'], cwd: root, env, timeoutMs: 900_000, signal })
       const log = joinedLog(index)
       if (index.error?.startsWith('command not found') === true) return { state: 'needs-install', message: 'uv/uvx 不可用', command: installHint }
       if (!index.ok) {
@@ -240,11 +255,11 @@ const DEFINITIONS: Readonly<Record<string, BootstrapDefinition>> = {
     id: 'sidegraph',
     gated: true,
     probe: (root, exists) => exists(join(root, '.sidegraph')) && exists(join(root, 'graphify-out', 'graph.json')),
-    async setup({ root, exec, exists }) {
+    async setup({ root, exec, exists, signal }) {
       const graph = join(root, 'graphify-out', 'graph.json')
       const sidegraph = join(root, '.sidegraph')
       let warning: string | undefined
-      const update = await exec({ command: 'graphify', args: ['update', '.'], cwd: root, env: { GRAPHIFY_NO_AUTO_REFRESH: '1' }, timeoutMs: 600_000 })
+      const update = await exec({ command: 'graphify', args: ['update', '.'], cwd: root, env: { GRAPHIFY_NO_AUTO_REFRESH: '1' }, timeoutMs: 600_000, signal })
       const updateLog = joinedLog(update)
       if (update.error?.startsWith('command not found') === true) {
         return { state: 'needs-install', message: '缺少 graphify（graphifyy）', command: 'uv tool install "graphifyy==0.9.90"' }
@@ -260,6 +275,7 @@ const DEFINITIONS: Readonly<Record<string, BootstrapDefinition>> = {
           args: ['--from', 'sidegraph==0.41.0', '--python', '3.13', 'sidegraph-init', '--no-hooks', '--no-settings'],
           cwd: root,
           timeoutMs: 300_000,
+          signal,
         })
         const log = joinedLog(init)
         if (init.error?.startsWith('command not found') === true) return { state: 'needs-install', message: 'uv/uvx 不可用', command: '安装 uv/uvx 后重试' }
@@ -281,6 +297,7 @@ export interface ProviderBootstrap {
   ensure(providerId: string, root: string): Promise<BootstrapProgress | undefined>
   get(providerId: string, root: string): BootstrapProgress | undefined
   retry(providerId: string, root: string): Promise<BootstrapProgress | undefined>
+  cancel(providerId: string, root: string): boolean
   status(): readonly BootstrapProgress[]
   isReady(providerId: string, root: string): boolean
   isGated(providerId: string): boolean
@@ -293,6 +310,7 @@ export function createProviderBootstrap(options: ProviderBootstrapOptions = {}):
   const now = options.now ?? (() => Date.now())
   const records = new Map<string, BootstrapProgress>()
   const pending = new Map<string, Promise<BootstrapProgress | undefined>>()
+  const controllers = new Map<string, AbortController>()
   const keyOf = (providerId: string, root: string): string => `${providerId}\u0000${normalizeProjectRoot(root)}`
   const get = (providerId: string, root: string): BootstrapProgress | undefined => records.get(keyOf(providerId, root))
 
@@ -311,34 +329,47 @@ export function createProviderBootstrap(options: ProviderBootstrapOptions = {}):
       }
       const running: BootstrapProgress = { providerId, root: normalized, state: 'running', step: `正在初始化 ${providerId}…`, updatedAt: now() }
       records.set(key, running)
+      const controller = new AbortController()
+      controllers.set(key, controller)
       const task = (async (): Promise<BootstrapProgress> => {
         let progress: BootstrapProgress
         try {
-          const result = await definition.setup({ providerId, root: normalized, exec, exists })
-          progress = {
-            providerId,
-            root: normalized,
-            state: result.state,
-            step: result.state === 'ready' ? '已就绪' : result.state === 'needs-install' ? '需要安装依赖' : '初始化失败',
-            ...(result.message !== undefined ? { message: result.message } : {}),
-            ...(result.command !== undefined ? { command: result.command } : {}),
-            ...(result.log !== undefined ? { log: result.log } : {}),
-            updatedAt: now(),
-          }
+          const result = await definition.setup({ providerId, root: normalized, exec, exists, signal: controller.signal })
+          progress = controller.signal.aborted
+            ? { providerId, root: normalized, state: 'skipped', step: '已取消', message: '初始化已取消', updatedAt: now() }
+            : {
+                providerId,
+                root: normalized,
+                state: result.state,
+                step: result.state === 'ready' ? '已就绪' : result.state === 'needs-install' ? '需要安装依赖' : '初始化失败',
+                ...(result.message !== undefined ? { message: result.message } : {}),
+                ...(result.command !== undefined ? { command: result.command } : {}),
+                ...(result.log !== undefined ? { log: result.log } : {}),
+                updatedAt: now(),
+              }
         } catch (error) {
-          progress = { providerId, root: normalized, state: 'failed', step: '初始化失败', message: error instanceof Error ? error.message : String(error), updatedAt: now() }
+          progress = controller.signal.aborted
+            ? { providerId, root: normalized, state: 'skipped', step: '已取消', message: '初始化已取消', updatedAt: now() }
+            : { providerId, root: normalized, state: 'failed', step: '初始化失败', message: error instanceof Error ? error.message : String(error), updatedAt: now() }
         }
         records.set(key, progress)
         return progress
       })()
       pending.set(key, task)
-      try { return await task } finally { pending.delete(key) }
+      try { return await task } finally { pending.delete(key); controllers.delete(key) }
     },
     get,
     retry: (providerId, root) => {
       const key = keyOf(providerId, normalizeProjectRoot(root))
       if (!pending.has(key)) records.delete(key)
       return service.ensure(providerId, root)
+    },
+    cancel: (providerId, root) => {
+      const key = keyOf(providerId, root)
+      const controller = controllers.get(key)
+      if (controller === undefined) return false
+      controller.abort()
+      return true
     },
     status: () => [...records.values()],
     isReady: (providerId, root) => get(providerId, root)?.state === 'ready',
