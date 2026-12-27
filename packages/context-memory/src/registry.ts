@@ -1,9 +1,26 @@
 import {
   defineMemoryExtractor,
   defineMemoryRecaller,
+  type AlgorithmLifecycle,
   type MemoryExtractor,
   type MemoryRecaller,
+  type SettingsSchema,
 } from '@morning-start/dsh-context-memory-sdk'
+
+function stageOf(algorithm: MemoryExtractor | MemoryRecaller): AlgorithmLifecycle['stage'] {
+  const stage = algorithm.lifecycle?.stage
+  return stage ?? 'stable'
+}
+
+/** Default preference: recommended → stable → experimental → any selectable. */
+function pickDefault(map: ReadonlyMap<string, MemoryExtractor | MemoryRecaller>): MemoryExtractor | MemoryRecaller | undefined {
+  const list = [...map.values()]
+  return list.find((algorithm) => stageOf(algorithm) === 'recommended')
+    ?? list.find((algorithm) => stageOf(algorithm) === 'stable')
+    ?? list.find((algorithm) => stageOf(algorithm) === 'experimental')
+    ?? list.find((algorithm) => stageOf(algorithm) !== 'deprecated' && stageOf(algorithm) !== 'retired')
+    ?? list[0]
+}
 
 /** Per-kind registries: ids are unique within extractors and within recallers. */
 export class MemoryAlgorithmRegistry {
@@ -34,12 +51,12 @@ export class MemoryAlgorithmRegistry {
 
   selectExtractor(preferred?: string | null): MemoryExtractor | undefined {
     if (typeof preferred === 'string' && preferred !== '') return this.extractors.get(preferred)
-    return this.extractors.values().next().value as MemoryExtractor | undefined
+    return pickDefault(this.extractors) as MemoryExtractor | undefined
   }
 
   selectRecaller(preferred?: string | null): MemoryRecaller | undefined {
     if (typeof preferred === 'string' && preferred !== '') return this.recallers.get(preferred)
-    return this.recallers.values().next().value as MemoryRecaller | undefined
+    return pickDefault(this.recallers) as MemoryRecaller | undefined
   }
 
   listExtractors(): readonly MemoryExtractor[] {
@@ -51,13 +68,16 @@ export class MemoryAlgorithmRegistry {
   }
 
   summaries(): {
-    readonly extractors: readonly { id: string; version: number; title: string; deterministic: boolean; usesModel: boolean }[]
-    readonly recallers: readonly { id: string; version: number; title: string; deterministic: boolean; usesModel: boolean }[]
+    readonly extractors: readonly { id: string; version: number; title: string; description: string; lifecycle?: AlgorithmLifecycle; settings?: SettingsSchema; deterministic: boolean; usesModel: boolean }[]
+    readonly recallers: readonly { id: string; version: number; title: string; description: string; lifecycle?: AlgorithmLifecycle; settings?: SettingsSchema; deterministic: boolean; usesModel: boolean }[]
   } {
     const summary = (algorithm: MemoryExtractor | MemoryRecaller) => ({
       id: algorithm.id,
       version: algorithm.version,
       title: algorithm.title,
+      description: typeof algorithm.description === 'string' ? algorithm.description : '',
+      ...(algorithm.lifecycle !== undefined ? { lifecycle: algorithm.lifecycle } : {}),
+      ...(algorithm.settings !== undefined ? { settings: algorithm.settings } : {}),
       deterministic: algorithm.deterministic,
       usesModel: algorithm.usesModel,
     })

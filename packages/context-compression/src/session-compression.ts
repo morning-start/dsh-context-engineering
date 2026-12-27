@@ -1,5 +1,6 @@
 import { estimateTokens, type ContextCore } from '@morning-start/dsh-context-core'
 import type { CompressionRequest, UsageSnapshot } from '@morning-start/dsh-context-compression-sdk'
+import type { CompressionBookmarkRecord, CompressionBookmarkStore } from './bookmarks.js'
 import type { CompressionEngine } from './engine.js'
 import { evaluateCompressionPolicy } from './policy.js'
 import type { CompressionAlgorithmRegistry } from './registry.js'
@@ -49,6 +50,7 @@ export interface SessionCompressionControllerOptions {
   readonly config: CompressionServiceConfig
   readonly owner: string
   readonly now?: () => number
+  readonly bookmarkStore?: CompressionBookmarkStore
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -63,13 +65,29 @@ function failure(reason: string, extra: Partial<SessionCompressionOutcome> = {})
   return { ok: false, reason, ...extra }
 }
 
+function bookmarkRecordsFrom(meta: unknown, messages: readonly CompressionRequest['messages'][number][], capturedAt: number): CompressionBookmarkRecord[] {
+  if (!isObject(meta) || !Array.isArray(meta['bookmarks'])) return []
+  const bySeq = new Map(messages.map((message) => [message.seq, message]))
+  const records: CompressionBookmarkRecord[] = []
+  for (const candidate of meta['bookmarks']) {
+    if (!isObject(candidate)) continue
+    const seq = candidate['seq']
+    const bookmark = candidate['id']
+    if (typeof seq !== 'number' || !Number.isInteger(seq) || typeof bookmark !== 'string' || bookmark === '') continue
+    const message = bySeq.get(seq)
+    if (message === undefined) continue
+    records.push({ seq, role: message.role, text: message.text, bookmark, capturedAt })
+  }
+  return records
+}
+
 /**
  * One session compression attempt: plan a safe surface range, let the selected
  * algorithm digest exactly that range, require net saving, then replace the
  * range in place via `session.append(..., { surfaceOp: replace })`.
  */
 export function createSessionCompressionController(options: SessionCompressionControllerOptions): SessionCompressionController {
-  const { core, engine, registry, config, owner } = options
+  const { core, engine, registry, config, owner, bookmarkStore } = options
   const now = options.now ?? (() => Date.now())
   const lastCompressedAt = new Map<string, number>()
   const runs: CompressionRunRecord[] = []
@@ -97,7 +115,10 @@ export function createSessionCompressionController(options: SessionCompressionCo
     if (middle.length === 0) return record(input.sessionId, manual, failure('no-middle', { algorithm: algorithm.id }))
 
     const messages = middle.map((entry) => ({ seq: entry.seq, role: messageRole(entry.message), text: messageText(entry.message) }))
-    const settings: Record<string, unknown> = { ...config.algorithmSettings }
+    const perAlgorithm = config.algorithmSettingsById[algorithm.id]
+    const settings: Record<string, unknown> = perAlgorithm !== undefined
+      ? { ...perAlgorithm }
+      : { ...config.algorithmSettings }
     // The tail is protected by keepRecentTurns; an algorithm with its own keepRecent knob should fold the whole middle range.
     if (!('keepRecent' in settings) && algorithm.settings?.fields['keepRecent'] !== undefined) settings['keepRecent'] = 0
     const request: CompressionRequest = {
@@ -126,6 +147,10 @@ export function createSessionCompressionController(options: SessionCompressionCo
       applySurfaceReplacement(session, outcome.result.digest, plan)
     } catch {
       return record(input.sessionId, manual, failure('apply-failed', { algorithm: outcome.algorithm }))
+    }
+    if (bookmarkStore !== undefined) {
+      const records = bookmarkRecordsFrom(outcome.result.meta, messages, now())
+      if (records.length > 0) bookmarkStore.save(input.sessionId, records)
     }
     lastCompressedAt.set(input.sessionId, now())
     return record(input.sessionId, manual, {

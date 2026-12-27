@@ -262,7 +262,14 @@ test('settings write and conflict disable update row config/disabled through the
   host.services.set('contextCompression', {
     status: () => ({
       algorithmId: 'window-digest',
-      algorithms: [{ id: 'window-digest', title: 'Window digest' }, { id: 'model-summary', title: 'Model summary' }],
+      algorithms: [
+        {
+          id: 'window-digest',
+          title: 'Window digest',
+          settings: { fields: { keepRecent: { type: 'number', default: 4, min: 0, max: 100 } } },
+        },
+        { id: 'model-summary', title: 'Model summary' },
+      ],
       policy: { enabled: true },
       runs: [],
     }),
@@ -270,8 +277,20 @@ test('settings write and conflict disable update row config/disabled through the
   host.services.set('contextMemory', {
     status: () => ({
       algorithms: {
-        extractors: [{ id: 'ruled-extractor' }, { id: 'user-constraint-extractive' }],
-        recallers: [{ id: 'lexical-recall' }, { id: 'hybrid-recall' }],
+        extractors: [
+          { id: 'ruled-extractor' },
+          {
+            id: 'user-constraint-extractive',
+            settings: { fields: { maxClaims: { type: 'number', default: 12, min: 1, max: 200 } } },
+          },
+        ],
+        recallers: [
+          { id: 'lexical-recall' },
+          {
+            id: 'hybrid-recall',
+            settings: { fields: { evidenceWeight: { type: 'number', default: 0.3, min: 0, max: 2 } } },
+          },
+        ],
       },
       config: {},
       claimCount: 0,
@@ -428,4 +447,130 @@ test('settings write and conflict disable update row config/disabled through the
   const notConflict = await call('POST', `${SUITE_API_PATH}/conflicts/disable?plugin=${encodeURIComponent('@acme/not-competing')}`)
   assert.equal(notConflict.statusCode, 409)
   assert.equal(JSON.parse(notConflict.body).error.code, 'suite/not-a-conflict')
+
+  const algorithmSetting = await call('POST', `${SUITE_API_PATH}/algorithm-setting?kind=compression&id=window-digest&field=keepRecent&value=3`)
+  assert.equal(algorithmSetting.statusCode, 200)
+  assert.deepEqual(updates.at(-1), {
+    entryId: 'dsh-context-compression',
+    config: { algorithmSettingsById: { 'window-digest': { keepRecent: 3 } } },
+  })
+
+  const recallerSetting = await call('POST', `${SUITE_API_PATH}/algorithm-setting?kind=recaller&id=hybrid-recall&field=evidenceWeight&value=0.35`)
+  assert.equal(recallerSetting.statusCode, 200)
+  assert.equal(updates.at(-1).entryId, 'dsh-context-memory')
+  assert.equal(updates.at(-1).config.recallerSettingsById['hybrid-recall'].evidenceWeight, 0.35)
+
+  const resetRecallerSetting = await call('POST', `${SUITE_API_PATH}/algorithm-setting?kind=recaller&id=hybrid-recall&reset=true`)
+  assert.equal(resetRecallerSetting.statusCode, 200)
+  assert.equal(updates.at(-1).entryId, 'dsh-context-memory')
+  assert.deepEqual(updates.at(-1).config.recallerSettingsById, {})
+
+  const invalidAlgorithmSetting = await call('POST', `${SUITE_API_PATH}/algorithm-setting?kind=compression&id=window-digest&field=keepRecent&value=-1`)
+  assert.equal(invalidAlgorithmSetting.statusCode, 400)
+  assert.equal(JSON.parse(invalidAlgorithmSetting.body).error.code, 'suite/invalid-value')
+
+  const unknownAlgorithmField = await call('POST', `${SUITE_API_PATH}/algorithm-setting?kind=compression&id=window-digest&field=missing&value=1`)
+  assert.equal(unknownAlgorithmField.statusCode, 400)
+  assert.equal(JSON.parse(unknownAlgorithmField.body).error.code, 'suite/unknown-algorithm-field')
+
+  const unknownAlgorithm = await call('POST', `${SUITE_API_PATH}/algorithm-setting?kind=compression&id=not-real&field=keepRecent&value=1`)
+  assert.equal(unknownAlgorithm.statusCode, 404)
+  assert.equal(JSON.parse(unknownAlgorithm.body).error.code, 'suite/unknown-algorithm')
+})
+
+test('overview exposes algorithm descriptions and a provider catalog for sidebar selection', async () => {
+  const host = createHost()
+  applyCore(host.ctx)
+  applyCompression(host.ctx, {})
+  applyMemory(host.ctx, { persist: false })
+  applyProvider(host.ctx, { autoStart: false, providers: ['codegraph'] })
+  applyToolOutput(host.ctx, {})
+  applySuite(host.ctx)
+  const handler = createSuiteStatusHandler(host.services.get(CONTEXT_SUITE_SERVICE), host.ctx)
+  const res = { statusCode: 0, headers: {}, body: '', setHeader(name, value) { this.headers[name] = value }, end(body) { this.body = body } }
+  await handler({ method: 'GET', url: `${SUITE_API_PATH}/overview` }, res)
+  const payload = JSON.parse(res.body)
+
+  assert.equal(res.statusCode, 200)
+  assert.ok(payload.details.compression.algorithms.length > 0)
+  assert.ok(payload.details.compression.algorithms.every((algorithm) => typeof algorithm.description === 'string'))
+  assert.ok(payload.details.compression.algorithms.some((algorithm) => algorithm.description.length > 0))
+  assert.ok(payload.details.memory.algorithms.recallers.length > 0)
+  assert.ok(payload.details.memory.algorithms.recallers.every((algorithm) => typeof algorithm.description === 'string'))
+  assert.ok(payload.details.memory.algorithms.extractors.some((algorithm) => algorithm.description.length > 0))
+  const allAlgorithms = [
+    ...payload.details.compression.algorithms,
+    ...payload.details.memory.algorithms.recallers,
+    ...payload.details.memory.algorithms.extractors,
+  ]
+  const stages = ['experimental', 'stable', 'recommended', 'deprecated', 'retired']
+  assert.ok(allAlgorithms.every((algorithm) => algorithm.lifecycle && stages.includes(algorithm.lifecycle.stage)))
+  assert.ok(allAlgorithms.every((algorithm) => typeof algorithm.lifecycle.since === 'string' && algorithm.lifecycle.since.length > 0))
+  assert.equal(allAlgorithms.filter((algorithm) => algorithm.lifecycle.stage === 'recommended').length, 3)
+  assert.equal(payload.details.compression.algorithms.find((algorithm) => algorithm.id === 'goal-failure-constraint').lifecycle.stage, 'recommended')
+  assert.equal(payload.details.memory.algorithms.recallers.find((algorithm) => algorithm.id === 'hybrid-recall').lifecycle.stage, 'recommended')
+  assert.equal(payload.details.memory.algorithms.extractors.find((algorithm) => algorithm.id === 'user-constraint-extractive').lifecycle.stage, 'recommended')
+
+  const catalog = payload.details.provider.catalog
+  assert.ok(Array.isArray(catalog))
+  const codegraph = catalog.find((entry) => entry.id === 'codegraph')
+  const context7 = catalog.find((entry) => entry.id === 'context7')
+  assert.equal(codegraph.enabled, true)
+  assert.equal(codegraph.canToggle, true)
+  assert.equal(typeof codegraph.description, 'string')
+  assert.ok(codegraph.description.length > 0)
+  assert.equal(context7.enabled, false)
+  assert.equal(context7.state, 'disabled')
+  assert.equal(context7.canToggle, true)
+})
+
+test('provider toggle edits the provider row whitelist and rejects unknown ids', async () => {
+  const host = createHost()
+  applyCore(host.ctx)
+  applySuite(host.ctx)
+  const updates = []
+  const providerRow = {
+    options: {
+      id: 'dsh-context-provider',
+      name: '@morning-start/dsh-context-provider',
+      config: { providers: ['context7', { manifest: { id: 'codegraph', title: 'CodeGraph', scope: 'global', mcp: { transport: 'stdio', command: 'codegraph' } } }] },
+    },
+    fiber: {},
+  }
+  host.services.set('loader', { entries: () => [providerRow] })
+  host.services.set('configEditor', {
+    editRow: async (entry, change) => {
+      const config = change(entry.options.config ?? {}, {})
+      updates.push({ entryId: entry.options.id, config })
+      entry.options.config = config
+      return config
+    },
+  })
+  const handler = createSuiteStatusHandler(host.services.get(CONTEXT_SUITE_SERVICE), host.ctx)
+  const call = async (method, url) => {
+    const res = { statusCode: 0, headers: {}, body: '', setHeader(name, value) { this.headers[name] = value }, end(body) { this.body = body } }
+    await handler({ method, url }, res)
+    return { res, payload: JSON.parse(res.body) }
+  }
+
+  const off = await call('POST', `${SUITE_API_PATH}/providers/toggle?id=context7&enabled=false`)
+  assert.equal(off.res.statusCode, 200)
+  assert.equal(off.payload.enabled, false)
+  assert.deepEqual(updates.at(-1).config.providers.map((entry) => entry?.manifest?.id ?? entry), ['codegraph'])
+
+  const on = await call('POST', `${SUITE_API_PATH}/providers/toggle?id=serena&enabled=true`)
+  assert.equal(on.res.statusCode, 200)
+  assert.deepEqual(updates.at(-1).config.providers.map((entry) => entry?.manifest?.id ?? entry), ['codegraph', 'serena'])
+
+  const existing = await call('POST', `${SUITE_API_PATH}/providers/toggle?id=codegraph&enabled=true`)
+  assert.equal(existing.res.statusCode, 200)
+  assert.deepEqual(updates.at(-1).config.providers.map((entry) => entry?.manifest?.id ?? entry), ['codegraph', 'serena'])
+
+  const unknown = await call('POST', `${SUITE_API_PATH}/providers/toggle?id=not-a-provider&enabled=true`)
+  assert.equal(unknown.res.statusCode, 400)
+  assert.equal(unknown.payload.error.code, 'suite/unknown-provider')
+
+  const invalid = await call('POST', `${SUITE_API_PATH}/providers/toggle?id=context7&enabled=yes`)
+  assert.equal(invalid.res.statusCode, 400)
+  assert.equal(invalid.payload.error.code, 'suite/invalid-value')
 })

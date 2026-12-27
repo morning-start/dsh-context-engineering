@@ -5,6 +5,11 @@ import type {
   CompressionRequest,
 } from '@morning-start/dsh-context-compression-sdk'
 import { BUILTIN_COMPRESSION_ALGORITHMS } from './algorithms.js'
+import {
+  FileCompressionBookmarkStore,
+  type CompressionBookmarkRecord,
+  type CompressionBookmarkStore,
+} from './bookmarks.js'
 import { CompressionEngine, type CompressOutcome, type CompressOptions } from './engine.js'
 import { readCompressionPolicy, type CompressionPolicy } from './policy.js'
 import { CompressionAlgorithmRegistry, type AlgorithmSummary } from './registry.js'
@@ -24,7 +29,10 @@ export const COMPRESSION_PHASE_ID = 'compression:auto'
 export interface CompressionServiceConfig {
   readonly policy: CompressionPolicy
   readonly algorithmId: string | null
+  /** Legacy flat settings, kept for backwards compatibility when no per-algorithm entry exists. */
   readonly algorithmSettings: Readonly<Record<string, unknown>>
+  /** Per-algorithm settings overrides keyed by algorithm id and field key. */
+  readonly algorithmSettingsById: Readonly<Record<string, Readonly<Record<string, unknown>>>>
   readonly keepRecentTurns: number
   readonly tailProtectMessages: number
   readonly minNetSavingTokens: number
@@ -35,6 +43,16 @@ export interface CompressionServiceConfig {
 
 function asObject(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
+}
+
+function settingsByAlgorithm(value: unknown): Record<string, Record<string, unknown>> {
+  const raw = asObject(value)
+  const out: Record<string, Record<string, unknown>> = {}
+  for (const [id, candidate] of Object.entries(raw)) {
+    if (id === '' || candidate === null || typeof candidate !== 'object' || Array.isArray(candidate)) continue
+    out[id] = { ...(candidate as Record<string, unknown>) }
+  }
+  return out
 }
 
 function intOr(value: unknown, fallback: number, min: number, max: number): number {
@@ -52,10 +70,12 @@ export function readCompressionServiceConfig(input: unknown): CompressionService
   const policy = readCompressionPolicy(raw['policy'])
   const algorithmId = typeof raw['algorithmId'] === 'string' && raw['algorithmId'] !== '' ? raw['algorithmId'] : null
   const algorithmSettings = asObject(raw['algorithmSettings'] ?? raw['settings'])
+  const algorithmSettingsById = settingsByAlgorithm(raw['algorithmSettingsById'])
   return {
     policy,
     algorithmId,
     algorithmSettings,
+    algorithmSettingsById,
     keepRecentTurns: intOr(raw['keepRecentTurns'], 2, 0, 100),
     tailProtectMessages: intOr(raw['tailProtectMessages'], 8, 1, 200),
     minNetSavingTokens: intOr(raw['minNetSavingTokens'], 1000, 0, 1_000_000),
@@ -79,6 +99,8 @@ export interface CompressionService {
   /** Automatic session compression: policy + cooldown + writer claim + surface replacement. */
   autoCompressSession(input: SessionCompressionInput): Promise<SessionCompressionOutcome>
   recentRuns(): readonly CompressionRunRecord[]
+  /** Restore the original text behind a bookmark persisted by a successful RC compression. */
+  restoreBookmark(sessionId: string, seq: number): CompressionBookmarkRecord | null
   /** Claim the compression writer slot for a session (or all sessions with '*'). */
   claimWriter(sessionId?: string): { readonly ok: true; readonly claim: WriterClaim } | { readonly ok: false; readonly heldBy: WriterClaim }
   releaseWriter(sessionId?: string): boolean
@@ -105,6 +127,8 @@ export interface CreateCompressionServiceOptions {
   /** Register the `compression:auto` phase on the core (default true). */
   readonly registerPhase?: boolean
   readonly logger?: { info?(message: string): unknown } | undefined
+  /** Override the default DSH_HOME bookmark store (tests/custom hosts). */
+  readonly bookmarkStore?: CompressionBookmarkStore
 }
 
 export function createCompressionService(options: CreateCompressionServiceOptions): CompressionService {
@@ -120,6 +144,7 @@ export function createCompressionService(options: CreateCompressionServiceOption
     ...(options.now !== undefined ? { now: options.now } : {}),
   })
   const core = options.core
+  const bookmarkStore = options.bookmarkStore ?? new FileCompressionBookmarkStore()
   let disposePhase: (() => void) | undefined
   const controller: SessionCompressionController = createSessionCompressionController({
     core,
@@ -128,6 +153,7 @@ export function createCompressionService(options: CreateCompressionServiceOption
     config,
     owner: COMPRESSION_OWNER,
     ...(options.now !== undefined ? { now: options.now } : {}),
+    bookmarkStore,
   })
 
   const service: CompressionService = {
@@ -143,6 +169,7 @@ export function createCompressionService(options: CreateCompressionServiceOption
     compressSession: (input) => controller.compressNow(input),
     autoCompressSession: (input) => controller.auto(input),
     recentRuns: () => controller.recentRuns(),
+    restoreBookmark: (sessionId, seq) => bookmarkStore.restore(sessionId, seq),
     claimWriter: (sessionId) => core.writers.acquire('compression', COMPRESSION_OWNER, sessionId !== undefined ? { sessionId } : {}),
     releaseWriter: (sessionId) => core.writers.release('compression', COMPRESSION_OWNER, sessionId),
     status: () => ({

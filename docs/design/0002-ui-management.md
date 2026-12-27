@@ -1,5 +1,7 @@
 # 0002 三处 UI 的管理设计
 
+> 2026-12-26 修订：下方的职责划分已被 [0005](0005-ui-ia-role-split.md) 取代——左侧边栏改为算法/工具选择面，设置页只放全局配置，会话 `Context` tab 只放本会话运行详情。本文保留为当时的历史设计记录。
+
 状态：Batch A/B/C 已实现（统一快照 API、设置页收口、侧边栏只读总览、会话 `Context` View tab）  
 范围：Context Suite 在 DSH Web / Desktop 客户端的三处入口  
 假设：本文的「会话顶部的 Tab UI」指会话头部的 View tabs（Chat、Trajectory 等切换主视图的那排 Tab）。如果实际指的是绘画/画布，请先纠正这一条，其余管理原则不变。

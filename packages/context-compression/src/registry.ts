@@ -2,15 +2,37 @@ import {
   defineCompressionAlgorithm,
   ContractError,
   validateCompressionAlgorithm,
+  type AlgorithmLifecycle,
   type CompressionAlgorithm,
+  type SettingsSchema,
 } from '@morning-start/dsh-context-compression-sdk'
 
 export interface AlgorithmSummary {
   readonly id: string
   readonly version: number
   readonly title: string
+  readonly description: string
+  readonly lifecycle?: AlgorithmLifecycle
+  readonly settings?: SettingsSchema
   readonly deterministic: boolean
   readonly usesModel: boolean
+}
+
+function stageOf(algorithm: CompressionAlgorithm): AlgorithmLifecycle['stage'] {
+  const stage = algorithm.lifecycle?.stage
+  return stage ?? 'stable'
+}
+
+/**
+ * Default preference: recommended → stable → experimental → any selectable.
+ * An explicitly preferred id always wins, even when it is deprecated.
+ */
+function pickDefault(algorithms: readonly CompressionAlgorithm[]): CompressionAlgorithm | undefined {
+  return algorithms.find((algorithm) => stageOf(algorithm) === 'recommended')
+    ?? algorithms.find((algorithm) => stageOf(algorithm) === 'stable')
+    ?? algorithms.find((algorithm) => stageOf(algorithm) === 'experimental')
+    ?? algorithms.find((algorithm) => stageOf(algorithm) !== 'deprecated' && stageOf(algorithm) !== 'retired')
+    ?? algorithms[0]
 }
 
 /**
@@ -50,11 +72,11 @@ export class CompressionAlgorithmRegistry {
     return [...this.algorithms.values()]
   }
 
-  /** Preferred id when registered, else the first registered algorithm. */
+  /** Preferred id when registered, else the lifecycle default. */
   select(preferred?: string | null): CompressionAlgorithm | undefined {
     const picked = typeof preferred === 'string' && preferred !== '' ? this.algorithms.get(preferred) : undefined
     if (picked !== undefined) return picked
-    return this.algorithms.values().next().value as CompressionAlgorithm | undefined
+    return pickDefault(this.list())
   }
 
   summaries(): readonly AlgorithmSummary[] {
@@ -62,6 +84,9 @@ export class CompressionAlgorithmRegistry {
       id: algorithm.id,
       version: algorithm.version,
       title: algorithm.title,
+      description: typeof algorithm.description === 'string' ? algorithm.description : '',
+      ...(algorithm.lifecycle !== undefined ? { lifecycle: algorithm.lifecycle } : {}),
+      ...(algorithm.settings !== undefined ? { settings: algorithm.settings } : {}),
       deterministic: algorithm.deterministic,
       usesModel: algorithm.usesModel,
     }))

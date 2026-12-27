@@ -12,7 +12,7 @@ window.__ModuleLoader__.load({
 
     const zh = {
       title: 'Context Suite',
-      subtitle: '压缩、记忆、Provider 与工具输出的统一状态与设置入口',
+      subtitle: '选择算法与工具，统一管理上下文增强',
       refresh: '刷新',
       refreshing: '刷新中…',
       updated: '更新于',
@@ -129,10 +129,60 @@ window.__ModuleLoader__.load({
       recallPriority: '召回优先级',
       contextReplaceTriggerBytes: 'Context Mode 替换阈值 (bytes)',
       contextErrorPreviewChars: 'Context Mode 错误预览 (chars)',
+      selectionSubtitle: '选择算法与工具 · 切换即自动保存，全局生效',
+      settingsSubtitle: '全局配置 · 算法与工具选择在左侧「Context Suite」',
+      restoreDefaults: '恢复默认设置',
+      selectionRestored: '已恢复默认设置',
+      algorithmsCompression: '压缩算法',
+      algorithmsRecall: '记忆读取（召回）算法',
+      algorithmsExtract: '记忆写入（提取）算法',
+      tools: '上下文工具',
+      toolsHint: '启用后，对应 MCP 工具与技能会随会话按需启动；打开开关即表示允许 Provider 自动完成初始化。',
+      toolsUnavailable: 'Provider 服务未启用，暂时不能选择工具。',
+      noAlgorithms: '暂无已注册算法。',
+      noTools: '没有可用的内置工具 Provider。',
+      needsModel: '需模型',
+      deterministic: '确定性',
+      customProvider: '自定义 Provider，请在对应的 row 配置中维护。',
+      settingsOnlyHint: '这里只放全局配置。算法与工具选择请到左侧「Context Suite」。',
+      providerIdleHint: '空闲回收是全局配置；工具开关在左侧「Context Suite」。',
+      selectionFoot: '算法与工具选择全局生效；阈值与策略在 设置 → Context Suite 中配置。',
+      compressionHint: '先选 · 决定旧消息如何折叠',
+      recallHint: '怎么找回 · 从记忆里召回相关 claim',
+      extractHint: '可选 · 会话结束时如何写入记忆',
+      selectedBadge: '当前使用',
+      detailBack: '← 返回选择',
+      detailSubtitle: '查看详情与相关配置',
+      detailOpen: '点开查看详情 ›',
+      detailConfigTitle: '相关配置（全局）',
+      detailConfigHint: '以下是这类能力的全局策略，会影响同类所有算法，并非仅此算法生效。',
+      detailProviderConfigTitle: '工具配置（全局）',
+      detailProviderConfigHint: '空闲回收是所有工具共享的全局设置；是否启用此工具请在上半部选择区切换。',
+      detailLifecycle: '生命周期',
+      detailVersion: '版本',
+      detailScope: '归属范围',
+      detailStatus: '当前状态',
+      detailRuntime: '运行方式',
+      detailLastError: '最近错误',
+      detailMcp: 'MCP 工具',
+      detailSkills: '技能',
+      algorithmSettingsTitle: '这个算法的设置',
+      algorithmSettingsHint: '只对此算法生效；每次修改保存后，下一次运行使用新值。',
+      algorithmSettingsReset: '恢复此算法默认值',
+      algorithmSettingsResetDone: '已恢复此算法默认值',
+      algorithmSettingsNone: '这个算法没有声明可调参数。',
+      providerReady: '就绪',
+      providerStarting: '启动中',
+      providerFailed: '启动失败',
+      providerStopped: '未启动',
+      scopeSession: '会话',
+      scopeGlobal: '全局',
+      scopeProject: '项目',
+      scopeSkills: '技能',
     }
     const en = {
       title: 'Context Suite',
-      subtitle: 'Unified status and settings entry for compression, memory, providers and tool output',
+      subtitle: 'Choose algorithms and tools for context enhancement',
       refresh: 'Refresh',
       refreshing: 'Refreshing…',
       updated: 'Updated',
@@ -249,13 +299,63 @@ window.__ModuleLoader__.load({
       recallPriority: 'Recall priority',
       contextReplaceTriggerBytes: 'Context Mode replace threshold (bytes)',
       contextErrorPreviewChars: 'Context Mode error preview (chars)',
+      selectionSubtitle: 'Choose algorithms and tools · auto-saved, applies globally',
+      settingsSubtitle: 'Global configuration · choose algorithms and tools in Context Suite on the left',
+      restoreDefaults: 'Restore default settings',
+      selectionRestored: 'Default settings restored',
+      algorithmsCompression: 'Compression algorithm',
+      algorithmsRecall: 'Memory recall algorithm',
+      algorithmsExtract: 'Memory extraction algorithm',
+      tools: 'Context tools',
+      toolsHint: 'When enabled, its MCP tools and skills start on demand with the session. Turning it on is consent for the provider to set itself up.',
+      toolsUnavailable: 'The Provider service is unavailable; tools cannot be chosen here.',
+      noAlgorithms: 'No algorithms registered.',
+      noTools: 'No built-in tool providers available.',
+      needsModel: 'uses model',
+      deterministic: 'deterministic',
+      customProvider: 'Custom provider — edit it in its row config.',
+      settingsOnlyHint: 'This page only holds global configuration. Choose algorithms and tools in Context Suite on the left.',
+      providerIdleHint: 'Idle recycle is a global setting; tool switches live in Context Suite on the left.',
+      selectionFoot: 'Algorithm and tool choices apply globally; thresholds and policy live in Settings → Context Suite.',
+      compressionHint: 'Choose first · how old messages are folded',
+      recallHint: 'How to find · recall relevant claims from memory',
+      extractHint: 'Optional · how memory is written at turn end',
+      selectedBadge: 'In use',
+      detailBack: '← Back to selection',
+      detailSubtitle: 'Details and related settings',
+      detailOpen: 'Details ›',
+      detailConfigTitle: 'Related settings (global)',
+      detailConfigHint: 'These global settings affect every algorithm in this category, not only this one.',
+      detailProviderConfigTitle: 'Tool settings (global)',
+      detailProviderConfigHint: 'Idle recycle is shared by all tools; enable or disable this tool in the selection area above.',
+      detailLifecycle: 'Lifecycle',
+      detailVersion: 'Version',
+      detailScope: 'Scope',
+      detailStatus: 'Status',
+      detailRuntime: 'Runtime',
+      detailLastError: 'Last error',
+      detailMcp: 'MCP tools',
+      detailSkills: 'Skills',
+      algorithmSettingsTitle: 'Settings for this algorithm',
+      algorithmSettingsHint: 'Applies only to this algorithm; changes take effect on the next run.',
+      algorithmSettingsReset: "Reset this algorithm's settings",
+      algorithmSettingsResetDone: 'Algorithm defaults restored',
+      algorithmSettingsNone: 'This algorithm declares no tunable settings.',
+      providerReady: 'ready',
+      providerStarting: 'starting',
+      providerFailed: 'failed',
+      providerStopped: 'stopped',
+      scopeSession: 'session',
+      scopeGlobal: 'global',
+      scopeProject: 'project',
+      scopeSkills: 'skills',
     }
 
     const styles = {
-      root: { display: 'flex', flexDirection: 'column', gap: '14px', maxWidth: '960px', padding: '4px 4px 28px', color: 'var(--dsw-alias-label-primary, inherit)', fontSize: '13px', lineHeight: 1.5 },
+      root: { display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '960px', padding: '4px 4px 28px', color: 'var(--dsw-alias-label-primary, inherit)', fontSize: '13px', lineHeight: 1.5 },
       header: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '16px' },
       titleRow: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' },
-      title: { margin: 0, fontSize: '20px', fontWeight: 600 },
+      title: { margin: 0, fontSize: '22px', fontWeight: 700 },
       version: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary, #777)', border: '1px solid var(--dsw-alias-border-l2, #ccc)', borderRadius: '999px', padding: '1px 8px' },
       subtitle: { margin: '3px 0 0', color: 'var(--dsw-alias-label-secondary, #777)', fontSize: '12px' },
       card: { border: '1px solid var(--dsw-alias-settings-card-stroke, var(--dsw-alias-border-l2, #d5d5d5))', background: 'var(--dsw-alias-settings-card-fill, transparent)', borderRadius: 'var(--dsw-radius-md, 10px)', padding: '14px 16px' },
@@ -299,7 +399,338 @@ window.__ModuleLoader__.load({
       detailNav: { display: 'flex', alignItems: 'center', gap: '8px' },
       detailIntro: { fontSize: '13px', color: 'var(--dsw-alias-label-secondary, #777)', lineHeight: 1.55, marginTop: '8px' },
       input: { width: '92px', padding: '4px 8px', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l2, #ccc)', background: 'transparent', color: 'inherit', fontSize: '12px', fontFamily: 'inherit' },
+      sectionBlock: { display: 'flex', flexDirection: 'column', gap: '10px' },
+      sectionHead: { display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' },
+      sectionHint: { margin: '-4px 0 0', color: 'var(--dsw-alias-label-secondary, #777)', fontSize: '12px' },
+      choiceList: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(270px, 100%), 1fr))', gap: '8px', alignItems: 'stretch' },
+      choiceCard: { display: 'flex', alignItems: 'flex-start', gap: '10px', padding: '11px 14px', border: '1px solid var(--dsw-alias-settings-card-stroke, var(--dsw-alias-border-l2, #d5d5d5))', borderRadius: 'var(--dsw-radius-md, 10px)', cursor: 'pointer', background: 'transparent', minWidth: 0, boxSizing: 'border-box', height: '100%' },
+      choiceSelected: { borderColor: 'var(--dsw-alias-brand-primary, #3b82f6)', boxShadow: 'inset 0 0 0 1px var(--dsw-alias-brand-primary, #3b82f6)' },
+      choiceBody: { display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0, flex: '1 1 auto' },
+      choiceTitleLine: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' },
+      choiceTitle: { fontWeight: 600, fontSize: '13px' },
+      choiceId: { fontFamily: 'var(--dsw-font-mono, ui-monospace, monospace)', fontSize: '11px', color: 'var(--dsw-alias-label-secondary, #777)' },
+      choiceDesc: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary, #777)', lineHeight: 1.5 },
+      badge: { display: 'inline-flex', alignItems: 'center', padding: '1px 7px', borderRadius: '999px', border: '1px solid var(--dsw-alias-border-l2, #ccc)', fontSize: '10px', lineHeight: 1.6, color: 'var(--dsw-alias-label-secondary, #777)', whiteSpace: 'nowrap' },
+      providerCard: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '14px', padding: '11px 0', borderTop: '1px solid var(--dsw-alias-border-l2, #e2e2e2)' },
+      providerMain: { display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0 },
+      noticeText: { fontSize: '12px', color: 'var(--dsw-alias-state-success-primary, #1a7f37)' },
     }
+
+    const ALGORITHM_ZH = {
+      'window-digest': {
+        title: '窗口摘要（WD）',
+        description: '把最旧的消息折成确定性的要点摘要，同时逐字保留最近几条消息。',
+        tags: ['通用', '零模型', '逐字摘要'],
+      },
+      'user-constraint-first': {
+        title: '用户约束优先（UCF）',
+        description: '在 token 预算内优先逐字保留最新的用户约束，其余窗口内容折叠；确定性、离线。',
+        tags: ['用户约束', '零模型', '逐字保留'],
+      },
+      'failure-first-extractive': {
+        title: '失败优先抽取（FFE）',
+        description: '优先逐字保留错误行，其次是最近用户消息，其余内容折叠；适合失败、报错多的长任务。',
+        tags: ['失败诊断', '零模型', '逐字保留'],
+      },
+      'tool-output-compact': {
+        title: '工具输出压缩（TOC）',
+        description: '从长工具输出里逐字挑出错误、退出码、摘要与头尾关键行；适合构建/测试日志很长的会话。',
+        tags: ['工具输出', '构建/测试日志', '零模型'],
+      },
+      'observation-masking': {
+        title: '观测掩码（OM）',
+        description: '较早的工具输出整条掩码，只保留最近工具输出的关键行与锚点；适合工具输出刷屏的长会话。',
+        tags: ['工具输出', '长会话', '零模型'],
+      },
+      'goal-and-recent-decisions': {
+        title: '目标 + 最近决定（GRD）',
+        description: '保留最初用户目标与最近几条助手结论的逐字前缀；适合需要快速接上上次结论的会话。',
+        tags: ['目标锚点', '最近决定', '零模型'],
+      },
+      'goal-failure-constraint': {
+        title: '目标 + 失败 + 约束（GFC）',
+        description: '同时逐字保留最初目标、失败线索与最近用户补充，共用同一份 token 预算；适合长任务。',
+        tags: ['通用', '失败诊断', '零模型', '逐字保留'],
+      },
+'model-summary': {
+title: '模型摘要（MS）',
+description: '请宿主模型对窗口做结构化摘要；模型不可用时回退到确定性的记录摘要。',
+tags: ['生成式', '需模型', '失败回退'],
+},
+'structured-handoff': {
+title: '结构化交接摘要（SHS）',
+description: '逐字锚点保住目标、约束、失败和最近决定；有模型时补充概括句，模型不可用时只用确定性锚点。',
+tags: ['交接摘要', '逐字锚点', '有模型更佳'],
+},
+'recoverable-cascade': {
+title: '可恢复级联（RC）',
+description: '旧工具观察与较早助手推理换成可恢复书签，保留最近工具关键行与决策锚点；被折叠的原文可用 context_restore 按 seq 取回。',
+tags: ['可恢复', '上下文书签', '零模型'],
+},
+      'lexical-recall': {
+        title: '词面召回（LCR）',
+        description: '按查询词与中文双字组的重叠加权，为有效 claim 打分；不需要模型，离线可用。',
+        tags: ['关键词', '轻量', '零模型'],
+      },
+      'rule-recency-recall': {
+        title: '规则与偏好·近因召回（RPR）',
+        description: '按词面命中、claim 类型权重与时间衰减排序；只召回规则、偏好、事实与做法，不抢失败教训。',
+        tags: ['规则偏好', '近因', '零模型'],
+      },
+      'evidence-consensus-recall': {
+        title: '证据共识召回（ECR）',
+        description: '在词面匹配基础上，按 claim 类型、额外出处数量与语义状态加权；多条确认过的记忆更靠前。',
+        tags: ['多证据', '类型加权', '零模型'],
+      },
+      'hybrid-recall': {
+        title: '混合召回（HR）',
+        description: '融合词面、证据、新近与实体信号进行归一化打分；宿主提供时钟时结果确定。适合综合多种信号的召回。',
+        tags: ['综合召回', '实体信号', '零模型'],
+      },
+      'intent-aware-recall': {
+        title: '意图感知召回（IAR）',
+        description: '先做混合召回，再按问题意图（近期、排障、规则、偏好、流程、实体）给匹配类型加分并重排。',
+        tags: ['意图重排', '复用混合召回', '零模型'],
+      },
+      'tiered-verified-recall': {
+        title: '分层验证召回（TVR）',
+        description: '在混合召回上附加证据验证元数据：缺失实体或候选记忆会被标记为需要核对原文。',
+        tags: ['验证标记', '混合召回', '零模型'],
+      },
+      'graph-anchored-recall': {
+        title: '图锚定召回（GAR）',
+        description: '在词面 IDF 召回基础上，为支撑里仍存在于图的 edgeId/nodeId 锚点加权；没有图时退回词面召回。',
+        tags: ['图锚定', '词面召回', '零模型'],
+      },
+      'ruled-extractor': {
+        title: '规则抽取（RULED）',
+        description: '按关键词从用户消息中抽取指令句；确定性、离线，适合零模型的基础写入。',
+        tags: ['规则', '轻量', '零模型'],
+      },
+      'user-constraint-extractive': {
+        title: '用户约束抽取（UCE）',
+        description: '逐句抽取用户的硬约束与软约束，跳过问句和引用行；确定性、离线。',
+        tags: ['用户约束', '零模型', '逐字摘录'],
+      },
+      'user-model-evidence-extraction': {
+        title: '模型证据抽取（MEE）',
+        description: '请宿主模型从用户消息、助手结论与工具结果中抽取有据可查的事实、规则、偏好与模式；引文必须来自原文。',
+        tags: ['事实/规则', '需模型', '原文校验'],
+      },
+    }
+
+    const LIFECYCLE_ZH = { recommended: '推荐', stable: '稳定', experimental: '实验', deprecated: '弃用', retired: '已退役' }
+    const LIFECYCLE_EN = { recommended: 'Recommended', stable: 'Stable', experimental: 'Experimental', deprecated: 'Deprecated', retired: 'Retired' }
+    const LIFECYCLE_ACTIVE_ORDER = ['recommended', 'stable', 'experimental']
+
+    function lifecycleOf(algorithm) {
+      const raw = algorithm && typeof algorithm.lifecycle === 'object' && algorithm.lifecycle !== null ? algorithm.lifecycle : null
+      const stage = raw && typeof raw.stage === 'string' && Object.prototype.hasOwnProperty.call(LIFECYCLE_ZH, raw.stage)
+        ? raw.stage
+        : 'stable'
+      return { ...(raw || {}), stage }
+    }
+
+    function lifecycleStage(algorithm) {
+      return lifecycleOf(algorithm).stage
+    }
+
+    function lifecycleLabel(stage, lang) {
+      return (lang === 'zh' ? LIFECYCLE_ZH : LIFECYCLE_EN)[stage] || stage
+    }
+
+    function lifecycleTitle(algorithm, lang) {
+      const lifecycle = lifecycleOf(algorithm)
+      const parts = [lang === 'zh' ? `生命周期：${lifecycleLabel(lifecycle.stage, lang)}` : `Lifecycle: ${lifecycleLabel(lifecycle.stage, lang)}`]
+      if (typeof lifecycle.since === 'string' && lifecycle.since !== '') parts.push((lang === 'zh' ? '自 ' : 'since ') + lifecycle.since)
+      if (typeof lifecycle.note === 'string' && lifecycle.note !== '') parts.push(lifecycle.note)
+      return parts.join(' · ')
+    }
+
+    function defaultAlgorithm(list) {
+      for (const stage of LIFECYCLE_ACTIVE_ORDER) {
+        const found = list.find((algorithm) => lifecycleStage(algorithm) === stage)
+        if (found !== undefined) return found
+      }
+      return list.find((algorithm) => lifecycleStage(algorithm) !== 'deprecated' && lifecycleStage(algorithm) !== 'retired') ?? list[0]
+    }
+
+    function algorithmTitle(algorithm, lang) {
+      if (!algorithm) return ''
+      const zh = lang === 'zh' ? ALGORITHM_ZH[algorithm.id] : null
+      return zh && zh.title ? zh.title : (typeof algorithm.title === 'string' && algorithm.title !== '' ? algorithm.title : algorithm.id)
+    }
+
+    function algorithmDescription(algorithm, lang) {
+      if (!algorithm) return ''
+      const zh = lang === 'zh' ? ALGORITHM_ZH[algorithm.id] : null
+      return zh && zh.description ? zh.description : (typeof algorithm.description === 'string' ? algorithm.description : '')
+    }
+
+    function algorithmTags(algorithm, lang, t) {
+      if (!algorithm) return []
+      const zh = lang === 'zh' ? ALGORITHM_ZH[algorithm.id] : null
+      if (zh && Array.isArray(zh.tags) && zh.tags.length > 0) return zh.tags
+      return algorithm.usesModel === true ? [t('needsModel')] : algorithm.deterministic === true ? [t('deterministic')] : []
+    }
+
+    const PROVIDER_ZH = {
+      'context-mode': '把大段工具输出留在上下文窗口之外：在本地运行或索引数据，再用 SQLite FTS5 搜索。',
+      codegraph: '代码图谱 MCP 工具：查询已索引仓库的符号、调用路径与影响范围。',
+      context7: '通过 Context7 MCP 获取最新的库文档。',
+      deepwiki: '通过 DeepWiki MCP 对公开 GitHub 仓库做问答。',
+      serena: '语义代码工具与按项目隔离的编辑辅助工具。',
+      sidegraph: '面向仓库的决策记忆与代码图谱 MCP 工具。',
+      'cocoindex-code': '通过 CocoIndex Code MCP 做代码索引与搜索。',
+    }
+
+    const SETTING_ZH = {
+      keepRecent: '保留最近消息数',
+      perMessageChars: '每条折叠消息最多字符数',
+      maxDigestChars: '摘要最多字符数',
+      maxQuoteChars: '每处引用最多字符数',
+      maxBookmarks: '最多保留可恢复书签',
+      budgetTokens: 'Token 预算',
+      recentUserMessages: '额外保留的最近用户消息数',
+      minEventChars: '最小处理事件字符数',
+      maxLinesPerEvent: '每个事件最多保留行数',
+      keepRecentToolEvents: '保留最近工具事件数',
+      maxLinesPerRecentEvent: '每个最近工具事件最多行数',
+      preserveOldFailures: '保留旧失败锚点',
+      maxOldFailureAnchors: '最多旧失败锚点数',
+      dedupeRepeated: '合并重复工具输出',
+      recentAssistantMessages: '保留最近助手结论数',
+      recentDecisions: '保留最近助手结论数',
+      maxChars: '最多字符数',
+      maxInputChars: '输入最多字符数',
+      useModel: '使用模型',
+      modelItems: '让模型补充概括',
+      minScore: '最低相关得分',
+      halfLifeDays: '时间半衰期（天）',
+      supportBoost: '额外支持加权',
+      evidenceWeight: '证据权重',
+      recencyWeight: '新近权重',
+      entityWeight: '实体权重',
+      enableIntentPlanning: '启用意图重排',
+      intentBoost: '意图匹配加权',
+      verifyEnabled: '启用证据验证',
+      verifyLimit: '最多证据验证数',
+      verifyMaxChars: '验证原文最多字符数',
+      graphBoost: '图谱锚点加权',
+      maxClaims: '最多提取条数',
+      minChars: '最小长度',
+      maxMessages: '最多发送消息数',
+      maxMessageChars: '每条消息最多字符数',
+      minMessageChars: '最小消息字符数',
+    }
+
+    function providerDescription(entry, lang) {
+      if (!entry) return ''
+      return lang === 'zh' && typeof PROVIDER_ZH[entry.id] === 'string'
+        ? PROVIDER_ZH[entry.id]
+        : (typeof entry.description === 'string' ? entry.description : '')
+    }
+
+    function providerTags(entry, t) {
+      if (!entry) return []
+      const tags = []
+      if (typeof entry.scope === 'string' && entry.scope !== '') tags.push(scopeText(entry.scope, t))
+      if (entry.hasMcp === true) tags.push(t('detailMcp'))
+      if (typeof entry.skillCount === 'number' && entry.skillCount > 0) tags.push(`${entry.skillCount} ${t('detailSkills')}`)
+      return tags
+    }
+
+    const UI_CSS = `
+.cs-ui-root { color: var(--dsw-alias-label-primary, inherit); font-size: 13px; line-height: 1.55; }
+.cs-scroll-surface { height: 100%; min-height: 0; overflow-y: auto; overflow-x: hidden; box-sizing: border-box; overscroll-behavior: contain; }
+.cs-scroll-surface > .cs-page { margin-left: auto; margin-right: auto; }
+.cs-ui-root button { transition: filter .12s ease, background-color .12s ease, border-color .12s ease, opacity .12s ease; }
+.cs-ui-root button:hover:not(:disabled) { filter: brightness(1.05); }
+.cs-ui-root button:focus-visible { outline: 2px solid var(--dsw-alias-state-focus-ring, var(--dsw-alias-brand-primary, #4c8bf5)); outline-offset: 2px; }
+.cs-ui-root button:disabled { opacity: .48; cursor: default; }
+.cs-ui-root input:focus-visible, .cs-ui-root select:focus-visible { outline: 2px solid var(--dsw-alias-state-focus-ring, var(--dsw-alias-brand-primary, #4c8bf5)); outline-offset: 1px; }
+.cs-section-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; padding-bottom: 8px; border-bottom: 1px solid rgba(127,127,127,.2); }
+.cs-section-title { font-size: 15px; font-weight: 650; margin: 0; line-height: 1.4; }
+.cs-section-hint { font-size: 12px; font-weight: 400; color: var(--dsw-alias-label-secondary, #777); line-height: 1.5; }
+.cs-section-count { margin-left: auto; font-size: 11px; color: var(--dsw-alias-label-secondary, #777); white-space: nowrap; }
+.cs-group-head { display: flex; align-items: center; gap: 10px; padding-top: 12px; margin-top: 2px; border-top: 1px solid rgba(127,127,127,.2); }
+.cs-group-title { font-size: 16px; font-weight: 700; margin: 0; line-height: 1.35; }
+.cs-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; align-items: stretch; }
+.cs-algo-card { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border: 1px solid rgba(127,127,127,.3); border-radius: 12px; cursor: default; background: transparent; min-width: 0; box-sizing: border-box; height: 100%; transition: border-color .12s ease, box-shadow .12s ease, background-color .12s ease; }
+.cs-algo-card:hover { border-color: rgba(76,139,245,.65); }
+.cs-algo-card-on { border-color: #4c8bf5; box-shadow: 0 0 0 1px #4c8bf5 inset; background: rgba(76,139,245,.045); }
+.cs-algo-card-disabled { cursor: default; }
+.cs-card-select { display: flex; flex-direction: column; gap: 8px; min-width: 0; cursor: pointer; border-radius: 8px; margin: -6px -8px; padding: 6px 8px; }
+.cs-card-select-disabled { cursor: default; }
+.cs-card-detail { display: flex; flex-direction: column; gap: 8px; flex: 1 1 auto; min-width: 0; cursor: pointer; border-radius: 8px; margin: -4px -8px; padding: 4px 8px; color: inherit; text-align: left; }
+.cs-card-detail:hover { background: rgba(127,127,127,.045); }
+.cs-card-detail:hover .cs-card-open { text-decoration: underline; }
+.cs-card-detail:focus-visible { outline: 2px solid var(--dsw-alias-state-focus-ring, var(--dsw-alias-brand-primary, #4c8bf5)); outline-offset: 1px; }
+.cs-card-detail-disabled { cursor: default; }
+.cs-card-detail-disabled:hover { background: transparent; }
+.cs-card-detail-disabled:hover .cs-card-open { text-decoration: none; }
+.cs-card-foot { display: flex; align-items: center; gap: 8px; margin-top: auto; min-height: 16px; }
+.cs-card-open { margin-left: auto; font-size: 12px; color: #3f7fe8; white-space: nowrap; }
+.cs-algo-head { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.cs-algo-radio { accent-color: #4c8bf5; margin: 2px 0 0; flex: none; width: 15px; height: 15px; }
+.cs-algo-title { font-size: 14px; font-weight: 600; line-height: 1.4; }
+.cs-algo-idline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.cs-algo-id { font-size: 11px; font-weight: 400; opacity: .55; font-family: var(--dsw-font-mono, ui-monospace, SFMono-Regular, Consolas, monospace); word-break: break-all; }
+.cs-pill { display: inline-flex; align-items: center; box-sizing: border-box; font-size: 11px; line-height: 1.5; padding: 1px 8px; border-radius: 999px; border: 1px solid rgba(127,127,127,.35); white-space: nowrap; }
+.cs-pill-selected { color: #3f7fe8; border-color: rgba(76,139,245,.45); background: rgba(76,139,245,.08); font-weight: 600; }
+.cs-lifecycle-badge { display: inline-flex; align-items: center; box-sizing: border-box; font-size: 11px; font-weight: 600; line-height: 1.5; padding: 1px 8px; border-radius: 999px; border: 1px solid rgba(127,127,127,.4); white-space: nowrap; }
+.cs-lifecycle-recommended { color: #2f7d4f; border-color: rgba(47,125,79,.5); background: rgba(47,125,79,.1); }
+.cs-lifecycle-stable { color: #3f7fe8; border-color: rgba(76,139,245,.45); background: rgba(76,139,245,.08); }
+.cs-lifecycle-experimental { color: #8b6b1f; border-color: rgba(139,107,31,.45); background: rgba(139,107,31,.08); }
+.cs-lifecycle-deprecated { color: #a05a3a; border-color: rgba(160,90,58,.5); background: rgba(160,90,58,.1); }
+.cs-lifecycle-retired { color: #777; border-color: rgba(127,127,127,.4); background: rgba(127,127,127,.1); }
+.cs-tags { display: flex; flex-wrap: wrap; gap: 5px; }
+.cs-tag { display: inline-block; font-size: 11px; line-height: 1.5; padding: 1px 8px; border-radius: 999px; border: 1px solid rgba(127,127,127,.35); opacity: .88; white-space: nowrap; }
+.cs-algo-desc { font-size: 12px; line-height: 1.62; color: var(--dsw-alias-label-secondary, #777); flex: 1 1 auto; }
+.cs-lifecycle-note { font-size: 11px; line-height: 1.5; color: var(--dsw-alias-label-secondary, #777); border-left: 2px solid rgba(160, 90, 58, .35); padding-left: 6px; }
+.cs-legacy { margin-top: 2px; padding-top: 8px; border-top: 1px dashed rgba(127,127,127,.24); }
+.cs-legacy > summary { cursor: pointer; font-size: 12px; line-height: 1.5; color: var(--dsw-alias-label-secondary, #777); padding: 2px 0; }
+.cs-legacy-count { margin-left: 6px; font-size: 11px; opacity: .72; }
+.cs-legacy .cs-cards { margin-top: 10px; }
+.cs-legacy .cs-algo-card { opacity: .82; border-style: dashed; }
+.cs-legacy .cs-algo-card:hover { opacity: 1; }
+.cs-legacy .cs-algo-card-on { opacity: 1; border-style: solid; }
+.cs-btn { box-sizing: border-box; padding: 6px 14px; border-radius: 8px; border: 1px solid rgba(127,127,127,.4); background: transparent; color: inherit; cursor: pointer; font-size: 12px; line-height: 1.5; }
+.cs-action-msg { font-size: 12px; line-height: 1.5; color: var(--dsw-alias-label-secondary, #777); }
+.cs-action-msg.is-error { color: var(--dsw-alias-state-error-primary, #c0392b); }
+.cs-action-msg.is-ok { color: var(--dsw-alias-state-success-primary, #1a7f37); }
+.cs-notice { display: inline-flex; align-items: center; font-size: 12px; line-height: 1.5; color: var(--dsw-alias-state-success-primary, #1a7f37); }
+.cs-provider-state { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--dsw-alias-label-secondary, #777); }
+.cs-state-dot { width: 7px; height: 7px; border-radius: 50%; background: rgba(127,127,127,.5); flex: none; }
+.cs-state-dot-on { background: #2f7d4f; }
+.cs-state-dot-error { background: var(--dsw-alias-state-error-primary, #c0392b); }
+.cs-switch { position: relative; flex: none; box-sizing: border-box; width: 38px; height: 22px; margin: 0; padding: 0; border: none; border-radius: 999px; background: rgba(127,127,127,.45); cursor: pointer; transition: background-color .15s ease; }
+.cs-switch[aria-checked="true"] { background: var(--dsw-alias-brand-primary, #4c8bf5); }
+.cs-switch:disabled { opacity: .55; cursor: default; }
+.cs-switch-thumb { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .15s ease; }
+.cs-switch[aria-checked="true"] .cs-switch-thumb { transform: translateX(16px); }
+.cs-setting-control { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.cs-switch-label { min-width: 42px; text-align: right; font-size: 12px; color: var(--dsw-alias-label-secondary, #777); }
+.cs-switch-label-on { color: var(--dsw-alias-state-success-primary, #1a7f37); }
+.cs-detail { display: flex; flex-direction: column; gap: 14px; }
+.cs-detail-back { align-self: flex-start; }
+.cs-detail-card { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; border: 1px solid rgba(127,127,127,.3); border-radius: 12px; min-width: 0; box-sizing: border-box; }
+.cs-detail-head { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.cs-detail-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 0; font-size: 20px; font-weight: 700; line-height: 1.35; }
+.cs-detail-desc { margin: 0; font-size: 13px; line-height: 1.7; }
+.cs-detail-meta { font-size: 12px; line-height: 1.6; color: var(--dsw-alias-label-secondary, #777); }
+.cs-detail-status { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; color: var(--dsw-alias-label-secondary, #777); }
+.cs-detail-section-head { display: flex; flex-direction: column; gap: 4px; }
+.cs-detail-section-title { margin: 0; font-size: 15px; font-weight: 650; }
+.cs-detail-section-hint { margin: 0; font-size: 12px; line-height: 1.55; color: var(--dsw-alias-label-secondary, #777); }
+.cs-detail-fields { display: flex; flex-direction: column; }
+.cs-detail-kv { display: flex; gap: 10px; font-size: 12px; line-height: 1.6; }
+.cs-detail-k { flex: 0 0 72px; color: var(--dsw-alias-label-secondary, #777); }
+.cs-detail-v { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.cs-detail-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cs-detail-message { font-size: 12px; line-height: 1.5; color: var(--dsw-alias-state-success-primary, #1a7f37); }
+.cs-foot { font-size: 11px; line-height: 1.55; color: var(--dsw-alias-label-secondary, #777); opacity: .85; }
+`
 
     function json(value, fallback) {
       try {
@@ -337,23 +768,29 @@ window.__ModuleLoader__.load({
       )
     }
 
+    function ToggleSwitch({ label, checked, busy, disabled, onChange, t }) {
+      return h('button', {
+        type: 'button',
+        role: 'switch',
+        className: 'cs-switch',
+        'aria-checked': checked,
+        'aria-label': `${label}: ${busy ? t('saving') : checked ? t('enabled') : t('disabled')}`,
+        disabled: disabled || busy,
+        onClick: onChange,
+      }, h('span', { className: 'cs-switch-thumb', 'aria-hidden': 'true' }))
+    }
+
     function SettingRow({ label, value, busy, disabled, onToggle, t, hint }) {
-      const style = value
-        ? { ...styles.button, borderColor: 'var(--dsw-alias-state-success-primary, #1a7f37)', color: 'var(--dsw-alias-state-success-primary, #1a7f37)' }
-        : styles.button
       return h('div', { style: styles.settingRow },
-        h('div', null,
-          h('div', null, label),
+        h('div', { style: { minWidth: 0, flex: '1 1 160px' } },
+          h('div', { style: { fontWeight: 500 } }, label),
           hint ? h('div', { style: styles.muted }, hint) : null,
         ),
-        h('button', {
-          type: 'button',
-          style,
-          disabled: disabled || busy,
-          onClick: onToggle,
-          'aria-pressed': value,
-          'aria-label': `${label}: ${busy ? t('saving') : value ? t('enabled') : t('disabled')}`,
-        }, busy ? t('saving') : value ? t('enabled') : t('disabled')),
+        h('div', { className: 'cs-setting-control' },
+          h('span', { className: value ? 'cs-switch-label cs-switch-label-on' : 'cs-switch-label', 'aria-hidden': 'true' },
+            busy ? t('saving') : value ? t('enabled') : t('disabled')),
+          h(ToggleSwitch, { label, checked: value, busy, disabled, onChange: onToggle, t }),
+        ),
       )
     }
 
@@ -461,35 +898,21 @@ window.__ModuleLoader__.load({
     }
 
     function SurfaceHeader({ t, title, subtitle, version, at, loading, onRefresh, actions }) {
-      return h('div', { style: styles.header },
-        h('div', { style: { minWidth: '96px', flex: '1 1 96px' } },
-          h('div', { style: styles.titleRow },
-            h('h1', { style: styles.title }, title),
-            version !== undefined && version !== null && version !== '' ? h('span', { style: styles.version }, `v${version}`) : null,
+      return h(React.Fragment, null,
+        h('style', null, UI_CSS),
+        h('div', { style: styles.header },
+          h('div', { style: { minWidth: '96px', flex: '1 1 96px' } },
+            h('div', { style: styles.titleRow },
+              h('h1', { style: styles.title }, title),
+              version !== undefined && version !== null && version !== '' ? h('span', { style: styles.version }, `v${version}`) : null,
+            ),
+            subtitle ? h('p', { style: styles.subtitle }, subtitle) : null,
           ),
-          subtitle ? h('p', { style: styles.subtitle }, subtitle) : null,
-        ),
-        h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', flexShrink: 0 } },
-          at !== null ? h('span', { style: styles.muted }, `${t('updated')} ${at.toLocaleTimeString()}`) : null,
-          ...(actions ?? []),
-          h('button', { type: 'button', style: styles.button, disabled: loading, onClick: () => { void onRefresh() } }, loading ? t('refreshing') : t('refresh')),
-        ),
-      )
-    }
-
-    function HealthCard({ t, services, features, conflicts, needsAttention }) {
-      const readyCount = services.filter((service) => service.present === true).length
-      const enabledCount = features.filter((feature) => feature && feature.enabled === true).length
-      const availableCount = features.filter((feature) => feature && feature.available === true).length
-      return h('section', { style: { ...styles.card, ...styles.healthCard } },
-        h('div', null,
-          h('h2', { style: styles.sectionTitle }, t('health')),
-          h('div', { style: needsAttention ? styles.warningLine : styles.muted }, needsAttention ? t('healthDegraded') : t('healthReady')),
-        ),
-        h('div', { style: styles.healthValues },
-          h('span', null, `${t('healthSummary')}: ${readyCount}/${services.length}`),
-          h('span', null, `${t('featuresSummary')}: ${enabledCount}/${availableCount}`),
-          h('span', { style: needsAttention ? styles.warningLine : styles.ok }, `${t('conflicts')}: ${conflicts.length}`),
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', flexShrink: 0 } },
+            at !== null ? h('span', { style: styles.muted }, `${t('updated')} ${at.toLocaleTimeString()}`) : null,
+            ...(actions ?? []),
+            h('button', { type: 'button', className: 'cs-btn', style: styles.button, disabled: loading, onClick: () => { void onRefresh() } }, loading ? t('refreshing') : t('refresh')),
+          ),
         ),
       )
     }
@@ -564,197 +987,6 @@ window.__ModuleLoader__.load({
           h('pre', { style: styles.pre }, json(model.raw, null)),
         ) : null,
       )
-    }
-
-    function buildOverviewModels(data, t, options = {}) {
-      const configs = options.configs && typeof options.configs === 'object' ? options.configs : {}
-      const services = Array.isArray(data.services) ? data.services : []
-      const conflicts = Array.isArray(data.conflicts) ? data.conflicts : []
-      const writers = Array.isArray(data.writers) ? data.writers : []
-      const details = asRecord(data.details) || {}
-      const phases = Array.isArray(details.phases) ? details.phases : []
-      const compression = asRecord(details.compression)
-      const memory = asRecord(details.memory)
-      const provider = asRecord(details.provider)
-      const toolOutput = asRecord(details.toolOutput)
-      const activePlugins = Array.isArray(data.activePlugins) ? data.activePlugins : []
-      const providerRows = provider && Array.isArray(provider.providers) ? provider.providers : []
-      const interceptors = toolOutput && Array.isArray(toolOutput.interceptors) ? toolOutput.interceptors : []
-      const stats = toolOutput && asRecord(toolOutput.stats)
-      const toolConfig = toolOutput && asRecord(toolOutput.config)
-      const memoryConfig = memory && asRecord(memory.config)
-      const features = Array.isArray(data.features)
-        ? data.features
-        : [
-            { id: 'compression.auto', enabled: !!(compression && compression.policy && compression.policy.enabled === true), available: compression !== null },
-            { id: 'memory.recall', enabled: !!(memoryConfig && memoryConfig.recallEnabled === true), available: memory !== null },
-            { id: 'memory.extract', enabled: !!(memoryConfig && memoryConfig.extractOnTurnEnd === true), available: memory !== null },
-            { id: 'toolOutput.hook', enabled: !!(toolConfig && toolConfig.hook && toolConfig.hook.enabled === true), available: toolOutput !== null },
-          ]
-      const featureEnabled = (id, fallback) => {
-        const found = features.find((entry) => entry && entry.id === id)
-        return found && typeof found.enabled === 'boolean' ? found.enabled : fallback
-      }
-      const compressionAuto = !!(compression && compression.policy && compression.policy.enabled === true)
-      const memoryRecall = !!(memoryConfig && memoryConfig.recallEnabled === true)
-      const memoryExtract = !!(memoryConfig && memoryConfig.extractOnTurnEnd === true)
-      const hookEnabled = !!(toolConfig && toolConfig.hook && toolConfig.hook.enabled === true)
-      const compressionAutoOn = featureEnabled('compression.auto', compressionAuto)
-      const memoryRecallOn = featureEnabled('memory.recall', memoryRecall)
-      const memoryExtractOn = featureEnabled('memory.extract', memoryExtract)
-      const hookEnabledOn = featureEnabled('toolOutput.hook', hookEnabled)
-      const providerReadyCount = providerRows.filter((entry) => entry.state === 'ready').length
-      const memoryAlgorithmCount = memoryAlgorithmCountOf(memory)
-      const compressionAlgorithm = compressionAlgorithmOf(compression)
-      const models = []
-
-      models.push({
-        id: 'compression',
-        title: t('compression'),
-        intro: t('introCompression'),
-        tone: compression === null ? 'bad' : compressionAutoOn ? 'ok' : 'none',
-        status: compression === null ? t('notAvailable') : compressionAutoOn ? t('enabled') : t('disabled'),
-        summary: compression === null
-          ? []
-          : [
-              `${t('algorithm')}: ${compressionAlgorithm ?? t('none')}`,
-              `${t('runs')}: ${Array.isArray(compression.runs) ? compression.runs.length : 0}`,
-            ],
-        detail: compression === null
-          ? h('div', { style: styles.muted }, t('notAvailable'))
-          : h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
-              h('table', { style: styles.table }, h('tbody', null,
-                h(KV, { label: t('algorithm') }, compressionAlgorithm ?? t('none')),
-                h(KV, { label: t('runs') }, String(Array.isArray(compression.runs) ? compression.runs.length : 0)),
-              )),
-              compression.policy ? h('pre', { style: styles.pre }, json(compression.policy, null)) : null,
-            ),
-        raw: compression ?? undefined,
-        ...(configs.compression !== undefined ? { config: configs.compression } : {}),
-      })
-
-      models.push({
-        id: 'memory',
-        title: t('memory'),
-        intro: t('introMemory'),
-        tone: memory === null ? 'bad' : memoryRecallOn || memoryExtractOn ? 'ok' : 'none',
-        status: memory === null ? t('notAvailable') : memoryRecallOn || memoryExtractOn ? t('enabled') : t('disabled'),
-        summary: memory === null
-          ? []
-          : [
-              `${t('claims')}: ${memory.claimCount ?? 0}`,
-              `${t('algorithms')}: ${memoryAlgorithmCount}`,
-            ],
-        detail: memory === null
-          ? h('div', { style: styles.muted }, t('notAvailable'))
-          : h('table', { style: styles.table }, h('tbody', null,
-              h(KV, { label: t('claims') }, String(memory.claimCount ?? 0)),
-              h(KV, { label: t('algorithms') }, String(memoryAlgorithmCount)),
-            )),
-        raw: memory ?? undefined,
-        ...(configs.memory !== undefined ? { config: configs.memory } : {}),
-      })
-
-      models.push({
-        id: 'provider',
-        title: t('provider'),
-        intro: t('introProvider'),
-        tone: provider === null ? 'bad' : 'ok',
-        status: provider === null ? t('notAvailable') : `${providerReadyCount}/${providerRows.length} ${t('ready')}`,
-        summary: provider === null
-          ? []
-          : [
-              `${t('providers')}: ${providerRows.length} ${t('configured')}`,
-              `${t('idle')}: ${Math.round((Number(provider.idleMs) || 0) / 1000)}s`,
-            ],
-        detail: provider === null
-          ? h('div', { style: styles.muted }, t('notAvailable'))
-          : h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
-              h('table', { style: styles.table }, h('tbody', null,
-                h(KV, { label: t('idle') }, `${Math.round((Number(provider.idleMs) || 0) / 1000)}s`),
-                h(KV, { label: t('providers') }, providerRows.length === 0 ? t('none') : String(providerRows.length)),
-              )),
-              providerRows.length === 0
-                ? h('div', { style: styles.muted }, t('noProviders'))
-                : h('div', null, providerRows.map((entry) => h('div', { key: entry.id, style: styles.providerRow },
-                    h('div', { style: styles.row },
-                      h(Dot, { tone: entry.state === 'ready' ? 'ok' : entry.state === 'failed' ? 'bad' : 'none' }),
-                      h('strong', null, entry.id),
-                      h('span', { style: styles.muted }, `${entry.scope} · ${entry.state}`),
-                    ),
-                    entry.lastError ? h('div', { style: styles.warningLine }, entry.lastError) : null,
-                  ))),
-            ),
-        raw: provider ?? undefined,
-        ...(configs.provider !== undefined ? { config: configs.provider } : {}),
-      })
-
-      models.push({
-        id: 'toolOutput',
-        title: t('toolOutput'),
-        intro: t('introToolOutput'),
-        tone: toolOutput === null ? 'bad' : hookEnabledOn ? 'ok' : 'none',
-        status: toolOutput === null ? t('notAvailable') : hookEnabledOn ? t('enabled') : t('disabled'),
-        summary: toolOutput === null
-          ? []
-          : [
-              `${t('interceptors')}: ${interceptors.length}`,
-              `${t('stats')}: ${stats ? `saved ${stats.savedChars} chars` : t('none')}`,
-            ],
-        detail: toolOutput === null
-          ? h('div', { style: styles.muted }, t('notAvailable'))
-          : h('table', { style: styles.table }, h('tbody', null,
-              h(KV, { label: t('interceptors') }, interceptors.length > 0 ? interceptors.map((entry) => `${entry.id}@${entry.order}`).join(', ') : t('none')),
-              h(KV, { label: t('hookEnabled') }, hookEnabledOn ? t('yes') : t('no')),
-              h(KV, { label: t('contextModeEnabled') }, toolConfig && toolConfig.contextMode && toolConfig.contextMode.enabled === true ? t('yes') : t('no')),
-              h(KV, { label: t('stats') }, stats ? `processed ${stats.processed} · changed ${stats.changed} · errors ${stats.errors} · saved ${stats.savedChars} chars` : t('none')),
-            )),
-        raw: toolOutput ?? undefined,
-        ...(configs.toolOutput !== undefined ? { config: configs.toolOutput } : {}),
-      })
-
-      if (options.includeSystem) {
-        const readyCount = services.filter((service) => service.present === true).length
-        const missingCount = Array.isArray(data.missing) ? data.missing.length : 0
-        const needsAttention = conflicts.length > 0 || missingCount > 0
-        models.push({
-          id: 'system',
-          title: t('system'),
-          intro: t('introSystem'),
-          tone: needsAttention ? 'bad' : 'ok',
-          status: needsAttention ? t('healthDegraded') : t('healthReady'),
-          summary: [
-            `${t('healthSummary')}: ${readyCount}/${services.length}`,
-            `${t('phases')}: ${phases.length}`,
-            `${t('conflicts')}: ${conflicts.length}`,
-          ],
-          detail: h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } },
-            h('div', { style: styles.grid }, services.map((service) => h(ServiceCard, { key: service.id, service, t }))),
-            h('div', { style: { marginTop: '2px' } },
-              h('span', { style: styles.muted }, `${t('phases')}: `),
-              phases.length > 0
-                ? phases.map((phase) => h('span', { key: phase.id, style: styles.chip }, `${phase.id}@${phase.order}`))
-                : h('span', { style: styles.muted }, t('none')),
-            ),
-            h('div', { style: { marginTop: '2px' } },
-              h('span', { style: styles.muted }, `${t('activePlugins')}: ${activePlugins.length}`),
-            ),
-            h('section', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
-              h('h3', { style: { ...styles.sectionTitle, margin: 0 } }, t('writers')),
-              writers.length > 0
-                ? h('table', { style: styles.table }, h('tbody', null,
-                    writers.map((claim, index) => h('tr', { key: `${claim.kind}-${claim.sessionId}-${index}` },
-                      h('td', { style: styles.td }, claim.kind),
-                      h('td', { style: styles.td }, claim.owner),
-                      h('td', { style: styles.tdValue }, claim.sessionId),
-                    )),
-                  ))
-                : h('div', { style: styles.muted }, t('noWriters')),
-            ),
-          ),
-        })
-      }
-      return { models, services, conflicts, features }
     }
 
     function buildSessionModels(data, t) {
@@ -880,6 +1112,16 @@ window.__ModuleLoader__.load({
       return models
     }
 
+    function SettingsSection({ title, hint, children }) {
+      return h('section', { style: { ...styles.card, ...styles.sectionBlock } },
+        h('div', { className: 'cs-section-head' },
+          h('h2', { className: 'cs-section-title' }, title),
+          hint ? h('span', { className: 'cs-section-hint' }, hint) : null,
+        ),
+        children,
+      )
+    }
+
     function SuiteSettings({ t }) {
       const [data, setData] = useState(null)
       const [error, setError] = useState(null)
@@ -888,7 +1130,6 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState(null)
       const [actionError, setActionError] = useState(null)
       const [savedNotice, setSavedNotice] = useState(false)
-      const [selected, setSelected] = useState(null)
       const alive = useRef(true)
 
       const load = useCallback(async () => {
@@ -972,14 +1213,12 @@ window.__ModuleLoader__.load({
         return h('div', { style: styles.root }, h('div', { style: styles.muted }, t('loading')))
       }
 
-      const services = Array.isArray(data.services) ? data.services : []
       const conflicts = Array.isArray(data.conflicts) ? data.conflicts : []
       const details = asRecord(data.details) || {}
       const compression = asRecord(details.compression)
       const memory = asRecord(details.memory)
       const provider = asRecord(details.provider)
       const toolOutput = asRecord(details.toolOutput)
-      const providerRows = provider && Array.isArray(provider.providers) ? provider.providers : []
       const toolConfig = toolOutput && asRecord(toolOutput.config)
       const memoryConfig = memory && asRecord(memory.config)
       const features = Array.isArray(data.features)
@@ -998,325 +1237,33 @@ window.__ModuleLoader__.load({
       const memoryRecallOn = featureEnabled('memory.recall', !!(memoryConfig && memoryConfig.recallEnabled === true))
       const memoryExtractOn = featureEnabled('memory.extract', !!(memoryConfig && memoryConfig.extractOnTurnEnd === true))
       const hookEnabledOn = featureEnabled('toolOutput.hook', !!(toolConfig && toolConfig.hook && toolConfig.hook.enabled === true))
-      const missingCount = Array.isArray(data.missing) ? data.missing.length : 0
-      const needsAttention = conflicts.length > 0 || missingCount > 0
 
       const setSetting = (setting, current) => {
         const value = current ? 'false' : 'true'
         void mutate(`setting:${setting}`, `/context-suite/api/settings?setting=${encodeURIComponent(setting)}&value=${value}`)
       }
-
-      const configs = {
-        compression: h(SettingRow, {
-          label: t('compressionAuto'),
-          value: compressionAutoOn,
-          busy: busy === 'setting:compression.auto',
-          disabled: busy !== null || compression === null,
-          onToggle: () => setSetting('compression.auto', compressionAutoOn),
-          t,
-        }),
-        memory: h(React.Fragment, null,
-          h(SettingRow, {
-            label: t('memoryRecall'),
-            value: memoryRecallOn,
-            busy: busy === 'setting:memory.recall',
-            disabled: busy !== null || memory === null,
-            onToggle: () => setSetting('memory.recall', memoryRecallOn),
-            t,
-          }),
-          h(SettingRow, {
-            label: t('memoryExtract'),
-            value: memoryExtractOn,
-            busy: busy === 'setting:memory.extract',
-            disabled: busy !== null || memory === null,
-            onToggle: () => setSetting('memory.extract', memoryExtractOn),
-            t,
-          }),
-        ),
-        provider: h('div', { style: { ...styles.muted, paddingTop: '6px' } }, t('providerConfigHint')),
-        toolOutput: h(SettingRow, {
-          label: t('toolOutputHook'),
-          value: hookEnabledOn,
-          busy: busy === 'setting:toolOutput.hook',
-          disabled: busy !== null || toolOutput === null,
-          onToggle: () => setSetting('toolOutput.hook', hookEnabledOn),
-          t,
-        }),
-      }
       const saveConfig = (setting, value) => {
         void mutate(`config:${setting}`, `/context-suite/api/config?setting=${encodeURIComponent(setting)}&value=${encodeURIComponent(String(value))}`)
       }
+
       const compressionPolicy = compression && asRecord(compression.policy)
       const toolTruncate = toolConfig && asRecord(toolConfig.truncate)
       const toolContextMode = toolConfig && asRecord(toolConfig.contextMode)
-      const compressionAlgorithms = compression && Array.isArray(compression.algorithms)
-        ? compression.algorithms.map((entry) => {
-            const record = asRecord(entry)
-            if (!record || typeof record.id !== 'string') return null
-            return {
-              value: record.id,
-              label: typeof record.title === 'string' && record.title !== '' ? `${record.id} · ${record.title}` : record.id,
-            }
-          }).filter(Boolean)
-        : []
-      const memoryRecallers = memory && memory.algorithms && !Array.isArray(memory.algorithms) && Array.isArray(memory.algorithms.recallers)
-        ? memory.algorithms.recallers.map((entry) => {
-            const record = asRecord(entry)
-            if (!record || typeof record.id !== 'string') return null
-            return {
-              value: record.id,
-              label: typeof record.title === 'string' && record.title !== '' ? `${record.id} · ${record.title}` : record.id,
-            }
-          }).filter(Boolean)
-        : []
-      const memoryExtractors = memory && memory.algorithms && !Array.isArray(memory.algorithms) && Array.isArray(memory.algorithms.extractors)
-        ? memory.algorithms.extractors.map((entry) => {
-            const record = asRecord(entry)
-            if (!record || typeof record.id !== 'string') return null
-            return {
-              value: record.id,
-              label: typeof record.title === 'string' && record.title !== '' ? `${record.id} · ${record.title}` : record.id,
-            }
-          }).filter(Boolean)
-        : []
-      const detailSettings = {
-        compression: compression === null
-          ? null
-          : h(React.Fragment, null,
-              compressionAlgorithms.length > 0
-                ? h(SelectSetting, {
-                    label: t('algorithmSetting'),
-                    value: compressionAlgorithmOf(compression) ?? '',
-                    options: compressionAlgorithms,
-                    busy: busy === 'config:compression.algorithmId',
-                    disabled: busy !== null,
-                    onSave: (value) => saveConfig('compression.algorithmId', value),
-                    t,
-                  })
-                : null,
-              h(NumberSetting, {
-                label: t('triggerRatio'),
-                value: Number(compressionPolicy && compressionPolicy.triggerRatio !== undefined ? compressionPolicy.triggerRatio : 0.35),
-                min: 0.05,
-                max: 0.95,
-                step: 0.05,
-                busy: busy === 'config:compression.triggerRatio',
-                disabled: busy !== null,
-                onSave: (value) => saveConfig('compression.triggerRatio', value),
-                t,
-              }),
-              h(NumberSetting, {
-                label: t('targetRatio'),
-                value: Number(compressionPolicy && compressionPolicy.targetRatio !== undefined ? compressionPolicy.targetRatio : 0.5),
-                min: 0.05,
-                max: 0.95,
-                step: 0.05,
-                busy: busy === 'config:compression.targetRatio',
-                disabled: busy !== null,
-                onSave: (value) => saveConfig('compression.targetRatio', value),
-                t,
-              }),
-              h(NumberSetting, {
-                label: t('cooldownMs'),
-                value: Number(compressionPolicy && compressionPolicy.cooldownMs !== undefined ? compressionPolicy.cooldownMs : 60000),
-                min: 0,
-                max: 86400000,
-                step: 1000,
-                integer: true,
-                busy: busy === 'config:compression.cooldownMs',
-                disabled: busy !== null,
-                onSave: (value) => saveConfig('compression.cooldownMs', value),
-                t,
-              }),
-            ),
-        memory: memory === null
-          ? null
-          : h(React.Fragment, null,
-              memoryExtractors.length > 0
-                ? h(SelectSetting, {
-                    label: t('memoryExtractor'),
-                    value: memoryConfig && typeof memoryConfig.extractorId === 'string' ? memoryConfig.extractorId : '',
-                    options: [{ value: '', label: t('defaultAlgorithm') }, ...memoryExtractors],
-                    busy: busy === 'config:memory.extractorId',
-                    disabled: busy !== null,
-                    onSave: (value) => saveConfig('memory.extractorId', value),
-                    t,
-                  })
-                : null,
-              memoryRecallers.length > 0
-                ? h(SelectSetting, {
-                    label: t('memoryRecaller'),
-                    value: memoryConfig && typeof memoryConfig.recallerId === 'string' ? memoryConfig.recallerId : '',
-                    options: [{ value: '', label: t('defaultAlgorithm') }, ...memoryRecallers],
-                    busy: busy === 'config:memory.recallerId',
-                    disabled: busy !== null,
-                    onSave: (value) => saveConfig('memory.recallerId', value),
-                    t,
-                  })
-                : null,
-              h(TextSetting, {
-                label: t('scopeKey'),
-                value: memoryConfig && typeof memoryConfig.defaultScopeKey === 'string' ? memoryConfig.defaultScopeKey : '*',
-                maxLength: 160,
-                busy: busy === 'config:memory.scopeKey',
-                disabled: busy !== null,
-                onSave: (value) => saveConfig('memory.scopeKey', value),
-                t,
-              }),
-              h(NumberSetting, {
-                label: t('recallLimit'),
-                value: Number(memoryConfig && memoryConfig.recallLimit !== undefined ? memoryConfig.recallLimit : 5),
-                min: 1,
-                max: 50,
-                step: 1,
-                integer: true,
-                busy: busy === 'config:memory.recallLimit',
-                disabled: busy !== null,
-                onSave: (value) => saveConfig('memory.recallLimit', value),
-                t,
-              }),
-              h(NumberSetting, {
-                label: t('recallPriority'),
-                value: Number(memoryConfig && memoryConfig.recallPriority !== undefined ? memoryConfig.recallPriority : 20),
-                min: -10000,
-                max: 10000,
-                step: 1,
-                integer: true,
-                busy: busy === 'config:memory.recallPriority',
-                disabled: busy !== null,
-                onSave: (value) => saveConfig('memory.recallPriority', value),
-                t,
-              }),
-              h(NumberSetting, {
-                label: t('recallBudgetTokens'),
-                value: Number(memoryConfig && memoryConfig.recallBudgetTokens !== undefined ? memoryConfig.recallBudgetTokens : 800),
-                min: 1,
-                max: 100000,
-                step: 100,
-                integer: true,
-                busy: busy === 'config:memory.recallBudgetTokens',
-                disabled: busy !== null,
-                onSave: (value) => saveConfig('memory.recallBudgetTokens', value),
-                t,
-              }),
-            ),
-        provider: provider === null
-          ? null
-          : h(NumberSetting, {
-              label: t('idleMs'),
-              value: Number(provider.idleMs !== undefined ? provider.idleMs : 300000),
-              min: 0,
-              max: 86400000,
-              step: 1000,
-              integer: true,
-              busy: busy === 'config:provider.idleMs',
-              disabled: busy !== null,
-              onSave: (value) => saveConfig('provider.idleMs', value),
-              t,
-            }),
-        toolOutput: toolOutput === null
-          ? null
-          : h(React.Fragment, null,
-              h(SelectSetting, {
-                label: t('truncateMode'),
-                value: toolTruncate && typeof toolTruncate.mode === 'string' ? toolTruncate.mode : 'head-tail',
-                options: [
-                  { value: 'head', label: t('truncateHead') },
-                  { value: 'tail', label: t('truncateTail') },
-                  { value: 'head-tail', label: t('truncateHeadTail') },
-                ],
-                busy: busy === 'config:toolOutput.truncateMode',
-                disabled: busy !== null,
-                onSave: (value) => saveConfig('toolOutput.truncateMode', value),
-                t,
-              }),
-              h(NumberSetting, {
-                label: t('contextReplaceTriggerBytes'),
-                value: Number(toolContextMode && toolContextMode.replaceTriggerBytes !== undefined ? toolContextMode.replaceTriggerBytes : 4096),
-                min: 1,
-                max: 10000000,
-                step: 1024,
-                integer: true,
-                busy: busy === 'config:toolOutput.contextReplaceTriggerBytes',
-                disabled: busy !== null,
-                onSave: (value) => saveConfig('toolOutput.contextReplaceTriggerBytes', value),
-                t,
-              }),
-              h(NumberSetting, {
-                label: t('contextErrorPreviewChars'),
-                value: Number(toolContextMode && toolContextMode.errorPreviewChars !== undefined ? toolContextMode.errorPreviewChars : 300),
-                min: 0,
-                max: 100000,
-                step: 50,
-                integer: true,
-                busy: busy === 'config:toolOutput.contextErrorPreviewChars',
-                disabled: busy !== null,
-                onSave: (value) => saveConfig('toolOutput.contextErrorPreviewChars', value),
-                t,
-              }),
-              h(NumberSetting, {
-                label: t('truncateMaxChars'),
-                value: Number(toolTruncate && toolTruncate.maxChars !== undefined ? toolTruncate.maxChars : 40000),
-                min: 1,
-                max: 1000000,
-                step: 1000,
-                integer: true,
-                busy: busy === 'config:toolOutput.maxChars',
-                disabled: busy !== null,
-                onSave: (value) => saveConfig('toolOutput.maxChars', value),
-                t,
-              }),
-              h(NumberSetting, {
-                label: t('truncateMaxLines'),
-                value: Number(toolTruncate && toolTruncate.maxLines !== undefined ? toolTruncate.maxLines : 2000),
-                min: 1,
-                max: 100000,
-                step: 100,
-                integer: true,
-                busy: busy === 'config:toolOutput.maxLines',
-                disabled: busy !== null,
-                onSave: (value) => saveConfig('toolOutput.maxLines', value),
-                t,
-              }),
-            ),
-      }
-      const { models: baseModels } = buildOverviewModels(data, t, { configs, includeSystem: true })
-      const models = baseModels.map((model) => detailSettings[model.id] ? { ...model, settings: detailSettings[model.id] } : model)
-      const selectedModel = selected !== null ? models.find((model) => model.id === selected) : null
-
       const header = h(SurfaceHeader, {
         t,
         title: t('title'),
-        subtitle: t('subtitle'),
+        subtitle: t('settingsSubtitle'),
         version: data.version,
         at,
         loading,
         onRefresh: load,
       })
 
-      if (selectedModel) {
-        return h('div', { style: styles.root },
-          header,
-          error !== null ? h(ErrorBanner, { error, t, onRetry: () => { void load() } }) : null,
-          actionError !== null ? h('div', { style: styles.warningLine }, `${t('actionFailed')}: ${actionError}`) : null,
-          savedNotice ? h('div', { role: 'status', style: { ...styles.muted, ...styles.ok, fontSize: '12px', marginTop: '4px' } }, t('saved')) : null,
-          h(CapabilityDetail, {
-            model: selectedModel,
-            t,
-            onBack: () => setSelected(null),
-            detailHref: selected !== null
-              ? `/context-suite/detail?view=overview&capability=${encodeURIComponent(selected)}`
-              : undefined,
-          }),
-        )
-      }
-
-      return h('div', { style: styles.root },
+      return h('div', { className: 'cs-ui-root', style: styles.root, 'data-suite-settings': 'true' },
         header,
         error !== null ? h(ErrorBanner, { error, t, onRetry: () => { void load() } }) : null,
         actionError !== null ? h('div', { style: styles.warningLine }, `${t('actionFailed')}: ${actionError}`) : null,
         savedNotice ? h('div', { role: 'status', style: { ...styles.muted, ...styles.ok, fontSize: '12px', marginTop: '4px' } }, t('saved')) : null,
-        h(HealthCard, { t, services, features, conflicts, needsAttention }),
         conflicts.length > 0
           ? h('div', { style: styles.warn },
               h('div', { style: { fontWeight: 600, color: styles.bad.color } }, t('conflicts')),
@@ -1338,11 +1285,219 @@ window.__ModuleLoader__.load({
                 )
               }),
             )
-          : h('div', { style: { ...styles.card, padding: '10px 14px' } }, h('span', { style: styles.ok }, `✓ ${t('noConflicts')}`)),
-        h('div', { style: styles.cardGrid },
-          models.map((model) => h(ContextCard, { key: model.id, model, t, onOpen: () => setSelected(model.id) })),
+          : null,
+
+        h(SettingsSection, { title: t('compression'), hint: t('introCompression') },
+          h(SettingRow, {
+            label: t('compressionAuto'),
+            value: compressionAutoOn,
+            busy: busy === 'setting:compression.auto',
+            disabled: busy !== null || compression === null,
+            onToggle: () => setSetting('compression.auto', compressionAutoOn),
+            t,
+          }),
+          compression === null
+            ? h('div', { style: styles.muted }, t('notAvailable'))
+            : h(React.Fragment, null,
+                h(NumberSetting, {
+                  label: t('triggerRatio'),
+                  value: Number(compressionPolicy && compressionPolicy.triggerRatio !== undefined ? compressionPolicy.triggerRatio : 0.35),
+                  min: 0.05,
+                  max: 0.95,
+                  step: 0.05,
+                  busy: busy === 'config:compression.triggerRatio',
+                  disabled: busy !== null,
+                  onSave: (value) => saveConfig('compression.triggerRatio', value),
+                  t,
+                }),
+                h(NumberSetting, {
+                  label: t('targetRatio'),
+                  value: Number(compressionPolicy && compressionPolicy.targetRatio !== undefined ? compressionPolicy.targetRatio : 0.5),
+                  min: 0.05,
+                  max: 0.95,
+                  step: 0.05,
+                  busy: busy === 'config:compression.targetRatio',
+                  disabled: busy !== null,
+                  onSave: (value) => saveConfig('compression.targetRatio', value),
+                  t,
+                }),
+                h(NumberSetting, {
+                  label: t('cooldownMs'),
+                  value: Number(compressionPolicy && compressionPolicy.cooldownMs !== undefined ? compressionPolicy.cooldownMs : 60000),
+                  min: 0,
+                  max: 86400000,
+                  step: 1000,
+                  integer: true,
+                  busy: busy === 'config:compression.cooldownMs',
+                  disabled: busy !== null,
+                  onSave: (value) => saveConfig('compression.cooldownMs', value),
+                  t,
+                }),
+              ),
         ),
-        h('div', { style: styles.muted }, t('configHint')),
+
+        h(SettingsSection, { title: t('memory'), hint: t('introMemory') },
+          h(SettingRow, {
+            label: t('memoryRecall'),
+            value: memoryRecallOn,
+            busy: busy === 'setting:memory.recall',
+            disabled: busy !== null || memory === null,
+            onToggle: () => setSetting('memory.recall', memoryRecallOn),
+            t,
+          }),
+          h(SettingRow, {
+            label: t('memoryExtract'),
+            value: memoryExtractOn,
+            busy: busy === 'setting:memory.extract',
+            disabled: busy !== null || memory === null,
+            onToggle: () => setSetting('memory.extract', memoryExtractOn),
+            t,
+          }),
+          memory === null
+            ? h('div', { style: styles.muted }, t('notAvailable'))
+            : h(React.Fragment, null,
+                h(TextSetting, {
+                  label: t('scopeKey'),
+                  value: memoryConfig && typeof memoryConfig.defaultScopeKey === 'string' ? memoryConfig.defaultScopeKey : '*',
+                  maxLength: 160,
+                  busy: busy === 'config:memory.scopeKey',
+                  disabled: busy !== null,
+                  onSave: (value) => saveConfig('memory.scopeKey', value),
+                  t,
+                }),
+                h(NumberSetting, {
+                  label: t('recallLimit'),
+                  value: Number(memoryConfig && memoryConfig.recallLimit !== undefined ? memoryConfig.recallLimit : 5),
+                  min: 1,
+                  max: 50,
+                  step: 1,
+                  integer: true,
+                  busy: busy === 'config:memory.recallLimit',
+                  disabled: busy !== null,
+                  onSave: (value) => saveConfig('memory.recallLimit', value),
+                  t,
+                }),
+                h(NumberSetting, {
+                  label: t('recallPriority'),
+                  value: Number(memoryConfig && memoryConfig.recallPriority !== undefined ? memoryConfig.recallPriority : 20),
+                  min: -10000,
+                  max: 10000,
+                  step: 1,
+                  integer: true,
+                  busy: busy === 'config:memory.recallPriority',
+                  disabled: busy !== null,
+                  onSave: (value) => saveConfig('memory.recallPriority', value),
+                  t,
+                }),
+                h(NumberSetting, {
+                  label: t('recallBudgetTokens'),
+                  value: Number(memoryConfig && memoryConfig.recallBudgetTokens !== undefined ? memoryConfig.recallBudgetTokens : 800),
+                  min: 1,
+                  max: 100000,
+                  step: 100,
+                  integer: true,
+                  busy: busy === 'config:memory.recallBudgetTokens',
+                  disabled: busy !== null,
+                  onSave: (value) => saveConfig('memory.recallBudgetTokens', value),
+                  t,
+                }),
+              ),
+        ),
+
+        h(SettingsSection, { title: t('provider'), hint: t('providerIdleHint') },
+          provider === null
+            ? h('div', { style: styles.muted }, t('notAvailable'))
+            : h(NumberSetting, {
+                label: t('idleMs'),
+                value: Number(provider.idleMs !== undefined ? provider.idleMs : 300000),
+                min: 0,
+                max: 86400000,
+                step: 1000,
+                integer: true,
+                busy: busy === 'config:provider.idleMs',
+                disabled: busy !== null,
+                onSave: (value) => saveConfig('provider.idleMs', value),
+                t,
+              }),
+        ),
+
+        h(SettingsSection, { title: t('toolOutput'), hint: t('introToolOutput') },
+          h(SettingRow, {
+            label: t('toolOutputHook'),
+            value: hookEnabledOn,
+            busy: busy === 'setting:toolOutput.hook',
+            disabled: busy !== null || toolOutput === null,
+            onToggle: () => setSetting('toolOutput.hook', hookEnabledOn),
+            t,
+          }),
+          toolOutput === null
+            ? h('div', { style: styles.muted }, t('notAvailable'))
+            : h(React.Fragment, null,
+                h(SelectSetting, {
+                  label: t('truncateMode'),
+                  value: toolTruncate && typeof toolTruncate.mode === 'string' ? toolTruncate.mode : 'head-tail',
+                  options: [
+                    { value: 'head', label: t('truncateHead') },
+                    { value: 'tail', label: t('truncateTail') },
+                    { value: 'head-tail', label: t('truncateHeadTail') },
+                  ],
+                  busy: busy === 'config:toolOutput.truncateMode',
+                  disabled: busy !== null,
+                  onSave: (value) => saveConfig('toolOutput.truncateMode', value),
+                  t,
+                }),
+                h(NumberSetting, {
+                  label: t('contextReplaceTriggerBytes'),
+                  value: Number(toolContextMode && toolContextMode.replaceTriggerBytes !== undefined ? toolContextMode.replaceTriggerBytes : 4096),
+                  min: 1,
+                  max: 10000000,
+                  step: 1024,
+                  integer: true,
+                  busy: busy === 'config:toolOutput.contextReplaceTriggerBytes',
+                  disabled: busy !== null,
+                  onSave: (value) => saveConfig('toolOutput.contextReplaceTriggerBytes', value),
+                  t,
+                }),
+                h(NumberSetting, {
+                  label: t('contextErrorPreviewChars'),
+                  value: Number(toolContextMode && toolContextMode.errorPreviewChars !== undefined ? toolContextMode.errorPreviewChars : 300),
+                  min: 0,
+                  max: 100000,
+                  step: 50,
+                  integer: true,
+                  busy: busy === 'config:toolOutput.contextErrorPreviewChars',
+                  disabled: busy !== null,
+                  onSave: (value) => saveConfig('toolOutput.contextErrorPreviewChars', value),
+                  t,
+                }),
+                h(NumberSetting, {
+                  label: t('truncateMaxChars'),
+                  value: Number(toolTruncate && toolTruncate.maxChars !== undefined ? toolTruncate.maxChars : 40000),
+                  min: 1,
+                  max: 1000000,
+                  step: 1000,
+                  integer: true,
+                  busy: busy === 'config:toolOutput.maxChars',
+                  disabled: busy !== null,
+                  onSave: (value) => saveConfig('toolOutput.maxChars', value),
+                  t,
+                }),
+                h(NumberSetting, {
+                  label: t('truncateMaxLines'),
+                  value: Number(toolTruncate && toolTruncate.maxLines !== undefined ? toolTruncate.maxLines : 2000),
+                  min: 1,
+                  max: 100000,
+                  step: 100,
+                  integer: true,
+                  busy: busy === 'config:toolOutput.maxLines',
+                  disabled: busy !== null,
+                  onSave: (value) => saveConfig('toolOutput.maxLines', value),
+                  t,
+                }),
+              ),
+        ),
+
+        h('div', { style: styles.muted }, t('settingsOnlyHint')),
       )
     }
 
@@ -1474,77 +1629,949 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function ContextSuitePanel({ t }) {
+    function algorithmListOf(value) {
+      return Array.isArray(value)
+        ? value.map(asRecord).filter((entry) => entry !== null && typeof entry.id === 'string' && entry.id !== '')
+        : []
+    }
+
+    function algorithmSelectionOf(data) {
+      const details = asRecord(data.details) || {}
+      const compression = asRecord(details.compression)
+      const memory = asRecord(details.memory)
+      const compressionAlgorithms = algorithmListOf(compression && compression.algorithms)
+      const memoryAlgorithms = asRecord(memory && memory.algorithms)
+      const recallers = algorithmListOf(memoryAlgorithms && memoryAlgorithms.recallers)
+      const extractors = algorithmListOf(memoryAlgorithms && memoryAlgorithms.extractors)
+      const memoryConfig = asRecord(memory && memory.config)
+      const defaultId = (list) => {
+        const picked = defaultAlgorithm(list)
+        return picked ? picked.id : ''
+      }
+      const resolvedId = (raw, list) => raw !== '' && list.some((algorithm) => algorithm.id === raw) ? raw : defaultId(list)
+      const rawCompression = compression && typeof compression.algorithmId === 'string' ? compression.algorithmId : ''
+      const rawRecaller = memoryConfig && typeof memoryConfig.recallerId === 'string' ? memoryConfig.recallerId : ''
+      const rawExtractor = memoryConfig && typeof memoryConfig.extractorId === 'string' ? memoryConfig.extractorId : ''
+      return {
+        compressionAlgorithms,
+        recallers,
+        extractors,
+        raw: { compression: rawCompression, recaller: rawRecaller, extractor: rawExtractor },
+        selection: {
+          compression: resolvedId(rawCompression, compressionAlgorithms),
+          recaller: resolvedId(rawRecaller, recallers),
+          extractor: resolvedId(rawExtractor, extractors),
+        },
+      }
+    }
+
+    function lifecycleNotice(algorithm, lang) {
+      const lifecycle = lifecycleOf(algorithm)
+      if (lifecycle.stage !== 'deprecated' && lifecycle.stage !== 'retired') return ''
+      const pieces = []
+      if (lifecycle.replacedBy) {
+        const replacement = lang === 'zh' && ALGORITHM_ZH[lifecycle.replacedBy]
+          ? ALGORITHM_ZH[lifecycle.replacedBy].title
+          : lifecycle.replacedBy
+        pieces.push((lang === 'zh' ? '替代：' : 'Replacement: ') + replacement)
+      }
+      if (lifecycle.removeAfter) pieces.push((lang === 'zh' ? '计划退役 ' : 'remove after ') + lifecycle.removeAfter)
+      if (pieces.length === 0 && lifecycle.note) return lifecycle.note
+      return pieces.join(' · ')
+    }
+
+    function AlgorithmChoice({ algorithm, name, checked, onSelect, onOpen, t, lang, disabled }) {
+      const title = algorithmTitle(algorithm, lang)
+      const description = algorithmDescription(algorithm, lang)
+      const tags = algorithmTags(algorithm, lang, t)
+      const stage = lifecycleStage(algorithm)
+      const legacyNotice = lifecycleNotice(algorithm, lang)
+      const open = () => {
+        if (disabled !== true) onOpen(algorithm.id)
+      }
+      return h('div', {
+        className: 'cs-algo-card' + (checked ? ' cs-algo-card-on' : '') + (disabled ? ' cs-algo-card-disabled' : ''),
+        'data-suite-algorithm': algorithm.id,
+        'data-suite-checked': checked ? 'true' : 'false',
+        'data-suite-lifecycle': stage,
+      },
+        h('label', {
+          className: 'cs-card-select' + (disabled ? ' cs-card-select-disabled' : ''),
+          'data-suite-algorithm-select': algorithm.id,
+        },
+          h('span', { className: 'cs-algo-head' },
+            h('input', {
+              className: 'cs-algo-radio',
+              type: 'radio',
+              name,
+              value: algorithm.id,
+              checked,
+              disabled: disabled === true,
+              onChange: () => onSelect(algorithm.id),
+            }),
+            h('span', { className: 'cs-algo-title' }, title),
+          ),
+          h('span', { className: 'cs-algo-idline' },
+            h('span', { className: 'cs-algo-id' }, algorithm.id),
+            h('span', {
+              className: `cs-lifecycle-badge cs-lifecycle-${stage}`,
+              title: lifecycleTitle(algorithm, lang),
+              'data-suite-lifecycle-badge': stage,
+            }, lifecycleLabel(stage, lang)),
+          ),
+          tags.length > 0
+            ? h('span', { className: 'cs-tags' }, tags.map((tag) => h('span', { key: tag, className: 'cs-tag' }, tag)))
+            : null,
+          legacyNotice !== '' ? h('span', { className: 'cs-lifecycle-note' }, legacyNotice) : null,
+        ),
+        h('div', {
+          className: 'cs-card-detail' + (disabled ? ' cs-card-detail-disabled' : ''),
+          role: 'button',
+          tabIndex: disabled ? -1 : 0,
+          'aria-disabled': disabled === true ? 'true' : undefined,
+          'aria-label': `${title} — ${t('detailOpen')}`,
+          'data-suite-algorithm-open': algorithm.id,
+          onClick: open,
+          onKeyDown: (event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault()
+              open()
+            }
+          },
+        },
+          description !== '' ? h('span', { className: 'cs-algo-desc' }, description) : null,
+          h('span', { className: 'cs-card-foot' },
+            h('span', { className: 'cs-card-open' }, t('detailOpen')),
+          ),
+        ),
+      )
+    }
+
+    function AlgorithmSection({ t, title, hint, name, algorithms, value, onSelect, onOpen, lang, busy }) {
+      const active = LIFECYCLE_ACTIVE_ORDER.flatMap((stage) => algorithms.filter((algorithm) => lifecycleStage(algorithm) === stage))
+      const deprecated = algorithms.filter((algorithm) => lifecycleStage(algorithm) === 'deprecated')
+      const retired = algorithms.filter((algorithm) => lifecycleStage(algorithm) === 'retired')
+      const card = (algorithm) => h(AlgorithmChoice, {
+        key: algorithm.id,
+        algorithm,
+        name,
+        checked: value === algorithm.id,
+        onSelect,
+        onOpen,
+        t,
+        lang,
+        disabled: busy === true,
+      })
+      const legacy = (list, stage) => {
+        const label = lifecycleLabel(stage, lang) + (stage === 'deprecated' ? (lang === 'zh' ? '（兼容）' : ' (compat)') : '')
+        return h('details', {
+          key: stage,
+          className: 'cs-legacy',
+          'data-suite-lifecycle-group': stage,
+          open: list.some((algorithm) => algorithm.id === value) ? true : undefined,
+        },
+          h('summary', null,
+            label,
+            h('span', { className: 'cs-legacy-count' }, lang === 'zh' ? `${list.length} 个` : `${list.length} items`),
+          ),
+          h('div', { role: 'radiogroup', 'aria-label': `${title} · ${lifecycleLabel(stage, lang)}`, className: 'cs-cards' },
+            list.map(card),
+          ),
+        )
+      }
+      return h('section', {
+        style: { ...styles.card, ...styles.sectionBlock },
+        'data-suite-choice-kind': name,
+        'aria-busy': busy === true ? 'true' : undefined,
+      },
+        h('div', { className: 'cs-section-head' },
+          h('h2', { className: 'cs-section-title' }, title),
+          hint ? h('span', { className: 'cs-section-hint' }, hint) : null,
+        ),
+        algorithms.length === 0
+          ? h('div', { style: styles.muted }, t('noAlgorithms'))
+          : [
+              active.length > 0
+                ? h('div', { key: 'active', role: 'radiogroup', 'aria-label': title, className: 'cs-cards' }, active.map(card))
+                : null,
+              deprecated.length > 0 ? legacy(deprecated, 'deprecated') : null,
+              retired.length > 0 ? legacy(retired, 'retired') : null,
+            ],
+      )
+    }
+
+    function scopeText(scope, t) {
+      if (scope === 'session') return t('scopeSession')
+      if (scope === 'global') return t('scopeGlobal')
+      if (scope === 'project') return t('scopeProject')
+      if (scope === 'skills') return t('scopeSkills')
+      return scope
+    }
+
+    function providerStateText(state, t) {
+      if (state === 'ready') return t('providerReady')
+      if (state === 'starting') return t('providerStarting')
+      if (state === 'failed') return t('providerFailed')
+      if (state === 'registered') return t('enabled')
+      if (state === 'stopped' || state === 'disabled' || typeof state !== 'string' || state === '') return t('providerStopped')
+      return state
+    }
+
+    function ProviderChoice({ entry, busy, disabled, onToggle, onOpen, t, lang }) {
+      const enabled = entry.enabled === true
+      const canToggle = entry.canToggle !== false
+      const title = typeof entry.title === 'string' && entry.title !== '' ? entry.title : entry.id
+      const description = providerDescription(entry, lang)
+      const tags = providerTags(entry, t)
+      const [pending, setPending] = useState(null)
+      useEffect(() => {
+        if (busy !== true) setPending(null)
+      }, [busy])
+      const shownEnabled = pending !== null ? pending : enabled
+      const failed = shownEnabled && (entry.state === 'failed' || (typeof entry.lastError === 'string' && entry.lastError !== ''))
+      const dotClass = 'cs-state-dot' + (failed ? ' cs-state-dot-error' : shownEnabled ? ' cs-state-dot-on' : '')
+      const open = () => {
+        if (disabled !== true && busy !== true) onOpen(entry)
+      }
+      return h('div', {
+        className: 'cs-algo-card cs-provider-card' + (shownEnabled ? ' cs-algo-card-on' : '') + (disabled ? ' cs-algo-card-disabled' : ''),
+        'data-suite-provider': entry.id,
+        'data-suite-provider-on': shownEnabled ? 'true' : 'false',
+      },
+        h('label', {
+          className: 'cs-card-select' + (disabled ? ' cs-card-select-disabled' : ''),
+          'data-suite-provider-select': entry.id,
+        },
+          h('span', { className: 'cs-algo-head' },
+            h('input', {
+              className: 'cs-algo-radio',
+              type: 'checkbox',
+              checked: shownEnabled,
+              disabled: disabled || busy || !canToggle,
+              'aria-label': title,
+              onChange: () => {
+                const next = !shownEnabled
+                setPending(next)
+                onToggle(entry, next)
+              },
+            }),
+            h('span', { className: 'cs-algo-title' }, title),
+          ),
+          h('span', { className: 'cs-algo-idline' },
+            h('span', { className: 'cs-algo-id' }, entry.id),
+          ),
+          tags.length > 0
+            ? h('span', { className: 'cs-tags' }, tags.map((tag) => h('span', { key: tag, className: 'cs-tag' }, tag)))
+            : null,
+        ),
+        h('div', {
+          className: 'cs-card-detail' + (disabled ? ' cs-card-detail-disabled' : ''),
+          role: 'button',
+          tabIndex: disabled ? -1 : 0,
+          'aria-disabled': disabled === true ? 'true' : undefined,
+          'aria-label': `${title} — ${t('detailOpen')}`,
+          'data-suite-provider-open': entry.id,
+          onClick: open,
+          onKeyDown: (event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault()
+              open()
+            }
+          },
+        },
+          description !== '' ? h('span', { className: 'cs-algo-desc' }, description) : null,
+          h('span', { className: 'cs-card-foot' },
+            h('span', { className: 'cs-provider-state' },
+              h('span', { className: dotClass }),
+              busy ? t('saving') : shownEnabled ? providerStateText(entry.state, t) : t('disabled'),
+            ),
+            h('span', { className: 'cs-card-open' }, t('detailOpen')),
+          ),
+        ),
+      )
+    }
+
+    function DetailMetaRow({ label, value }) {
+      return h('div', { className: 'cs-detail-kv' },
+        h('span', { className: 'cs-detail-k' }, label),
+        h('span', { className: 'cs-detail-v' }, value),
+      )
+    }
+
+    function AlgorithmDetailView({ t, lang, kind, algorithm, selected, data, onBack, post, load }) {
+      const [busyKey, setBusyKey] = useState(null)
+      const [error, setError] = useState(null)
+      const [notice, setNotice] = useState(null)
+      const [messageScope, setMessageScope] = useState('global')
+      const alive = useRef(true)
+      useEffect(() => {
+        alive.current = true
+        return () => { alive.current = false }
+      }, [])
+
+      const details = asRecord(data.details) || {}
+      const compression = asRecord(details.compression) || {}
+      const compressionConfig = asRecord(compression.config) || {}
+      const compressionPolicy = asRecord(compressionConfig.policy || compression.policy) || {}
+      const memory = asRecord(details.memory) || {}
+      const memoryConfig = asRecord(memory.config) || {}
+      const title = algorithmTitle(algorithm, lang)
+      const description = algorithmDescription(algorithm, lang)
+      const tags = algorithmTags(algorithm, lang, t)
+      const stage = lifecycleStage(algorithm)
+      const lifecycle = lifecycleOf(algorithm)
+      const legacyNotice = lifecycleNotice(algorithm, lang)
+      const extraLegacy = legacyNotice !== '' && legacyNotice !== lifecycle.note ? legacyNotice : ''
+      const numberOr = (value, fallback) => typeof value === 'number' && Number.isFinite(value) ? value : fallback
+      const schemaFields = asRecord(asRecord(algorithm.settings)?.fields) || {}
+      const settingsGroup = kind === 'compression'
+        ? asRecord(compressionConfig.algorithmSettingsById) || {}
+        : kind === 'recaller' ? asRecord(memoryConfig.recallerSettingsById) || {} : asRecord(memoryConfig.extractorSettingsById) || {}
+      const algorithmOverrides = asRecord(settingsGroup[algorithm.id]) || {}
+      const overrideCount = Object.keys(algorithmOverrides).length
+
+      const saveDetail = async (key, path, options) => {
+        if (busyKey !== null) return
+        const scope = options && typeof options.scope === 'string' ? options.scope : 'global'
+        const success = options && typeof options.success === 'string' ? options.success : t('saved')
+        setBusyKey(key)
+        setMessageScope(scope)
+        setError(null)
+        setNotice(null)
+        try {
+          await post(path)
+          await load()
+          if (alive.current) setNotice(success)
+        } catch (failure) {
+          if (alive.current) setError(errorText(failure))
+        } finally {
+          if (alive.current) setBusyKey(null)
+        }
+      }
+
+      const fields = []
+      if (kind === 'compression') {
+        fields.push(
+          h(NumberSetting, {
+            key: 'triggerRatio',
+            label: t('triggerRatio'),
+            value: numberOr(compressionPolicy.triggerRatio, 0.35),
+            min: 0.05, max: 0.95, step: 0.05,
+            busy: busyKey === 'config:compression.triggerRatio',
+            disabled: busyKey !== null,
+            onSave: (value) => { void saveDetail('config:compression.triggerRatio', `/context-suite/api/config?setting=compression.triggerRatio&value=${encodeURIComponent(value)}`) },
+            t,
+          }),
+          h(NumberSetting, {
+            key: 'targetRatio',
+            label: t('targetRatio'),
+            value: numberOr(compressionPolicy.targetRatio, 0.5),
+            min: 0.05, max: 0.95, step: 0.05,
+            busy: busyKey === 'config:compression.targetRatio',
+            disabled: busyKey !== null,
+            onSave: (value) => { void saveDetail('config:compression.targetRatio', `/context-suite/api/config?setting=compression.targetRatio&value=${encodeURIComponent(value)}`) },
+            t,
+          }),
+          h(NumberSetting, {
+            key: 'cooldownMs',
+            label: t('cooldownMs'),
+            value: numberOr(compressionPolicy.cooldownMs, 60000),
+            min: 0, max: 86400000, step: 1000, integer: true,
+            busy: busyKey === 'config:compression.cooldownMs',
+            disabled: busyKey !== null,
+            onSave: (value) => { void saveDetail('config:compression.cooldownMs', `/context-suite/api/config?setting=compression.cooldownMs&value=${encodeURIComponent(value)}`) },
+            t,
+          }),
+        )
+      } else if (kind === 'recaller') {
+        fields.push(
+          h(NumberSetting, {
+            key: 'recallLimit',
+            label: t('recallLimit'),
+            value: numberOr(memoryConfig.recallLimit, 5),
+            min: 1, max: 50, step: 1, integer: true,
+            busy: busyKey === 'config:memory.recallLimit',
+            disabled: busyKey !== null,
+            onSave: (value) => { void saveDetail('config:memory.recallLimit', `/context-suite/api/config?setting=memory.recallLimit&value=${encodeURIComponent(value)}`) },
+            t,
+          }),
+          h(NumberSetting, {
+            key: 'recallBudgetTokens',
+            label: t('recallBudgetTokens'),
+            value: numberOr(memoryConfig.recallBudgetTokens, 800),
+            min: 1, max: 100000, step: 100, integer: true,
+            busy: busyKey === 'config:memory.recallBudgetTokens',
+            disabled: busyKey !== null,
+            onSave: (value) => { void saveDetail('config:memory.recallBudgetTokens', `/context-suite/api/config?setting=memory.recallBudgetTokens&value=${encodeURIComponent(value)}`) },
+            t,
+          }),
+          h(NumberSetting, {
+            key: 'recallPriority',
+            label: t('recallPriority'),
+            value: numberOr(memoryConfig.recallPriority, 20),
+            min: -10000, max: 10000, step: 1, integer: true,
+            busy: busyKey === 'config:memory.recallPriority',
+            disabled: busyKey !== null,
+            onSave: (value) => { void saveDetail('config:memory.recallPriority', `/context-suite/api/config?setting=memory.recallPriority&value=${encodeURIComponent(value)}`) },
+            t,
+          }),
+        )
+      } else if (kind === 'extractor') {
+        const extractOn = memoryConfig.extractOnTurnEnd !== false
+        fields.push(
+          h(SettingRow, {
+            key: 'memory.extract',
+            label: t('memoryExtract'),
+            value: extractOn,
+            busy: busyKey === 'setting:memory.extract',
+            disabled: busyKey !== null,
+            onToggle: () => { void saveDetail('setting:memory.extract', `/context-suite/api/settings?setting=memory.extract&value=${extractOn ? 'false' : 'true'}`) },
+            t,
+          }),
+          h(TextSetting, {
+            key: 'scopeKey',
+            label: t('scopeKey'),
+            value: typeof memoryConfig.defaultScopeKey === 'string' ? memoryConfig.defaultScopeKey : '*',
+            maxLength: 160,
+            busy: busyKey === 'config:memory.scopeKey',
+            disabled: busyKey !== null,
+            onSave: (value) => { void saveDetail('config:memory.scopeKey', `/context-suite/api/config?setting=memory.scopeKey&value=${encodeURIComponent(value)}`) },
+            t,
+          }),
+        )
+      }
+
+      const algorithmSettingPath = (field, value) =>
+        `/context-suite/api/algorithm-setting?kind=${kind}&id=${encodeURIComponent(algorithm.id)}&field=${encodeURIComponent(field)}&value=${encodeURIComponent(String(value))}`
+      const algorithmFields = []
+      for (const [key, rawField] of Object.entries(schemaFields)) {
+        const field = asRecord(rawField)
+        const label = lang === 'zh' ? (SETTING_ZH[key] || key) : key
+        const hasStored = Object.prototype.hasOwnProperty.call(algorithmOverrides, key)
+        const stored = algorithmOverrides[key]
+        const busy = busyKey === `algorithm:${key}`
+        if (field.type === 'number') {
+          const fallback = typeof field.default === 'number' ? field.default : 0
+          const value = hasStored && typeof stored === 'number' && Number.isFinite(stored) ? stored : fallback
+          const min = typeof field.min === 'number' ? field.min : 0
+          const max = typeof field.max === 'number' ? field.max : 1_000_000
+          const step = typeof field.default === 'number' && Number.isInteger(field.default) ? 1 : 0.05
+          algorithmFields.push(h(NumberSetting, {
+            key,
+            label,
+            value,
+            min,
+            max,
+            step,
+            busy,
+            disabled: busyKey !== null,
+            onSave: (next) => { void saveDetail(`algorithm:${key}`, algorithmSettingPath(key, next), { scope: 'algorithm' }) },
+            t,
+          }))
+        } else if (field.type === 'boolean') {
+          const value = hasStored && typeof stored === 'boolean' ? stored : field.default === true
+          algorithmFields.push(h(SettingRow, {
+            key,
+            label,
+            value,
+            busy,
+            disabled: busyKey !== null,
+            onToggle: () => { void saveDetail(`algorithm:${key}`, algorithmSettingPath(key, !value), { scope: 'algorithm' }) },
+            t,
+          }))
+        } else if (field.type === 'string') {
+          const value = hasStored && typeof stored === 'string' ? stored : typeof field.default === 'string' ? field.default : ''
+          algorithmFields.push(h(TextSetting, {
+            key,
+            label,
+            value,
+            maxLength: 2000,
+            busy,
+            disabled: busyKey !== null,
+            onSave: (next) => { void saveDetail(`algorithm:${key}`, algorithmSettingPath(key, next), { scope: 'algorithm' }) },
+            t,
+          }))
+        }
+      }
+      const messageNode = (scope) => {
+        if (messageScope !== scope) return null
+        if (error !== null) return h('div', { style: styles.warningLine, role: 'alert' }, `${t('actionFailed')}: ${error}`)
+        if (notice !== null) return h('div', { className: 'cs-detail-message', role: 'status' }, notice)
+        return null
+      }
+
+      return h('div', { className: 'cs-detail', 'data-suite-detail': `${kind}:${algorithm.id}` },
+        h('button', {
+          type: 'button',
+          className: 'cs-btn cs-detail-back',
+          'data-suite-detail-back': 'true',
+          onClick: onBack,
+        }, t('detailBack')),
+        h('section', { className: 'cs-detail-card', 'data-suite-detail-info': 'true' },
+          h('div', { className: 'cs-detail-head' },
+            h('h2', { className: 'cs-detail-title' },
+              title,
+              h('span', { className: 'cs-algo-id' }, algorithm.id),
+              h('span', { className: `cs-lifecycle-badge cs-lifecycle-${stage}` }, lifecycleLabel(stage, lang)),
+              selected ? h('span', { className: 'cs-pill cs-pill-selected' }, `✓ ${t('selectedBadge')}`) : null,
+            ),
+            tags.length > 0
+              ? h('div', { className: 'cs-tags' }, tags.map((tag) => h('span', { key: tag, className: 'cs-tag' }, tag)))
+              : null,
+          ),
+          description !== '' ? h('p', { className: 'cs-detail-desc' }, description) : null,
+          h('div', { className: 'cs-detail-meta' }, lifecycleTitle(algorithm, lang)),
+          extraLegacy !== '' ? h('div', { className: 'cs-lifecycle-note' }, extraLegacy) : null,
+          h('div', { className: 'cs-detail-meta' }, `${t('detailVersion')} v${algorithm.version}`),
+        ),
+        h('section', { className: 'cs-detail-card', 'data-suite-algorithm-settings': 'true' },
+          h('div', { className: 'cs-detail-section-head' },
+            h('h3', { className: 'cs-detail-section-title' }, t('algorithmSettingsTitle')),
+            h('p', { className: 'cs-detail-section-hint' }, t('algorithmSettingsHint')),
+          ),
+          algorithmFields.length > 0
+            ? h(React.Fragment, null,
+                h('div', { className: 'cs-detail-fields' }, algorithmFields),
+                h('div', { className: 'cs-detail-actions' },
+                  h('button', {
+                    type: 'button',
+                    className: 'cs-btn',
+                    'data-suite-algorithm-settings-reset': 'true',
+                    disabled: busyKey !== null || overrideCount === 0,
+                    onClick: () => {
+                      void saveDetail('algorithm:reset', `/context-suite/api/algorithm-setting?kind=${kind}&id=${encodeURIComponent(algorithm.id)}&reset=true`, {
+                        scope: 'algorithm',
+                        success: t('algorithmSettingsResetDone'),
+                      })
+                    },
+                  }, t('algorithmSettingsReset')),
+                ),
+              )
+            : h('div', { style: styles.muted }, t('algorithmSettingsNone')),
+          messageNode('algorithm'),
+        ),
+        fields.length > 0
+          ? h('section', { className: 'cs-detail-card', 'data-suite-detail-config': 'true' },
+              h('div', { className: 'cs-detail-section-head' },
+                h('h3', { className: 'cs-detail-section-title' }, t('detailConfigTitle')),
+                h('p', { className: 'cs-detail-section-hint' }, t('detailConfigHint')),
+              ),
+              h('div', { className: 'cs-detail-fields' }, fields),
+              messageNode('global'),
+            )
+          : null,
+      )
+    }
+
+    function ProviderDetailView({ t, lang, entry, provider, onBack, post, load }) {
+      const [busyKey, setBusyKey] = useState(null)
+      const [error, setError] = useState(null)
+      const [notice, setNotice] = useState(null)
+      const alive = useRef(true)
+      useEffect(() => {
+        alive.current = true
+        return () => { alive.current = false }
+      }, [])
+
+      const enabled = entry.enabled === true
+      const canToggle = entry.canToggle !== false
+      const title = typeof entry.title === 'string' && entry.title !== '' ? entry.title : entry.id
+      const description = providerDescription(entry, lang)
+      const tags = providerTags(entry, t)
+      const failed = enabled && (entry.state === 'failed' || (typeof entry.lastError === 'string' && entry.lastError !== ''))
+      const dotClass = 'cs-state-dot' + (failed ? ' cs-state-dot-error' : enabled ? ' cs-state-dot-on' : '')
+      const stateText = busyKey !== null ? t('saving') : enabled ? providerStateText(entry.state, t) : t('disabled')
+      const runtime = []
+      if (entry.hasMcp === true) runtime.push(t('detailMcp'))
+      if (typeof entry.skillCount === 'number' && entry.skillCount > 0) runtime.push(`${entry.skillCount} ${t('detailSkills')}`)
+      const providerStatus = asRecord(provider) || {}
+      const idleMs = typeof providerStatus.idleMs === 'number' && Number.isFinite(providerStatus.idleMs) ? providerStatus.idleMs : 300000
+
+      const saveDetail = async (key, path) => {
+        if (busyKey !== null) return
+        setBusyKey(key)
+        setError(null)
+        setNotice(null)
+        try {
+          await post(path)
+          await load()
+          if (alive.current) setNotice(t('saved'))
+        } catch (failure) {
+          if (alive.current) setError(errorText(failure))
+        } finally {
+          if (alive.current) setBusyKey(null)
+        }
+      }
+
+      return h('div', { className: 'cs-detail', 'data-suite-detail': `provider:${entry.id}` },
+        h('button', {
+          type: 'button',
+          className: 'cs-btn cs-detail-back',
+          'data-suite-detail-back': 'true',
+          onClick: onBack,
+        }, t('detailBack')),
+        h('section', { className: 'cs-detail-card', 'data-suite-detail-info': 'true' },
+          h('div', { className: 'cs-detail-head' },
+            h('h2', { className: 'cs-detail-title' },
+              title,
+              h('span', { className: 'cs-algo-id' }, entry.id),
+            ),
+            tags.length > 0
+              ? h('div', { className: 'cs-tags' }, tags.map((tag) => h('span', { key: tag, className: 'cs-tag' }, tag)))
+              : null,
+          ),
+          description !== '' ? h('p', { className: 'cs-detail-desc' }, description) : null,
+          h('div', { className: 'cs-detail-status' },
+            h('span', { className: dotClass }),
+            stateText,
+          ),
+          !canToggle ? h('div', { className: 'cs-detail-meta' }, t('customProvider')) : null,
+          h('div', { className: 'cs-detail-meta' },
+            h(DetailMetaRow, { label: t('detailScope'), value: scopeText(entry.scope, t) }),
+            h(DetailMetaRow, { label: t('detailVersion'), value: entry.version ? `v${entry.version}` : '—' }),
+            h(DetailMetaRow, { label: t('detailRuntime'), value: runtime.length > 0 ? runtime.join(' · ') : '—' }),
+            h(DetailMetaRow, { label: t('detailStatus'), value: stateText }),
+            entry.lastError ? h(DetailMetaRow, { label: t('detailLastError'), value: entry.lastError }) : null,
+          ),
+        ),
+        h('section', { className: 'cs-detail-card', 'data-suite-detail-config': 'true' },
+          h('div', { className: 'cs-detail-section-head' },
+            h('h3', { className: 'cs-detail-section-title' }, t('detailProviderConfigTitle')),
+            h('p', { className: 'cs-detail-section-hint' }, t('detailProviderConfigHint')),
+          ),
+          h('div', { className: 'cs-detail-fields' },
+            h(NumberSetting, {
+              label: t('idleMs'),
+              value: idleMs,
+              min: 0, max: 86400000, step: 1000, integer: true,
+              busy: busyKey === 'config:provider.idleMs',
+              disabled: busyKey !== null,
+              onSave: (value) => { void saveDetail('config:provider.idleMs', `/context-suite/api/config?setting=provider.idleMs&value=${encodeURIComponent(value)}`) },
+              t,
+            }),
+          ),
+          error !== null
+            ? h('div', { style: styles.warningLine, role: 'alert' }, `${t('actionFailed')}: ${error}`)
+            : notice !== null
+              ? h('div', { className: 'cs-detail-message', role: 'status' }, notice)
+              : null,
+        ),
+      )
+    }
+
+    function useActiveLanguage(locale) {
+      const snapshot = React.useSyncExternalStore(
+        (callback) => locale.subscribe(callback),
+        () => locale.getSnapshot(),
+        () => locale.getSnapshot(),
+      )
+      return String(snapshot && snapshot.active || 'en').toLowerCase().startsWith('zh') ? 'zh' : 'en'
+    }
+
+    function ContextSuitePanel({ t, locale }) {
       const { data, error, loading, at, load } = useOverviewData()
-      const [selected, setSelected] = useState(null)
+      const lang = useActiveLanguage(locale)
+      const [draft, setDraft] = useState(null)
+      const [selectionBusy, setSelectionBusy] = useState(false)
+      const [selectionError, setSelectionError] = useState(null)
+      const [selectionNotice, setSelectionNotice] = useState(null)
+      const [providerBusy, setProviderBusy] = useState(null)
+      const [providerError, setProviderError] = useState(null)
+      const [providerNotice, setProviderNotice] = useState(null)
+      const [detail, setDetail] = useState(null)
+      const alive = useRef(true)
+
+      useEffect(() => {
+        alive.current = true
+        return () => { alive.current = false }
+      }, [])
+
+      const post = useCallback(async (path) => {
+        const response = await fetch(path, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { accept: 'application/json' },
+        })
+        let payload = null
+        try {
+          payload = await response.json()
+        } catch {
+          /* non-JSON error body */
+        }
+        if (!response.ok) {
+          const detail = payload && payload.error && typeof payload.error.message === 'string'
+            ? payload.error.message
+            : `HTTP ${response.status}`
+          throw new Error(detail)
+        }
+        return payload
+      }, [])
+
       if (data === null && error !== null) {
-        return h('div', { style: styles.root },
+        return h('div', { className: 'cs-ui-root', style: styles.root },
           h('div', { style: styles.warningLine }, `${t('loadError')}: ${error}`),
-          h('button', { type: 'button', style: styles.button, onClick: () => { void load() } }, t('retry')),
+          h('button', { type: 'button', className: 'cs-btn', style: styles.button, onClick: () => { void load() } }, t('retry')),
         )
       }
       if (data === null) {
-        return h('div', { style: styles.root }, h('div', { style: styles.muted }, t('loading')))
+        return h('div', { className: 'cs-ui-root', style: styles.root }, h('div', { style: styles.muted }, t('loading')))
       }
-      const { models, services, conflicts, features } = buildOverviewModels(data, t, {})
-      const missingCount = Array.isArray(data.missing) ? data.missing.length : 0
-      const needsAttention = conflicts.length > 0 || missingCount > 0
-      const selectedModel = selected !== null ? models.find((model) => model.id === selected) : null
+
+      const algorithms = algorithmSelectionOf(data)
+      const baseline = algorithms.selection
+      const effective = draft !== null ? draft : baseline
+      const details = asRecord(data.details) || {}
+      const provider = asRecord(details.provider)
+      const providerCatalog = provider && Array.isArray(provider.catalog)
+        ? provider.catalog.map(asRecord).filter((entry) => entry !== null && typeof entry.id === 'string')
+        : []
+      const controlsBusy = selectionBusy || providerBusy !== null
+      const detailAlgorithm = detail !== null && detail.kind !== 'provider'
+        ? (detail.kind === 'compression'
+            ? algorithms.compressionAlgorithms
+            : detail.kind === 'recaller' ? algorithms.recallers : algorithms.extractors).find((algorithm) => algorithm.id === detail.id) || null
+        : null
+      const detailProvider = detail !== null && detail.kind === 'provider'
+        ? providerCatalog.find((entry) => entry.id === detail.id) || null
+        : null
+      const detailOpen = detailAlgorithm !== null || detailProvider !== null
+      const openDetail = (kind, id) => {
+        if (controlsBusy) return
+        setDetail({ kind, id })
+        setSelectionNotice(null)
+        setSelectionError(null)
+        setProviderNotice(null)
+        setProviderError(null)
+      }
+      const closeDetail = () => { setDetail(null) }
+
+      const select = (kind, id) => {
+        if (controlsBusy || effective[kind] === id) return
+        const setting = kind === 'compression'
+          ? 'compression.algorithmId'
+          : kind === 'recaller' ? 'memory.recallerId' : 'memory.extractorId'
+        const list = kind === 'compression'
+          ? algorithms.compressionAlgorithms
+          : kind === 'recaller' ? algorithms.recallers : algorithms.extractors
+        const picked = list.find((algorithm) => algorithm.id === id)
+        const target = { ...effective, [kind]: id }
+        setSelectionBusy(true)
+        setSelectionNotice(null)
+        setSelectionError(null)
+        setDraft(target)
+        void (async () => {
+          try {
+            await post(`/context-suite/api/config?setting=${setting}&value=${encodeURIComponent(id)}`)
+            await load()
+            if (alive.current) {
+              setDraft(null)
+              setSelectionNotice(`${t('saved')} · ${algorithmTitle(picked, lang)}`)
+            }
+          } catch (failure) {
+            if (alive.current) {
+              setDraft(null)
+              setSelectionError(errorText(failure))
+            }
+          } finally {
+            if (alive.current) setSelectionBusy(false)
+          }
+        })()
+      }
+
+      const restoreDefaults = async () => {
+        if (controlsBusy) return
+        const defaultId = (list) => {
+          const picked = defaultAlgorithm(list)
+          return picked ? picked.id : ''
+        }
+        const defaults = {
+          compression: defaultId(algorithms.compressionAlgorithms),
+          recaller: defaultId(algorithms.recallers),
+          extractor: defaultId(algorithms.extractors),
+        }
+        setSelectionBusy(true)
+        setSelectionNotice(null)
+        setSelectionError(null)
+        try {
+          if (algorithms.raw.compression !== '' && algorithms.raw.compression !== defaults.compression) {
+            await post(`/context-suite/api/config?setting=compression.algorithmId&value=${encodeURIComponent(defaults.compression)}`)
+          }
+          if (algorithms.raw.recaller !== '') {
+            await post('/context-suite/api/config?setting=memory.recallerId&value=')
+          }
+          if (algorithms.raw.extractor !== '') {
+            await post('/context-suite/api/config?setting=memory.extractorId&value=')
+          }
+          await load()
+          if (alive.current) {
+            setDraft(defaults)
+            setSelectionNotice(t('selectionRestored'))
+          }
+        } catch (failure) {
+          if (alive.current) setSelectionError(errorText(failure))
+        } finally {
+          if (alive.current) setSelectionBusy(false)
+        }
+      }
+
+      const toggleProvider = async (entry, enabled) => {
+        if (controlsBusy) return
+        setProviderBusy(entry.id)
+        setSelectionNotice(null)
+        setProviderNotice(null)
+        setProviderError(null)
+        try {
+          await post(`/context-suite/api/providers/toggle?id=${encodeURIComponent(entry.id)}&enabled=${enabled}`)
+          await load()
+          if (alive.current) {
+            setProviderNotice(`${t('saved')} · ${entry.title || entry.id}: ${enabled ? t('enabled') : t('disabled')}`)
+          }
+        } catch (failure) {
+          if (alive.current) setProviderError(errorText(failure))
+        } finally {
+          if (alive.current) setProviderBusy(null)
+        }
+      }
+
       const header = h(SurfaceHeader, {
         t,
         title: t('title'),
-        subtitle: t('subtitle'),
+        subtitle: detailOpen ? t('detailSubtitle') : t('selectionSubtitle'),
         version: data.version,
         at,
         loading,
         onRefresh: load,
         actions: [
           h('button', {
-            key: 'open-settings',
+            key: 'restore-defaults',
             type: 'button',
+            className: 'cs-btn',
             style: styles.button,
-            title: 'Ctrl+Alt+,',
-            onClick: () => {
-              try {
-                window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', code: 'Comma', ctrlKey: true, altKey: true, bubbles: true, cancelable: true }))
-              } catch {
-                /* the shortcut remains the documented fallback */
-              }
-            },
-          }, t('openSettings')),
+            'data-suite-restore-defaults': 'true',
+            disabled: controlsBusy || loading,
+            onClick: () => { void restoreDefaults() },
+          }, t('restoreDefaults')),
         ],
       })
-      if (selectedModel) {
-        return h('div', { style: styles.root },
-          header,
-          error !== null ? h(ErrorBanner, { error, t, onRetry: () => { void load() } }) : null,
-          h(CapabilityDetail, {
-            model: selectedModel,
-            t,
-            onBack: () => setSelected(null),
-            detailHref: selected !== null
-              ? `/context-suite/detail?view=overview&capability=${encodeURIComponent(selected)}`
-              : undefined,
-          }),
+      const compressionDefault = algorithmTitle(defaultAlgorithm(algorithms.compressionAlgorithms), lang)
+      const recallDefault = algorithmTitle(defaultAlgorithm(algorithms.recallers), lang)
+      const extractDefault = algorithmTitle(defaultAlgorithm(algorithms.extractors), lang)
+      const defaultFooter = lang === 'zh'
+        ? `默认 = 压缩 ${compressionDefault} / 记忆 ${recallDefault} / 提取 ${extractDefault} · 切换即自动保存，对应能力会重新加载。`
+        : `Defaults = compression ${compressionDefault} / memory ${recallDefault} / extraction ${extractDefault} · changes auto-save and reload the capability.`
+
+      if (detailOpen) {
+        return h('div', {
+          className: 'cs-ui-root cs-scroll-surface',
+          'data-suite-selection': 'true',
+          'data-suite-detail-mode': 'true',
+        },
+          h('div', { className: 'cs-page', style: styles.root },
+            header,
+            error !== null ? h(ErrorBanner, { error, t, onRetry: () => { void load() } }) : null,
+            detailProvider !== null
+              ? h(ProviderDetailView, {
+                  t,
+                  lang,
+                  entry: detailProvider,
+                  provider,
+                  onBack: closeDetail,
+                  post,
+                  load,
+                })
+              : h(AlgorithmDetailView, {
+                  t,
+                  lang,
+                  kind: detail.kind,
+                  algorithm: detailAlgorithm,
+                  selected: effective[detail.kind] === detailAlgorithm.id,
+                  data,
+                  onBack: closeDetail,
+                  post,
+                  load,
+                }),
+          ),
         )
       }
-      return h('div', { style: styles.root },
-        header,
-        error !== null ? h(ErrorBanner, { error, t, onRetry: () => { void load() } }) : null,
-        h(HealthCard, { t, services, features, conflicts, needsAttention }),
-        conflicts.length > 0
-          ? h('div', { style: styles.warn },
-              h('div', { style: { fontWeight: 600, color: styles.bad.color } }, t('conflicts')),
-              h('div', { style: styles.muted }, t('conflictHint')),
-              conflicts.map((hit, index) => h('div', { key: `${hit.active}-${index}`, style: styles.warningLine },
-                h('strong', null, hit.active), ` → ${hit.known}`, hit.reason ? ` — ${hit.reason}` : '',
-              )),
-            )
-          : null,
-        h('div', { style: styles.cardGrid },
-          models.map((model) => h(ContextCard, { key: model.id, model, t, onOpen: () => setSelected(model.id) })),
+
+      return h('div', { className: 'cs-ui-root cs-scroll-surface', 'data-suite-selection': 'true' },
+        h('div', { className: 'cs-page', style: styles.root },
+          header,
+          selectionError !== null
+            ? h('div', { style: styles.warningLine, role: 'alert' }, `${t('actionFailed')}: ${selectionError}`)
+            : selectionBusy
+              ? h('div', { style: styles.muted, role: 'status' }, t('saving'))
+              : selectionNotice !== null
+                ? h('div', { role: 'status', style: styles.noticeText }, selectionNotice)
+                : null,
+          error !== null ? h(ErrorBanner, { error, t, onRetry: () => { void load() } }) : null,
+
+          h(AlgorithmSection, {
+            t,
+            lang,
+            busy: controlsBusy,
+            title: t('algorithmsCompression'),
+            hint: t('compressionHint'),
+            name: 'context-suite-compression',
+            algorithms: algorithms.compressionAlgorithms,
+            value: effective.compression,
+            onSelect: (id) => select('compression', id),
+            onOpen: (id) => openDetail('compression', id),
+          }),
+          h('div', { className: 'cs-group-head' },
+            h('h2', { className: 'cs-group-title' }, t('memory')),
+          ),
+          h(AlgorithmSection, {
+            t,
+            lang,
+            busy: controlsBusy,
+            title: t('algorithmsRecall'),
+            hint: t('recallHint'),
+            name: 'context-suite-recaller',
+            algorithms: algorithms.recallers,
+            value: effective.recaller,
+            onSelect: (id) => select('recaller', id),
+            onOpen: (id) => openDetail('recaller', id),
+          }),
+          h(AlgorithmSection, {
+            t,
+            lang,
+            busy: controlsBusy,
+            title: t('algorithmsExtract'),
+            hint: t('extractHint'),
+            name: 'context-suite-extractor',
+            algorithms: algorithms.extractors,
+            value: effective.extractor,
+            onSelect: (id) => select('extractor', id),
+            onOpen: (id) => openDetail('extractor', id),
+          }),
+          h('div', { className: 'cs-foot', 'data-suite-defaults': 'true' }, defaultFooter),
+
+          h('section', { style: { ...styles.card, ...styles.sectionBlock }, 'data-suite-tools': 'true' },
+            h('div', { className: 'cs-section-head' },
+              h('h2', { className: 'cs-section-title' }, t('tools')),
+              h('span', { className: 'cs-section-hint' }, t('toolsHint')),
+            ),
+            providerNotice !== null ? h('div', { className: 'cs-notice', role: 'status' }, providerNotice) : null,
+            providerError !== null ? h('div', { className: 'cs-action-msg is-error', role: 'alert' }, `${t('actionFailed')}: ${providerError}`) : null,
+            provider === null
+              ? h('div', { style: styles.muted }, t('toolsUnavailable'))
+              : providerCatalog.length === 0
+                ? h('div', { style: styles.muted }, t('noTools'))
+                : h('div', { className: 'cs-cards', 'data-suite-provider-grid': 'true' }, providerCatalog.map((entry) => h(ProviderChoice, {
+                    key: entry.id,
+                    entry,
+                    busy: providerBusy === entry.id,
+                    disabled: controlsBusy,
+                    onToggle: (target, enabled) => { void toggleProvider(target, enabled) },
+                    onOpen: (target) => openDetail('provider', target.id),
+                    t,
+                    lang,
+                  }))),
+          ),
+
+          h('div', { className: 'cs-foot' }, t('selectionFoot')),
         ),
-        h('div', { style: styles.muted }, t('panelHint')),
       )
     }
 
@@ -1556,13 +2583,13 @@ window.__ModuleLoader__.load({
         setSelected(null)
       }, [sessionId])
       if (data === null && error !== null) {
-        return h('div', { style: styles.viewRoot },
+        return h('div', { className: 'cs-ui-root', style: styles.viewRoot },
           h('div', { style: styles.warningLine }, `${t('loadError')}: ${error}`),
           h('button', { type: 'button', style: styles.button, onClick: () => { void load() } }, t('retry')),
         )
       }
       if (data === null) {
-        return h('div', { style: styles.viewRoot }, h('div', { style: styles.muted }, t('loading')))
+        return h('div', { className: 'cs-ui-root', style: styles.viewRoot }, h('div', { style: styles.muted }, t('loading')))
       }
       const copy = async () => {
         try {
@@ -1587,7 +2614,7 @@ window.__ModuleLoader__.load({
           ),
         ],
       })
-      return h('div', { style: styles.viewRoot },
+      return h('div', { className: 'cs-ui-root', style: styles.viewRoot },
         header,
         error !== null ? h(ErrorBanner, { error, t, onRetry: () => { void load() } }) : null,
         selectedModel
@@ -1606,6 +2633,7 @@ window.__ModuleLoader__.load({
     }
 
     function apply(ctx) {
+      const locale = ctx.locale
       const t = ctx.locale.bind(NS)
       ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'context-suite: dictionaries')
       ctx.slots.inject('settings.section', () => ctx.slots.register({
@@ -1619,7 +2647,7 @@ window.__ModuleLoader__.load({
         name: 'main',
         key: 'context-suite',
         locale: NS,
-        inject: () => ({ t }),
+        inject: () => ({ t, locale }),
       }, ContextSuitePanel))
       ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
         name: 'sidebar.panellist',

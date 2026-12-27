@@ -1,11 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createContextCore } from '@morning-start/dsh-context-core'
 import {
   apply,
   CompressionAlgorithmRegistry,
   CompressionEngine,
+  FileCompressionBookmarkStore,
+  InMemoryCompressionBookmarkStore,
   createCompressNowTool,
+  createRestoreTool,
   createCompressionService,
   DEFAULT_COMPRESSION_POLICY,
   evaluateCompressionPolicy,
@@ -13,9 +19,12 @@ import {
   goalFailureConstraintAlgorithm,
   goalRecentDecisionsAlgorithm,
   modelSummaryAlgorithm,
+  recoverableCascadeAlgorithm,
+  structuredHandoffAlgorithm,
   observationMaskingAlgorithm,
   planSurfaceReplacement,
   readCompressionPolicy,
+  readCompressionServiceConfig,
   userConstraintFirstAlgorithm,
   windowDigestAlgorithm,
   toolOutputCompactAlgorithm,
@@ -119,6 +128,266 @@ test('model-summary uses the model port and falls back deterministically when un
   assert.match(failed.digest, /\[seq 2 · assistant\] Done\./)
 })
 
+test('structured-handoff keeps verbatim goal, constraint, failure and decision anchors without a model', async () => {
+  const input = [
+    { seq: 1, role: 'user', text: 'Ship the migration without breaking the API.' },
+    { seq: 2, role: 'tool', text: 'preface\nError: ENOENT missing file\n+ CategoryInfo : RemoteException\nDone.' },
+    { seq: 3, role: 'user', text: 'Do not change the public API.' },
+    { seq: 4, role: 'assistant', text: 'We decided to keep the existing schema.' },
+    { seq: 5, role: 'user', text: 'Please continue with step two.' },
+  ]
+  const result = await structuredHandoffAlgorithm.run({
+    sessionId: 's',
+    messages: input,
+    settings: { recentUserMessages: 1, budgetTokens: 1000 },
+  }, {})
+  assert.equal(result.meta.modelUsed, false)
+  assert.equal(result.meta.fallback, true)
+  assert.deepEqual(result.replacedSeqs, [1, 2, 3, 4, 5])
+  assert.match(result.digest, /\[seq 1 · goal\] Ship the migration/)
+  assert.match(result.digest, /\[seq 2 · failure\] Error: ENOENT missing file/)
+  assert.match(result.digest, /\[seq 3 · constraint\] Do not change the public API\./)
+  assert.match(result.digest, /\[seq 4 · decision\] We decided to keep/)
+  assert.match(result.digest, /\[seq 5 · user\] Please continue with step two\./)
+  assert.doesNotMatch(result.digest, /CategoryInfo|preface/)
+  assert.ok(result.meta.items.every((item) => item.quoted === true))
+})
+
+test('structured-handoff validates model items against real messages and never trusts quoted=true blindly', async () => {
+  const input = [
+    { seq: 1, role: 'user', text: 'Migrate the storage layer.' },
+    { seq: 2, role: 'assistant', text: 'We chose SQLite for the local cache.' },
+    { seq: 3, role: 'tool', text: 'Error: disk full' },
+  ]
+  let prompt
+  const result = await structuredHandoffAlgorithm.run({
+    sessionId: 's',
+    messages: input,
+    settings: { budgetTokens: 1000 },
+  }, {
+    model: {
+      complete: async (candidate) => {
+        prompt = candidate
+        return JSON.stringify([
+          { seq: 2, role: 'decision', text: 'SQLite for the local cache', quoted: true, reason: 'not-a-substring' },
+          { seq: 1, role: 'unverified', text: 'Need to verify migration cost', quoted: false },
+          { seq: 99, role: 'decision', text: 'fabricated seq' },
+          { seq: 2, role: 'unknown', text: 'bad role' },
+        ])
+      },
+    },
+  })
+  assert.equal(result.meta.modelUsed, true)
+  assert.equal(result.meta.fallback, false)
+  assert.equal(result.meta.modelItems, 2)
+  assert.match(prompt.user, /\[seq 1 \| user\] Migrate the storage layer\./)
+  const quoted = result.meta.items.find((item) => item.text === 'SQLite for the local cache')
+  const summary = result.meta.items.find((item) => item.text === 'Need to verify migration cost')
+  assert.equal(quoted?.quoted, true)
+  assert.equal(summary?.quoted, false)
+  assert.doesNotMatch(result.digest, /fabricated seq|bad role/)
+  assert.match(result.digest, /structured-handoff\] kept/)
+})
+
+test('structured-handoff falls back to anchors on bad model output, model failure, or modelItems=false', async () => {
+  const input = [
+    { seq: 1, role: 'user', text: 'Keep the API stable.' },
+    { seq: 2, role: 'assistant', text: 'Done.' },
+  ]
+  const malformed = await structuredHandoffAlgorithm.run(
+    { sessionId: 's', messages: input },
+    { model: { complete: async () => 'not json' } },
+  )
+  assert.equal(malformed.meta.modelUsed, false)
+  assert.equal(malformed.meta.fallback, true)
+  assert.equal(malformed.meta.modelError, 'model-output-not-json')
+  assert.match(malformed.digest, /\[seq 1 · goal\] Keep the API stable\./)
+
+  let calls = 0
+  const disabled = await structuredHandoffAlgorithm.run(
+    { sessionId: 's', messages: input, settings: { modelItems: false } },
+    { model: { complete: async () => { calls += 1; return '[]' } } },
+  )
+  assert.equal(calls, 0)
+  assert.equal(disabled.meta.fallback, true)
+  assert.match(disabled.digest, /\[seq 2 · decision\] Done\./)
+
+  const failed = await structuredHandoffAlgorithm.run(
+    { sessionId: 's', messages: input },
+    { model: { complete: async () => { throw new Error('model down') } } },
+  )
+  assert.equal(failed.meta.fallback, true)
+  assert.match(failed.meta.modelError, /model down/)
+  assert.match(failed.digest, /\[seq 1 · goal\]/)
+})
+
+test('recoverable-cascade masks old tools into bookmarks and keeps readable anchors and recent tool lines', async () => {
+  const input = [
+    { seq: 1, role: 'user', text: 'Migrate the storage layer. Must keep the public API stable.' },
+    { seq: 2, role: 'tool', text: 'search results: old-file.ts matched migration notes' },
+    { seq: 3, role: 'assistant', text: 'We already decided to use SQLite.' },
+    { seq: 4, role: 'tool', text: 'Error: tests failed in migration.test.ts\nexit code 1\npassed 5 tests' },
+    { seq: 5, role: 'assistant', text: 'Next we will migrate the reader.' },
+    { seq: 6, role: 'user', text: 'Please continue and finish the migration.' },
+  ]
+  const settings = {
+    keepRecentToolEvents: 1,
+    maxLinesPerRecentEvent: 2,
+    recentUserMessages: 1,
+    recentDecisions: 1,
+    maxBookmarks: 4,
+    budgetTokens: 1000,
+  }
+  const result = await recoverableCascadeAlgorithm.run({ sessionId: 's', messages: input, settings })
+  assert.deepEqual(result.replacedSeqs, [1, 2, 3, 4, 5, 6])
+  assert.match(result.digest, /\[seq 1 · goal\] Migrate the storage layer\./)
+  assert.match(result.digest, /\[seq 1 · constraint\] Migrate the storage layer\. Must keep the public API stable\./)
+  assert.match(result.digest, /\[seq 5 · decision\] Next we will migrate the reader\./)
+  assert.match(result.digest, /\[seq 6 · user\] Please continue and finish the migration\./)
+  assert.match(result.digest, /\[seq 4 · failure\] Error: tests failed in migration\.test\.ts/)
+  assert.match(result.digest, /\[bookmarks\] .*p2\.s=2/)
+  assert.ok(result.meta.tokensEstimate <= 1000)
+  assert.equal(result.meta.stats.cascade.stage0MaskedTools, 1)
+  assert.equal(result.meta.stats.cascade.stage1FoldedAssistants, 1)
+  assert.equal(result.meta.stats.bookmarks, result.meta.bookmarks.length)
+  assert.ok(result.meta.bookmarks.every((bookmark) => input.some((message) => message.seq === bookmark.seq)))
+  assert.ok(result.meta.bookmarks.some((bookmark) => bookmark.seq === 2 && bookmark.kind === 's'))
+  assert.ok(result.meta.bookmarks.some((bookmark) => bookmark.seq === 3 && bookmark.kind === 'a'))
+
+  const capped = await recoverableCascadeAlgorithm.run({
+    sessionId: 's',
+    messages: input,
+    settings: { ...settings, maxBookmarks: 1 },
+  })
+  assert.equal(capped.meta.bookmarks.length, 1)
+})
+
+test('file bookmark store round-trips original texts across instances', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-compression-bookmarks-'))
+  try {
+    const file = join(dir, 'bookmarks.json')
+    const first = new FileCompressionBookmarkStore(file)
+    assert.equal(first.save('session-a', [{
+      seq: 7,
+      role: 'tool',
+      text: 'full original tool output',
+      bookmark: 'p7.t',
+      capturedAt: 1234,
+    }]), true)
+    const second = new FileCompressionBookmarkStore(file)
+    assert.deepEqual(second.restore('session-a', 7), {
+      seq: 7,
+      role: 'tool',
+      text: 'full original tool output',
+      bookmark: 'p7.t',
+      capturedAt: 1234,
+    })
+    assert.equal(second.restore('other-session', 7), null)
+    assert.equal(second.restore('session-a', 8), null)
+    assert.equal(second.list('session-a').length, 1)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('successful recoverable-cascade compression persists bookmark sources and restoreBookmark returns the original text', async () => {
+  const store = new InMemoryCompressionBookmarkStore()
+  const service = createCompressionService({
+    core: createContextCore(),
+    bookmarkStore: store,
+    now: () => 1000,
+    config: {
+      policy: { enabled: true, triggerRatio: 0.1, cooldownMs: 60_000, targetRatio: 0.5 },
+      algorithmId: 'recoverable-cascade',
+      algorithmSettingsById: {
+        'recoverable-cascade': {
+          keepRecentToolEvents: 1,
+          recentDecisions: 1,
+          recentUserMessages: 1,
+          budgetTokens: 2000,
+          maxBookmarks: 10,
+        },
+      },
+      minNetSavingTokens: 0,
+      minNetSavingRatio: 0,
+      keepRecentTurns: 1,
+    },
+  })
+  const { session } = fakeRcSession()
+  const outcome = await service.autoCompressSession({
+    sessionId: 'rc-session',
+    session,
+    usage: { promptTokens: 9000, windowTokens: 10000 },
+  })
+  assert.equal(outcome.ok, true)
+  assert.equal(outcome.algorithm, 'recoverable-cascade')
+  const restoredTool = service.restoreBookmark('rc-session', 2)
+  assert.equal(restoredTool?.seq, 2)
+  assert.equal(restoredTool?.role, 'tool')
+  assert.equal(restoredTool?.bookmark, 'p2.s')
+  assert.match(restoredTool?.text ?? '', /^search results: old-file\.ts/)
+  assert.ok(store.list('rc-session').some((record) => record.seq === 1 && record.role === 'assistant'))
+  assert.ok(store.list('rc-session').some((record) => record.seq === 4 && record.role === 'tool'))
+  assert.equal(service.restoreBookmark('rc-session', 999), null)
+})
+
+test('failed recoverable-cascade compression does not persist bookmarks', async () => {
+  const store = new InMemoryCompressionBookmarkStore()
+  const service = createCompressionService({
+    core: createContextCore(),
+    bookmarkStore: store,
+    now: () => 1000,
+    config: {
+      policy: { enabled: true, triggerRatio: 0.1, cooldownMs: 60_000, targetRatio: 0.5 },
+      algorithmId: 'recoverable-cascade',
+      algorithmSettingsById: { 'recoverable-cascade': { keepRecentToolEvents: 1, recentDecisions: 1, budgetTokens: 2000 } },
+      minNetSavingTokens: 1_000_000,
+      minNetSavingRatio: 0,
+      keepRecentTurns: 1,
+    },
+  })
+  const { session, appends } = fakeRcSession()
+  const outcome = await service.autoCompressSession({
+    sessionId: 'rc-failed',
+    session,
+    usage: { promptTokens: 9000, windowTokens: 10000 },
+  })
+  assert.equal(outcome.ok, false)
+  assert.equal(outcome.reason, 'not-enough-net-saving')
+  assert.equal(appends.length, 0)
+  assert.deepEqual(store.list('rc-failed'), [])
+  assert.equal(service.restoreBookmark('rc-failed', 2), null)
+})
+
+test('context_restore tool returns persisted source by seq or bookmark and reports precise failures', async () => {
+  const store = new InMemoryCompressionBookmarkStore()
+  store.save('restore-session', [{
+    seq: 7,
+    role: 'tool',
+    text: 'full original tool output',
+    bookmark: 'p7.t',
+    capturedAt: 1,
+  }])
+  const service = createCompressionService({ core: createContextCore(), bookmarkStore: store })
+  const tool = createRestoreTool(service)
+  const exec = { agent: { id: 'restore-session', session: { id: 'restore-session' } } }
+  assert.deepEqual(await tool.execute({ seq: 7 }, exec), {
+    ok: true,
+    seq: 7,
+    role: 'tool',
+    bookmark: 'p7.t',
+    text: 'full original tool output',
+  })
+  assert.equal((await tool.execute({ bookmark: 'p7.t' }, exec)).text, 'full original tool output')
+  assert.equal((await tool.execute({ seq: 7, bookmark: 'p7.t' }, exec)).ok, true)
+  assert.deepEqual(await tool.execute({ seq: 8 }, exec), { ok: false, reason: 'not-found', seq: 8 })
+  assert.deepEqual(await tool.execute({ seq: 7 }, {}), { ok: false, reason: 'no-session' })
+  assert.deepEqual(await tool.execute({}, exec), { ok: false, reason: 'missing-seq' })
+  assert.deepEqual(await tool.execute({ seq: -1 }, exec), { ok: false, reason: 'invalid-seq' })
+  assert.deepEqual(await tool.execute({ bookmark: 'nope' }, exec), { ok: false, reason: 'invalid-bookmark' })
+  assert.deepEqual(await tool.execute({ seq: 8, bookmark: 'p7.t' }, exec), { ok: false, reason: 'bookmark-seq-mismatch' })
+})
+
 test('compression service forwards ports to model-summary', async () => {
   const core = createContextCore()
   const service = createCompressionService({
@@ -159,6 +428,19 @@ test('registry validates, rejects duplicate ids, selects preferred or first', ()
   assert.deepEqual(registry.summaries().map((s) => s.id), ['window-digest', 'custom'])
 })
 
+test('lifecycle metadata reaches summaries and recommended wins the default slot', () => {
+  const registry = new CompressionAlgorithmRegistry()
+  registry.register(windowDigestAlgorithm)
+  registry.register(goalFailureConstraintAlgorithm)
+  const summaries = registry.summaries()
+  assert.equal(summaries.find((algorithm) => algorithm.id === 'window-digest')?.lifecycle?.stage, 'stable')
+  assert.equal(summaries.find((algorithm) => algorithm.id === 'goal-failure-constraint')?.lifecycle?.stage, 'recommended')
+  assert.equal(summaries.find((algorithm) => algorithm.id === 'goal-failure-constraint')?.lifecycle?.note.length > 0, true)
+  assert.equal(registry.select('window-digest')?.id, 'window-digest')
+  assert.equal(registry.select('missing')?.id, 'goal-failure-constraint')
+  assert.equal(registry.select()?.id, 'goal-failure-constraint')
+})
+
 test('engine: success, empty digest, unknown seqs and the automatic plan', async () => {
   const registry = new CompressionAlgorithmRegistry()
   registry.register(windowDigestAlgorithm)
@@ -195,7 +477,7 @@ test('engine: success, empty digest, unknown seqs and the automatic plan', async
 test('service registers built-ins, claims the compression writer, and the plugin row provides the service', () => {
   const core = createContextCore()
   const service = createCompressionService({ core })
-  assert.deepEqual(service.listAlgorithms().map((a) => a.id), ['window-digest', 'user-constraint-first', 'failure-first-extractive', 'tool-output-compact', 'observation-masking', 'goal-and-recent-decisions', 'goal-failure-constraint', 'model-summary'])
+  assert.deepEqual(service.listAlgorithms().map((a) => a.id), ['window-digest', 'user-constraint-first', 'failure-first-extractive', 'tool-output-compact', 'observation-masking', 'goal-and-recent-decisions', 'goal-failure-constraint', 'model-summary', 'structured-handoff', 'recoverable-cascade'])
   const claim = service.claimWriter('s1')
   assert.equal(claim.ok, true)
   const conflict = core.writers.acquire('compression', 'another-plugin', { sessionId: 's1' })
@@ -212,6 +494,18 @@ test('service registers built-ins, claims the compression writer, and the plugin
   const provided = services.get('contextCompression')
   assert.ok(provided)
   assert.equal(provided.policy.triggerRatio, 0.5)
+})
+
+test('compression summaries expose settings schemas and per-algorithm override maps', () => {
+  const registry = new CompressionAlgorithmRegistry()
+  registry.register(goalFailureConstraintAlgorithm)
+  const summary = registry.summaries()[0]
+  assert.equal(summary?.settings?.fields?.maxQuoteChars?.type, 'number')
+  assert.equal(summary?.settings?.fields?.maxQuoteChars?.default, 200)
+  const config = readCompressionServiceConfig({
+    algorithmSettingsById: { 'goal-failure-constraint': { maxQuoteChars: 180 } },
+  })
+  assert.deepEqual(config.algorithmSettingsById['goal-failure-constraint'], { maxQuoteChars: 180 })
 })
 
 function fakeSession() {
@@ -238,6 +532,63 @@ function fakeSession() {
   }
 }
 
+function fakeRcSession() {
+  const nodes = [0, 1, 2, 3, 4, 5, 6]
+  const text = (label) => `${label} `.repeat(40).trim()
+  const events = new Map([
+    [0, { type: 'user/message', seq: 0, data: { role: 'user', content: [{ type: 'text', text: text('goal migrate storage') }], source: { kind: 'user' } } }],
+    [1, { type: 'assistant/message', seq: 1, data: { message: { role: 'assistant', content: [{ type: 'text', text: text('older assistant decision') }, { type: 'tool-call', id: 'call-old', name: 'search', arguments: {} }] } } }],
+    [2, { type: 'tool/result', seq: 2, data: { message: { role: 'tool', content: [{ type: 'text', text: `search results: old-file.ts matched migration notes ${text('old tool')}` }] } } }],
+    [3, { type: 'assistant/message', seq: 3, data: { message: { role: 'assistant', content: [{ type: 'text', text: text('recent assistant decision') }, { type: 'tool-call', id: 'call-recent', name: 'test', arguments: {} }] } } }],
+    [4, { type: 'tool/result', seq: 4, data: { message: { role: 'tool', content: [{ type: 'text', text: `Error: tests failed in migration.test.ts\n${text('recent tool')}` }] } } }],
+    [5, { type: 'user/message', seq: 5, data: { role: 'user', content: [{ type: 'text', text: text('recent user request') }], source: { kind: 'user' } } }],
+    [6, { type: 'assistant/message', seq: 6, data: { message: { role: 'assistant', content: [{ type: 'text', text: text('tail reply') }] } } }],
+  ])
+  const appends = []
+  return {
+    appends,
+    session: {
+      id: 'rc',
+      surface: { nodes },
+      eventAt: (seq) => events.get(seq),
+      append: (type, message, options) => {
+        appends.push({ type, message, options })
+      },
+    },
+  }
+}
+
+test('per-algorithm compression settings apply at runtime', async () => {
+  const baseConfig = {
+    policy: { enabled: true, triggerRatio: 0.1, cooldownMs: 60_000, targetRatio: 0.5 },
+    minNetSavingTokens: 0,
+    minNetSavingRatio: 0,
+    keepRecentTurns: 1,
+  }
+  const digestFor = async (algorithmSettingsById) => {
+    const service = createCompressionService({
+      core: createContextCore(),
+      now: () => 1000,
+      config: { ...baseConfig, ...(algorithmSettingsById ? { algorithmSettingsById } : {}) },
+    })
+    const { session, appends } = fakeSession()
+    const outcome = await service.autoCompressSession({
+      sessionId: 's1',
+      session,
+      usage: { promptTokens: 9000, windowTokens: 10000 },
+    })
+    assert.equal(outcome.ok, true)
+    return { digest: appends[0].message.content[0].text, config: service.status().config }
+  }
+
+  const defaults = await digestFor(undefined)
+  assert.match(defaults.digest, /\[seq 2 · user\]/)
+  const overridden = await digestFor({ 'goal-failure-constraint': { recentUserMessages: 0 } })
+  assert.doesNotMatch(overridden.digest, /\[seq 2 · user\]/)
+  assert.match(overridden.digest, /kept 1 item/)
+  assert.deepEqual(overridden.config.algorithmSettingsById['goal-failure-constraint'], { recentUserMessages: 0 })
+})
+
 test('auto compression digests the planned range and replaces it in place with cooldown', async () => {
   const core = createContextCore()
   const service = createCompressionService({
@@ -254,7 +605,7 @@ test('auto compression digests the planned range and replaces it in place with c
   const first = await service.autoCompressSession({ sessionId: 's1', session, usage: { promptTokens: 9000, windowTokens: 10000 } })
   assert.equal(first.ok, true)
   assert.equal(first.reason, 'compressed')
-  assert.equal(first.algorithm, 'window-digest')
+  assert.equal(first.algorithm, 'goal-failure-constraint')
   assert.deepEqual(first.replacedSeqs, [0, 1, 2, 3])
   assert.equal(appends.length, 1)
   const call = appends[0]
@@ -264,7 +615,7 @@ test('auto compression digests the planned range and replaces it in place with c
   assert.match(call.message.id, /^digest-/)
   assert.deepEqual(call.options.surfaceOp, { op: 'replace', startSeq: 0, endSeq: 3 })
   assert.deepEqual(call.options.sourceEventSeqs, [0, 1, 2, 3])
-  assert.match(call.message.content[0].text, /window-digest/)
+  assert.match(call.message.content[0].text, /goal-failure-constraint/)
 
   const second = await service.autoCompressSession({ sessionId: 's1', session, usage: { promptTokens: 9000, windowTokens: 10000 } })
   assert.equal(second.ok, false)
@@ -352,7 +703,7 @@ test('compress tool waits for a tools service that activates after the row', () 
   apply(ctx, {})
   services.set('tools', { register: (tool) => { tools.push(tool) } })
   for (const callback of deferred) callback({ get: (name) => services.get(name), provide: (name, value) => services.set(name, value) })
-  assert.deepEqual(tools.map((tool) => tool.name), ['context_compress_now'])
+  assert.deepEqual(tools.map((tool) => tool.name), ['context_compress_now', 'context_restore'])
 })
 
 test('compression service dispose releases its phase so a replacement row can register', () => {

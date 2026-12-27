@@ -4,7 +4,7 @@
 
 | 领域 | 之前已迁移 | 本轮新增（样例） | 验证 | 仍未迁移 |
 |---|---|---|---|---|
-| 压缩 | `window-digest` 确定性折叠 | `user-constraint-first`（forge UCF 的 SDK 适配）；`failure-first-extractive`（forge FFE 的消息级适配）；`tool-output-compact`（forge TOC 的消息级适配）；`observation-masking`（forge OM 的消息级适配）；`goal-and-recent-decisions`（forge GRD）；`goal-failure-constraint`（forge GFC 的消息级适配）；`model-summary`（forge structured/hierarchical model-summary 族的简化模型摘要 + 确定性回退） | 压缩包测试 21 项；UCF 预算/角色过滤；FFE/GFC 错误行优先/最近用户消息/样板行过滤；TOC 长工具输出关键行；OM 旧工具输出掩码/锚点；GRD 初始目标/最近助手决定；模型端口成功/缺失/失败回退；`compression:auto` 经 `contextCore.applyPreStep` 触发并追加 replace digest | self-governing-context、structured-handoff、hierarchical tree、recoverable-cascade 等 |
+| 压缩 | `window-digest` 确定性折叠 | `user-constraint-first`（forge UCF 的 SDK 适配）；`failure-first-extractive`（forge FFE 的消息级适配）；`tool-output-compact`（forge TOC 的消息级适配）；`observation-masking`（forge OM 的消息级适配）；`goal-and-recent-decisions`（forge GRD）；`goal-failure-constraint`（forge GFC 的消息级适配）；`model-summary`（forge structured/hierarchical model-summary 族的简化模型摘要 + 确定性回退）；`structured-handoff`（SHS 的消息级迁移，逐字锚点 + 可选模型项 + fallback；见 0011）；`recoverable-cascade`（RC 的消息级迁移 + bookmark 持久化 + `context_restore`；见 0012） | 压缩包测试 32 项（含 SHS 3 项、RC/restore 5 项）；UCF 预算/角色过滤；FFE/GFC 错误行优先/最近用户消息/样板行过滤；TOC 长工具输出关键行；OM 旧工具输出掩码/锚点；GRD 初始目标/最近助手决定；模型端口成功/缺失/失败回退；`compression:auto` 经 `contextCore.applyPreStep` 触发并追加 replace digest | self-governing-context、self-governing-context-model、hierarchical tree、recoverable-cascade 等 |
 | 记忆 | `ruled-extractor`、`lexical-recall` | `user-constraint-extractive`（forge UCE）；`user-model-evidence-extraction`（forge MEE）；`rule-recency-recall`（forge RPR 的 claim 时间戳适配）；`evidence-consensus-recall`（forge ECR）；`hybrid-recall`（forge HR 的可用信号子集）；`intent-aware-recall`（forge IAR）；`tiered-verified-recall`（forge TVR 的验证标记）；`graph-anchored-recall`（forge GAR）；Host model port 与 service ports 接线；MEE 自动提取输入加入 assistant 与 tool call/result | 记忆包测试 24 项；问句/引用过滤；quote 必须来自引用消息；模型输出校验；RPR 排除 antipattern、新近优先；ECR 多出处/语义状态加权；HR 路径实体召回；IAR 意图重排；TVR 缺失实体/candidate 标记；GAR 图锚定与无图回退；`RecallHit.signals/intentSignals/verification` 与 `RecallRequest.graph` 契约；MEE turn-stopping 事件输入测试；自动召回按配置 scope/limit/priority 注入 | Hybrid 的 embedding/rerank/链接传播信号；TVR 的宿主原文证据取回；reconcile/consolidate 等写侧流程 |
 | Provider | MCP 驱动、内置清单、空闲回收；上一轮的 skills 驱动（SKILL.md / 已存在技能名） | 启动时机修正：激活与 `agent/created` 不再挂载 MCP，仅在 `agent/pre-step` 的 enter 决策懒启动；被拒绝步骤不启动；定时 `idleSweep` 回收 | provider 测试 12 项；新增 boot 不挂载、拒绝步骤不挂载断言；沙盒 headless skills E2E 已通过 | 旧工程的 tools.deny / 会话级工具管线、bootstrap、direct runtime 等细节 |
 | 工具输出 | Hook 截断、Context Mode 外置 | 新增 `tool-output-sdk`：单结果 interceptor 契约/校验/失败隔离包装；运行时管线改为复用 SDK 类型与运行包装 | tool-output-sdk 测试 4 项；tool-output 测试 11 项 | lighten context-mode 的会话级工具管线与其余 hook 行为 |
@@ -14,7 +14,7 @@
 ## 本轮适配判断
 
 - **压缩**：算法层不需要改 SDK 契约即可接入；`model-summary` 走已有 `CompressionPorts.model`，服务层新增 ports 透传，插件层用 Host model port。旧算法直接读事件对象的部分（如 `source.kind`、provider state、restore slot）需要宿主适配，不能原样复制。
-- **记忆**：`ExtractionRequest` 只带 seq/role/text，UCE/MEE 的说法与校验可完整保留；MEE 的自动触发现已通过 `conversationMessagesFromEvents` 纳入真实用户、助手消息与工具调用/结果，并跳过注入 user 与 digest；默认 ruled extractor 仍只从用户消息提取。
+- **记忆**：`ExtractionRequest` 只带 seq/role/text，UCE/MEE 的说法与校验可完整保留；MEE 的自动触发现已通过 `conversationMessagesFromEvents` 纳入真实用户、助手消息与工具调用/结果，并跳过注入 user 与 digest；ruled extractor 仍只从用户消息提取。未指定时默认提取先后为 ruled-extractor（早期）→ user-constraint-extractive（0007 推荐档）。
 - **模型调用**：本轮用 Host `llm.stream` + `agentDefaultModel` 的端口适配器，并用伪模型端口做单测；没有声称已在真实模型下跑过压缩/提取质量评测。
 - **Provider/工具输出**：本轮不硬搬旧工程的大块管线；它们需要先确定宿主级能力边界，再按同样的小切片迁移。
 
@@ -24,3 +24,49 @@
 - `/context-suite/api/session` 返回 usage、compression、memory、provider、toolOutput 五段；测试会话无用量记录（`usage: null`），记忆 `claimCount: 3`、`algorithmCount: 10`，压缩 `window-digest`、`runs: 0`，工具输出 `hookEnabled: true`、`stats` 为 0。
 - 桌面 1280px 设置详情、侧边栏四卡、会话 tab 五卡与独立详情页均可加载；配置写入/恢复：`compression.triggerRatio 0.35→0.36→0.35`、`memory.recallPriority 20→21→20`、`provider.idleMs 300000→300001→300000`、`toolOutput.truncateMode head-tail→tail→head-tail`。
 - 移动端 UI 专项按用户要求后置；未做移动端新增适配。
+
+## UI 职责拆分与视觉完成度（2026-12-26 晚）
+
+- [0005](design/0005-ui-ia-role-split.md)：左侧 `Context Suite` 改为选择面（18 张算法单选卡 + 7 个内置 Provider 开关），设置页只留配置，会话 `Context` tab 继续只读本会话运行详情；`/api/overview` 增加 `provider.catalog`，新增 `/api/providers/toggle` 白名单写接口。
+- [0006](design/0006-ui-visual-finish.md)：按 `dsh-context-forge` 的算法卡补中文标题/简介/标签、等宽 id、`默认` / `✓ 当前使用` 徽标、蓝边选中与分区层级；Provider 与设置布尔项统一为 `role=switch` + `aria-checked`；保存/错误提示贴按钮；选择面自带 `height:100%; overflow-y:auto` 滚动层，修复左侧栏滚轮无法滑动。接口与职责边界不变。
+- 验证：全量 build / typecheck / 108 项测试通过；`dsh_plugin_check` 0 fail（2 既有 warn）；`dsh_project_check packages/context-suite` 11 pass；沙盒 3101 CDP 真实点击 `.cs-cards` 18 卡、7 Provider、保存/恢复默认、`context7` 启停、设置开关 `true→false→true`，`Runtime.exceptionThrown` 为空；浅色/深色截图人工查看通过。
+
+## 算法生命周期与推荐默认（2026-12-26 深夜）
+
+- [0007](design/0007-algorithm-lifecycle.md)：按用户设计补回 `recommended / stable / experimental / deprecated / retired` 五态；两个 SDK 增可选 `lifecycle: { stage, since, replacedBy?, removeAfter?, note? }` 及校验，18 个内置算法写入档位（推荐 3 / 稳定 7 / 实验 2 / 弃用 6），summary 透传。
+- 默认规则改为 `recommended → stable → experimental → 其他可用 → 首个`；未指定或恢复默认 = 压缩 GFC / 记忆 HR / 提取 UCE，显式保存的旧 id 仍优先。客户端选择面显示生命周期徽标、按档排序，弃用进 `details` 兼容组并在当前选中时展开；页脚列出真实默认。
+- 验证：build / typecheck / 112 项测试通过；`dsh_plugin_check` 0 fail（2 既有 warn）；`dsh_project_check` 11 pass；重启 3101 沙盒后 CDP：18 个 lifecycle badge、两个「弃用（兼容）3 个」、默认/恢复默认 GFC+HR+UCE、选 lexical 保存并恢复、wheel scrollTop 500、Provider/setting 开关回读一致、`Runtime.exceptionThrown` 为空。
+
+## 选择自动保存与页头恢复默认（2026-12-26 晚）
+
+- [0008](design/0008-auto-save-selection.md)：左侧选择面取消「保存选择」按钮与草稿/未保存状态；点击算法卡片即 POST 单个配置项并重读 overview，页头下方显示「保存中…」/「已保存 · <算法名>」；失败回滚并显示 `操作失败`；写入期间算法 radio、恢复默认按钮、Provider 开关统一禁用，避免并发 reload 竞态。
+- 「恢复默认设置」按钮移到页头右上、刷新左侧，保持推荐档批量写回与页头提示；副标题/页脚改为「切换即自动保存」。
+- 验证：build / typecheck / 112 项测试通过；plugin check 0 fail（2 既有 warn）、project check 11 pass；沙盒 CDP `saveButtons:0`、右上恢复按钮、点 lexical 自动保存并回读 `recallerId=lexical-recall`、恢复默认 GFC+HR+UCE、注入保存失败后回滚与 alert、恢复后 Provider/setting/wheel 正常、`Runtime.exceptionThrown` 为空；浅深截图重拍。
+
+## 卡片分区与详情页（2026-12-26 晚）
+
+- [0009](design/0009-card-select-detail.md)：按 forge 的 `AlgorithmCard` 重做左侧卡片——算法卡与 Provider 卡统一「上半区选择 / 下半区简介 + 点开查看详情 ›」。算法上半为 radio 单选（保留生命周期、标签、弃用提示与自动保存），Provider 上半改为 checkbox 多选（`MCP 工具` 等标签 + scope），原 Provider switch 从卡片移除（设置页 switch 保留）。
+- 详情在当前左侧面板进入/返回：算法详情展示标题/id/生命周期/tags/简介/版本 + 已可写的相关全局配置（压缩策略、召回策略、提取开关与默认范围）；Provider 详情展示 scope/version/runtime/状态/lastError + 全局 `idleMs`。配置走既有接口并回读；逐算法专属参数仍未接入（明确标注）。
+- 验证：build/typecheck/112 tests 通过；plugin check 0 fail（2 既有 warn）；project check 11 pass；沙盒 CDP：18 个算法选择区 + 18 个详情入口、7 个 Provider checkbox + 7 个详情入口；点选择区自动保存不打开详情，点详情进入/保存/返回正常；Provider 顶部 checkbox `false→true→false`、状态回读正常；自动保存失败回滚、滚轮 `scrollTop 500`、设置页 4 switch 回读一致、`Runtime.exceptionThrown` 为空。
+
+## 逐算法设置接入（2026-12-27）
+
+- [0010](design/0010-per-algorithm-settings.md)：补上 0009 标注的逐算法 SDK 参数边界。compression/memory 的算法 summary 透出 `settings` schema；新增按 id 存储的 `algorithmSettingsById`（compression）、`recallerSettingsById` / `extractorSettingsById`（memory），运行时使用对应算法的 override（memory 与显式 settings 合并，显式优先）。
+- 新接口 `POST /context-suite/api/algorithm-setting?kind=…&id=…&field=…&value=…`，按 summary schema 校验 number/boolean/string：值等于 default 即删除 override，`reset=true` 清空该算法 entry；非法 kind/id/field/range 走 400/404。
+- 算法详情新增「这个算法的设置」：按 schema 生成 number / boolean / string 字段（中文字段映射），逐字段保存，底部「恢复此算法默认值」在无 override 时 disabled；保存消息与下方「相关配置（全局）」分区显示。全局配置与 Provider 详情 idleMs 保留。
+- 验证：build/typecheck/115 tests 通过；plugin check 0 fail（2 既有 warn）；project check 11 pass；沙盒 CDP：GFC `maxQuoteChars` 200→180 保存回读、恢复 200 entry 清空；HR `evidenceWeight` .3→.35→.3；UCE per-alg 2 个字段；API save/reset 200、非法值/未知 field/kind 400；既有自动保存/失败回滚/Provider 多选/设置页/滚动/生命周期回归，`Runtime.exceptionThrown=[]`。
+
+## 迁移 structured-handoff（2026-12-27）
+
+- [0011](design/0011-structured-handoff.md)：从 forge 迁入 SHS 的 message-level 版本（`structured-handoff`，experimental）。无需 session state/bookmark restore，复用现有 `CompressionPorts.model`：确定性 goal / constraint / failure / decision / user 逐字锚点 + 可选模型 JSON 概括句（quote 必须为原消息子串才保留 true）；模型不可用/非 JSON/异常/modelItems=false 退回纯锚点；按 role rank + token 预算裁剪。
+- 新 schema（5 项）自动进入 0010 详情表单；中文 UI 元数据补充。默认仍为 GFC/HR/UCE；压缩内置算法 8→9、总算法 18→19，实验组 2→3。
+- 验证：build / typecheck / **118 tests** 通过；plugin/project checks 通过；沙盒 CDP：`cards=19`、实验组 3，SHS 卡/详情正常，per-alg 4 number + 1 boolean，`modelItems true→false` 保存回读 `algorithmSettingsById.structured-handoff.modelItems=false`，reset 回 true；既有 GFC/HR/UCE、自动保存、失败回滚、Provider 多选、设置页与滚轮回归，`Runtime.exceptionThrown=[]`。
+- 仍未迁移：HS（session state 摘要树/重注入）、SGC/SGCM、memory embedding/rerank/consolidate、Provider direct runtime/tools.deny、lighten 会话级工具管线等。
+
+## 迁移 recoverable-cascade + context_restore（2026-12-27）
+
+- [0012](design/0012-recoverable-cascade.md)：从 forge 迁入 RC 的 message-level 版本（`recoverable-cascade`，experimental，deterministic）。旧工具 / 最近工具关键行 / 更早助手按 Stage 0/1/2 处理；goal/constraint/failure/user/decision 锚点 + `[bookmarks] p<seq>.<kind>=<seq>`；7 项 settings（含 `budgetTokens`），无模型调用。
+- 新增 `FileCompressionBookmarkStore`（`<DSH_HOME>/context-suite/compression/bookmarks.json`）与 service `restoreBookmark(sessionId, seq)`；仅在 surface 替换成功后持久化被 bookmark 的完整原文，失败 / 净节省不足不落盘；原文不进 digest。
+- 新增 `context_restore` 工具（seq 或 bookmark id；只读/幂等），返回 `{ok,seq,role,bookmark,text}`；失败 envelope 含 missing-seq / invalid-seq / invalid-bookmark / bookmark-seq-mismatch / no-session / not-found。
+- 验证：build / typecheck / **123 tests** 通过；plugin/project checks；沙盒 CDP：20 张算法卡（压缩 10 / 实验 4），RC 详情 7 个 number，`keepRecentToolEvents 2→1→reset 2` 保存回读；headless mock 真实触发 RC 自动压缩，模型调用 `context_restore {"seq":16}`，tool message 返回 2200 字符原文（200 次 `mock reply `），bookmark 文件已落盘；既有回归 `Runtime.exceptionThrown=[]`。
+- 仍未迁移：HS（session state 摘要树/重注入）、SGC/SGCM、memory embedding/rerank/consolidate、Provider direct runtime/tools.deny、lighten 会话级工具管线等。

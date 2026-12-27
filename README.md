@@ -19,18 +19,18 @@ DeepSeek Harness（DSH）的上下文工程套件。
 
 | 包 | 路径 | 角色 | v0 状态 |
 |---|---|---|---|
-| `@morning-start/dsh-context-suite` | `packages/context-suite` | 唯一安装入口 bundle（6 个 Host row）+ `contextSuite` 状态/冲突检测 | 已接线；统一快照 + 设置页、侧边栏只读总览、会话 `Context` View tab；三处入口已统一为卡片 + 详情视图 |
+| `@morning-start/dsh-context-suite` | `packages/context-suite` | 唯一安装入口 bundle（6 个 Host row）+ `contextSuite` 状态/冲突检测 | 已接线；左侧边栏选算法/工具、设置页只放配置、会话 `Context` View tab 只看运行详情；统一快照 + `/overview`、`/session`、`/providers/toggle` 白名单写接口 |
 | `@morning-start/dsh-context-core` | `packages/context-core` | 注入协议/仲裁、single-writer、冲突清单、统一 `agent/pre-step` 管线 | 已实现并接线；含 Host model port（`llm` + `agentDefaultModel`） |
-| `@morning-start/dsh-context-compression` | `packages/context-compression` | 压缩算法注册表、压力策略、内置 `window-digest` / `user-constraint-first` / `failure-first-extractive` / `tool-output-compact` / `observation-masking` / `goal-and-recent-decisions` / `goal-failure-constraint` / `model-summary`、引擎 | 已接线：`compression:auto` phase、`context_compress_now`、surface replace；已做沙盒验证；新算法为样例迁移，单测覆盖 |
+| `@morning-start/dsh-context-compression` | `packages/context-compression` | 压缩算法注册表、压力策略、内置 `window-digest` / `user-constraint-first` / `failure-first-extractive` / `tool-output-compact` / `observation-masking` / `goal-and-recent-decisions` / `goal-failure-constraint` / `model-summary` / `structured-handoff` / `recoverable-cascade`、引擎；可恢复 bookmark 的 `context_restore` 工具 | 已接线：`compression:auto` phase、`context_compress_now`、`context_restore`、surface replace；已做沙盒验证；新算法为样例迁移，单测覆盖 |
 | `@morning-start/dsh-context-memory` | `packages/context-memory` | claim store（JSON 持久化）、提取/召回注册表、内置 `ruled-extractor` / `user-constraint-extractive` / `user-model-evidence-extraction` / `lexical-recall` / `rule-recency-recall` / `evidence-consensus-recall` / `hybrid-recall` / `intent-aware-recall` / `tiered-verified-recall` / `graph-anchored-recall`、召回注入 phase | 已接线：`agent/turn-stopping` 提取、`memory_search` / `memory_mark` / `memory_extract_now`；已做沙盒验证；新算法为样例迁移，单测覆盖 |
 | `@morning-start/dsh-context-provider` | `packages/context-provider` | Provider 注册表 + 懒启动/空闲回收生命周期 | 已接线：MCP via `mcpClientHost`、skills（SKILL.md 目录/已存在技能名）via `skills`、内置 manifest 清单（opt-in）、首个 enter 模型步骤懒启动、拒绝步骤不启动、定时回收 |
 | `@morning-start/dsh-context-tool-output` | `packages/context-tool-output` | 工具输出拦截器管线 + 截断 | 已接线：`tools/post-execute` 钩子、截断 + 非文本块保留、Context Mode `ctx_index`/`ctx_search` 外置（可选）；运行时管线复用 tool-output SDK 契约 |
-| `@morning-start/dsh-context-compression-sdk` | `sdk/compression-sdk` | 压缩算法契约 + `defineCompressionAlgorithm` + 校验 | 已完成（`private`，暂不单独发版） |
-| `@morning-start/dsh-context-memory-sdk` | `sdk/memory-sdk` | Claim / store 端口 / 提取器 / 召回器契约 | 已完成（`private`，暂不单独发版） |
+| `@morning-start/dsh-context-compression-sdk` | `sdk/compression-sdk` | 压缩算法契约（含 `lifecycle`）+ `defineCompressionAlgorithm` + 校验 | 已完成（`private`，暂不单独发版） |
+| `@morning-start/dsh-context-memory-sdk` | `sdk/memory-sdk` | Claim / store 端口 / 提取器 / 召回器契约（含 `lifecycle`） | 已完成（`private`，暂不单独发版） |
 | `@morning-start/dsh-context-provider-sdk` | `sdk/provider-sdk` | Provider manifest / scope×transport 规则 | 已完成（`private`，暂不单独发版） |
 | `@morning-start/dsh-context-tool-output-sdk` | `sdk/tool-output-sdk` | 工具输出拦截器单结果契约 + 校验 + 失败隔离运行包装 | 已完成（`private`，暂不单独发版） |
 
-详细决策见 [docs/design/0001-architecture.md](docs/design/0001-architecture.md)；SDK 边界见 [docs/design/0003-sdk-boundaries.md](docs/design/0003-sdk-boundaries.md)；三处 UI 管理设计见 [docs/design/0002-ui-management.md](docs/design/0002-ui-management.md)；UI 卡片化方向见 [docs/design/0004-ui-card-redesign-notes.md](docs/design/0004-ui-card-redesign-notes.md)；样例迁移进度见 [docs/migration-status.md](docs/migration-status.md)。
+详细决策见 [docs/design/0001-architecture.md](docs/design/0001-architecture.md)；SDK 边界见 [docs/design/0003-sdk-boundaries.md](docs/design/0003-sdk-boundaries.md)；三处 UI 管理设计见 [docs/design/0002-ui-management.md](docs/design/0002-ui-management.md)；UI 卡片化方向见 [docs/design/0004-ui-card-redesign-notes.md](docs/design/0004-ui-card-redesign-notes.md)；**最新 UI 职责划分（左侧选择 / 设置配置 / 会话运行详情）见 [docs/design/0005-ui-ia-role-split.md](docs/design/0005-ui-ia-role-split.md)**；视觉完成度见 [docs/design/0006-ui-visual-finish.md](docs/design/0006-ui-visual-finish.md)；**生命周期与推荐默认见 [docs/design/0007-algorithm-lifecycle.md](docs/design/0007-algorithm-lifecycle.md)**；样例迁移进度见 [docs/migration-status.md](docs/migration-status.md)。
 
 ## 命令
 
@@ -60,20 +60,20 @@ dsh_project_check packages/context-suite
 - suite 设置页：浏览器打开沙盒「设置 → Context Suite」，页面从 `/context-suite/api` 读到 5 个服务就绪、phase `compression:auto@10` / `memory:recall@20`、活动插件数量和生效配置；临时插入一个名为 `dsh-context-enhance` 的 dummy row 后，API 报出冲突且页面出现红色「检测到写入冲突」横幅（含 competing 插件与原因），移除后恢复无冲突。
 - suite 设置写入：通过设置页/API 关闭再开启 `toolOutput.hook`，对应 profile patch 写入 `config.hook.enabled` 且 row 重载后状态正确；把 `memory.extract` 设为 `false` 后跨重启仍生效。行重载暴露了 memory/compression phase 未释放导致 duplicate phase 的缺陷，已改为 `service.dispose()` + `ctx.effect` 清理；随后再切回 `true` 时 memory 服务正常恢复。
 - suite 冲突快捷操作：重新放入 dummy `dsh-context-enhance` 后调用 `POST /context-suite/api/conflicts/disable`，经宿主 `pluginManager.setPluginEnabled()` 返回 `applied`，冲突清零并在 profile patch 持久化 `disabled: true`；随后清理 dummy 与沙盒配置。
-- suite 设置页卡片化：三处入口统一为卡片 + 详情视图；设置页卡片内保留 4 个开关，并在详情里提供默认压缩算法、压缩触发/目标比例与冷却、记忆默认范围/默认提取算法/默认召回算法、记忆召回条数/优先级/预算、工具输出截断模式/字数/行数、Context Mode 替换阈值/错误预览、Provider 空闲回收的配置；保存走白名单 `/context-suite/api/config` 并通过宿主 `configEditor.editRow()` 持久化。
-- 卡片详情提供「在新页面打开」，跳转只读独立详情页 `/context-suite/detail?view=overview|session&capability=...`；页面读取现有 overview/session 接口展示运行详情与原始状态，支持刷新、返回和错误态。
-- suite 侧边栏面板：沙盒侧边栏出现 `Context Suite` 入口，点开后显示全局只读总览：服务就绪 5/5、功能启用 4/4、冲突 0，压缩 `window-digest`、记忆 `Claim 数量: 3` / `算法数量: 4`；「打开设置」按钮可打开设置界面。
+- suite 设置页（2026-12-26 修订后）：只放配置——4 个功能开关，压缩触发/目标比例/冷却，记忆默认范围/条数/优先级/预算，工具输出截断模式/字数/行数、Context Mode 替换阈值/错误预览、Provider 空闲回收，以及冲突处理；不再放算法选择/工具开关/健康卡/运行详情。保存走白名单 `/context-suite/api/config` 并由宿主 `configEditor.editRow()` 持久化。
+- 会话 `Context` tab 的卡片详情提供「在新页面打开」，跳转只读独立详情页 `/context-suite/detail?view=session&capability=...`；overview 详情路由保留但不再从主界面链接。
+- suite 左侧边栏（2026-12-27 逐算法设置后）：`Context Suite` 是算法与工具的选择面——20 张中文算法单选卡（中文标题/缩写、特性标签、等宽 id、`推荐` / `稳定` / `实验` / `弃用` 生命周期徽标，压缩 10 / 记忆召回 7 / 记忆提取 3）+ 7 个内置 Provider 多选卡（checkbox）。两类卡片统一样式：**上半部分是选择区**（算法单选 / Provider 多选），**下半部分是描述 + 「点开查看详情 ›」**；点详情在当前面板进入详情页（返回选择可回列表）。算法详情展示简介、生命周期、版本、标签，并按 SDK schema 提供「这个算法的设置」（number / boolean / string 字段、保存、恢复此算法默认值；按算法 id 落库），下方另设「相关配置（全局）」（压缩策略 / 召回策略 / 提取开关与默认范围）；Provider 详情展示范围、版本、运行方式、状态与 lastError，以及全局空闲回收（idleMs）。active 算法按推荐→稳定→实验排序，弃用算法收进 `弃用（兼容）N 个` 折叠组（当前选中时自动展开）并给出替代/说明。未指定或「恢复默认设置」用推荐档：压缩 `goal-failure-constraint`（GFC）、记忆 `hybrid-recall`（HR）、提取 `user-constraint-extractive`（UCE）；旧显式配置不被改写。**选择任一算法即自动保存，没有单独的「保存选择」按钮**；「恢复默认设置」在页头右上角紧邻刷新；写入期间控件禁用，失败回滚并提示。设置页布尔项仍用 `role=switch`；内容根自带 `height:100%; overflow-y:auto` 滚动层。`/config` 写操作由选择/恢复/全局配置自动发起，逐算法参数走 `/algorithm-setting`（只存 override，值回默认时删除；reset 清空该算法 entry），Provider 开关走 `/providers/toggle`。沙盒 CDP 实测：生命周期计数 3 推荐 / 7 稳定 / 4 实验 / 6 弃用、20 个徽标、两处弃用折叠组、`保存选择` 按钮计数 0、20 个算法选择区 + 20 个详情入口 + 7 个 Provider checkbox + 7 个 Provider 详情入口；点选择区 `lexical-recall` 自动保存并回读 `recallerId="lexical-recall"`、不打开详情；GFC `maxQuoteChars` 200→180 保存回读 `algorithmSettingsById...`、恢复后 200 且 entry 消失；HR `evidenceWeight` 0.3→0.35→0.3；UCE 渲染 2 个 extractor 字段；值域非法/未知 field/kind 分别 400/404；SHS（structured-handoff）卡片与详情出现，per-alg 表单 4 number + 1 boolean，modelItems true→false 保存回读、reset 回 true；RC（recoverable-cascade）第 20 卡/详情出现，7 number，keepRecentToolEvents 2→1 保存回读、reset 回 2；headless 真实压缩后模型调用 context_restore，取回 2200 字符原文；Provider `context7` 顶部多选切换回读一致；明暗截图可读，`Runtime.exceptionThrown` 为空。视觉细节见 `docs/design/0006-ui-visual-finish.md`，生命周期见 `docs/design/0007-algorithm-lifecycle.md`，自动保存见 `docs/design/0008-auto-save-selection.md`，卡片分区与详情页见 `docs/design/0009-card-select-detail.md`，逐算法设置见 `docs/design/0010-per-algorithm-settings.md`，SHS 迁移见 `docs/design/0011-structured-handoff.md`，RC 与 `context_restore` 迁移见 `docs/design/0012-recoverable-cascade.md`。
 - suite 会话 Context tab：非空会话头部出现第三个 `Context` tab（与「对话」「轨迹」并列）；点开后显示当前 sessionId、`window-digest`、记忆 Claim 3 / 算法 4 与 Provider/工具输出摘要；切换会话后 sessionId 与内容刷新，空白新会话不显示任何 View tabs。
 - suite 会话数据源：core 记录每个 session 最近一次 pre-step 的真实 usage，memory 记录最近召回/提取，tool-output 记录按 agent/session 的处理统计；会话 tab 增加「最近召回 / 最近提取」行，390px 窄屏下无横向溢出（`scrollWidth = innerWidth = 390`）。
 - suite Provider 归属：provider service 按 `startProvider` 的 sessionId 记录会话触达的 provider；会话快照在存在归属时只返回该会话的 provider 并标「会话范围」，否则回退全局列表并标「全局统计」。
-- suite UI 状态与键盘：设置页、侧边栏面板、会话 `Context` tab 在注入失败请求后都显示「读取状态失败」和「重试」按钮，重试成功后恢复内容；注入延迟请求时按钮进入「刷新中…」。四个开关带 `aria-label`（如「自动压缩: 已启用」）和 `aria-pressed`，可聚焦；390px 下 `scrollWidth = innerWidth = 390`。
+- suite UI 状态与键盘：设置页、侧边栏面板、会话 `Context` tab 在注入失败请求后都显示「读取状态失败」和「重试」按钮，重试成功后恢复内容；注入延迟请求时按钮进入「刷新中…」。四个设置开关带 `aria-label`（如「自动压缩: 已启用」）和 `aria-checked`（`role=switch`），可聚焦；390px 下 `scrollWidth = innerWidth = 390`。
 - 沙盒实测暴露并修复：memory / compression / tool-output 在插件 apply 时 `tools` 服务可能尚未激活，直接 `get('tools')` 会静默漏注册工具；改用 `ctx.inject(['tools'])` 等待后，模型请求的工具列表确认出现 `context_compress_now`、`memory_search`、`memory_mark`、`memory_extract_now`。
 - 沙盒实测暴露并修复：注入的 `user/message` 与 digest 消息必须带 `id`，否则持久化的 session 在 `--session-id` 恢复时校验失败（`lacks an identified message`）。
 - 需要真实模型能力时在沙盒里配一次 model；全局测试模型目前只有 refs、没有 `magpie` 私有记录，沙盒不会自动带上真实 key。
 
 ## 尚未完成（下一步）
 
-1. **UI 进一步验收**：加载/错误态、可聚焦的开关、narrow 无溢出已验；补 Enter/Space 实际按键激活与截图级视觉验收；
+1. **UI 继续验收**：选择面中文/蓝边视觉、深色截图与鼠标点击验收已完成；新版卡片的 390px 与真实键盘逐项回归仍待补；
 2. **继续样例迁移**：forge 其余压缩/记忆算法，MEE 需要的助手/工具消息自动输入，lighten 的 provider/工具输出剩余管线；
 3. **长会话与多模型验证**：当前沙盒数据面用本地 mock OpenAI 验证，真实模型下的长话行为与模型摘要/提取质量还没跑；
 4. **发布前打包决策**：SDK 与内部实现包当前 `private`，不单独发版；bundle 发布需要决定依赖内联/打包策略。

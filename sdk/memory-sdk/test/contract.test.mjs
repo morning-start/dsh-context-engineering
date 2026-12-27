@@ -40,6 +40,17 @@ test('extractor/recaller descriptors validate and freeze', () => {
   assert.throws(() => defineMemoryRecaller({ ...recaller, run: undefined }), ContractError)
 })
 
+test('memory lifecycle metadata is validated and preserved on extractors and recallers', () => {
+  const lifecycle = { stage: 'recommended', since: '0.2.0', replacedBy: null, removeAfter: null, note: 'daily default' }
+  const e = defineMemoryExtractor({ ...extractor, lifecycle })
+  const r = defineMemoryRecaller({ ...recaller, lifecycle })
+  assert.equal(e.lifecycle?.stage, 'recommended')
+  assert.equal(r.lifecycle?.stage, 'recommended')
+  assert.equal(validateMemoryExtractor({ ...extractor, lifecycle: { stage: 'beta', since: '' } }).ok, false)
+  const deprecated = defineMemoryRecaller({ ...recaller, lifecycle: { stage: 'deprecated', since: '0.2.0', replacedBy: 'lexical-recall' } })
+  assert.equal(deprecated.lifecycle?.replacedBy, 'lexical-recall')
+})
+
 test('scope visibility: exact match or global wildcard', () => {
   assert.equal(isClaimVisible({ scopeKey: 'project:a' }, 'project:a'), true)
   assert.equal(isClaimVisible({ scopeKey: '*' }, 'project:a'), true)

@@ -31,6 +31,13 @@ export const windowDigestAlgorithm: CompressionAlgorithm = defineCompressionAlgo
   version: 1,
   title: 'Window digest',
   description: 'Folds the oldest messages into a deterministic bullet digest and keeps the most recent messages verbatim.',
+  lifecycle: {
+    stage: 'stable',
+    since: '0.1.0',
+    replacedBy: null,
+    removeAfter: null,
+    note: '基础确定性窗口折叠；适合作为低依赖基线。',
+  },
   deterministic: true,
   usesModel: false,
   settings: SCHEMA,
@@ -108,6 +115,13 @@ export const userConstraintFirstAlgorithm: CompressionAlgorithm = defineCompress
   version: 1,
   title: 'User-constraint-first',
   description: 'Keeps the newest verbatim user constraints within a token budget and folds the rest of the window. Deterministic and offline.',
+  lifecycle: {
+    stage: 'deprecated',
+    since: '0.1.0',
+    replacedBy: 'goal-failure-constraint',
+    removeAfter: null,
+    note: '只保留用户约束的能力已被 GFC 覆盖；需要纯用户原话时可继续手动选择。',
+  },
   deterministic: true,
   usesModel: false,
   settings: UCF_SCHEMA,
@@ -191,6 +205,13 @@ export const failureFirstExtractiveAlgorithm: CompressionAlgorithm = defineCompr
   version: 1,
   title: 'Failure-first extractive',
   description: 'Keeps error-like lines first and recent user messages second, then folds the rest. Deterministic and offline.',
+  lifecycle: {
+    stage: 'deprecated',
+    since: '0.1.0',
+    replacedBy: 'goal-failure-constraint',
+    removeAfter: null,
+    note: '失败优先与最近用户消息已并入 GFC；需要单独保留失败线索时可继续手动选择。',
+  },
   deterministic: true,
   usesModel: false,
   settings: FFE_SCHEMA,
@@ -316,6 +337,13 @@ export const toolOutputCompactAlgorithm: CompressionAlgorithm = defineCompressio
   version: 1,
   title: 'Tool-output compact',
   description: 'Extracts a few literal key lines (failure, exit, summary, head, tail) from long tool-role messages. Best for tool-heavy windows.',
+  lifecycle: {
+    stage: 'stable',
+    since: '0.1.0',
+    replacedBy: null,
+    removeAfter: null,
+    note: '保留长工具输出的关键行；与 OM 分工：OM 只保留最近几条。',
+  },
   deterministic: true,
   usesModel: false,
   settings: TOC_SCHEMA,
@@ -393,6 +421,13 @@ export const observationMaskingAlgorithm: CompressionAlgorithm = defineCompressi
   version: 2,
   title: 'Observation masking',
   description: 'Masks older tool outputs and keeps anchors plus key lines from the newest tool outputs. Deterministic and offline.',
+  lifecycle: {
+    stage: 'stable',
+    since: '0.1.0',
+    replacedBy: null,
+    removeAfter: null,
+    note: '工具输出刷屏的长会话；旧输出可以掩码时使用。',
+  },
   deterministic: true,
   usesModel: false,
   settings: OM_SCHEMA,
@@ -519,6 +554,13 @@ export const goalRecentDecisionsAlgorithm: CompressionAlgorithm = defineCompress
   version: 1,
   title: 'Goal and recent decisions',
   description: 'Keeps the initial user goal and the most recent assistant decisions as verbatim prefixes. Deterministic and offline.',
+  lifecycle: {
+    stage: 'deprecated',
+    since: '0.1.0',
+    replacedBy: null,
+    removeAfter: null,
+    note: '暂无分层摘要替代；保留目标与最近决定时仍可手动选用，日常优先 GFC。',
+  },
   deterministic: true,
   usesModel: false,
   settings: GRD_SCHEMA,
@@ -585,6 +627,13 @@ export const goalFailureConstraintAlgorithm: CompressionAlgorithm = defineCompre
   version: 1,
   title: 'Goal, failure and constraint',
   description: 'Keeps the initial user goal, error-like failure lines and recent user messages. Deterministic and offline.',
+  lifecycle: {
+    stage: 'recommended',
+    since: '0.1.0',
+    replacedBy: null,
+    removeAfter: null,
+    note: '日常默认：目标 + 失败 + 最近用户约束，零模型。',
+  },
   deterministic: true,
   usesModel: false,
   settings: GFC_SCHEMA,
@@ -660,6 +709,13 @@ export const modelSummaryAlgorithm: CompressionAlgorithm = defineCompressionAlgo
   version: 1,
   title: 'Model summary',
   description: 'Asks the host model for a structured summary of the window, with a deterministic transcript fallback.',
+  lifecycle: {
+    stage: 'stable',
+    since: '0.1.0',
+    replacedBy: null,
+    removeAfter: null,
+    note: '需要模型概括时使用；模型不可用会回退到确定性摘要。',
+  },
   deterministic: false,
   usesModel: true,
   settings: MODEL_SUMMARY_SCHEMA,
@@ -710,6 +766,577 @@ export const modelSummaryAlgorithm: CompressionAlgorithm = defineCompressionAlgo
   },
 })
 
+const SHS_SCHEMA = {
+  fields: {
+    maxQuoteChars: { type: 'number' as const, default: 200, min: 20, max: 2000, description: 'Maximum characters kept from each verbatim anchor.' },
+    recentUserMessages: { type: 'number' as const, default: 2, min: 0, max: 10, description: 'Recent user messages kept besides the initial goal.' },
+    maxInputChars: { type: 'number' as const, default: 6000, min: 500, max: 50000, description: 'Maximum transcript characters sent to the model.' },
+    budgetTokens: { type: 'number' as const, default: 500, min: 40, max: 40000, description: 'Token budget for the structured handoff.' },
+    modelItems: { type: 'boolean' as const, default: true, description: 'Let the model add summary items when a model is available.' },
+  },
+}
+
+const SHS_HARD_RE = /(必须|务必|不要|不能|不许|禁止|只能|一定要|永远|绝不|千万|别改|别动|别删|别写|别用|never|must|do not|don't|shall not|always|only)/i
+const SHS_ROLES: readonly string[] = ['goal', 'user', 'constraint', 'failure', 'decision', 'unverified']
+const SHS_ROLE_RANK: Readonly<Record<string, number>> = { goal: 0, user: 1, constraint: 2, failure: 3, decision: 4, unverified: 5 }
+
+interface ShsItem {
+  readonly seq: number
+  readonly role: string
+  readonly text: string
+  readonly reason: string
+  readonly quoted: boolean
+}
+
+function shsKey(item: ShsItem): string {
+  return `${item.seq}\u0000${item.role}\u0000${item.text}`
+}
+
+function shsFailureLine(text: string, maxChars: number): string {
+  const lines = String(text ?? '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== '' && !FFE_BOILERPLATE_RE.test(line) && !/^\+?\s*~+$/.test(line))
+  const hit = lines.find((line) => FFE_ERROR_LINE_RE.test(line))
+  return hit ? clipChars(normalizeQuoteText(hit), maxChars).trim() : ''
+}
+
+function shsAnchorText(text: string, maxChars: number): string {
+  return quoteLineOf(text, maxChars).trim()
+}
+
+function shsDeterministicAnchors(input: {
+  readonly messages: readonly CompressionRequest['messages'][number][]
+  readonly quoteChars: number
+  readonly recentUsers: number
+}): ShsItem[] {
+  const { messages, quoteChars, recentUsers } = input
+  const anchors: ShsItem[] = []
+  const add = (item: ShsItem): void => {
+    if (!Number.isInteger(item.seq) || item.text === '') return
+    const key = shsKey(item)
+    if (anchors.some((existing) => shsKey(existing) === key)) return
+    anchors.push(item)
+  }
+  const users = messages.filter((message) => message.role === 'user')
+  const first = users[0]
+  if (first !== undefined) {
+    add({ seq: first.seq, role: 'goal', reason: 'initial-goal', text: shsAnchorText(first.text, quoteChars), quoted: true })
+  }
+  let constraintCount = 0
+  for (const message of users) {
+    if (constraintCount >= 6) break
+    for (const line of String(message.text ?? '').split(/\r?\n/)) {
+      const normalized = normalizeQuoteText(line)
+      if (normalized === '' || !SHS_HARD_RE.test(normalized)) continue
+      add({
+        seq: message.seq,
+        role: 'constraint',
+        reason: 'user-constraint',
+        text: clipChars(normalized, quoteChars).trim(),
+        quoted: true,
+      })
+      constraintCount += 1
+      if (constraintCount >= 6) break
+    }
+  }
+  const recent = recentUsers <= 0 ? [] : users.slice(-recentUsers).filter((message) => message.seq !== first?.seq)
+  for (const message of recent) {
+    add({
+      seq: message.seq,
+      role: 'user',
+      reason: 'recent-user',
+      text: shsAnchorText(message.text, quoteChars),
+      quoted: true,
+    })
+  }
+  for (const message of messages) {
+    if (!isToolMessage(message)) continue
+    const text = shsFailureLine(message.text, quoteChars)
+    if (text !== '') add({ seq: message.seq, role: 'failure', reason: 'failure', text, quoted: true })
+  }
+  const assistants = messages.filter((message) => message.role === 'assistant')
+  for (const message of assistants.slice(-2)) {
+    add({
+      seq: message.seq,
+      role: 'decision',
+      reason: 'recent-decision',
+      text: shsAnchorText(message.text, quoteChars),
+      quoted: true,
+    })
+  }
+  return anchors
+}
+
+function shsBuildCorpus(input: {
+  readonly messages: readonly CompressionRequest['messages'][number][]
+  readonly maxInputChars: number
+  readonly recentUsers: number
+}): string {
+  const { messages, maxInputChars, recentUsers } = input
+  const entries: { seq: number; kind: string; text: string; large: boolean }[] = []
+  const seen = new Set<number>()
+  const cap = Math.max(200, Math.floor(maxInputChars / 4))
+  const add = (message: CompressionRequest['messages'][number]): void => {
+    if (!Number.isInteger(message.seq) || seen.has(message.seq)) return
+    const text = normalizeQuoteText(message.text)
+    if (text === '') return
+    seen.add(message.seq)
+    const kind = message.role === 'user' ? 'user' : message.role === 'assistant' ? 'assistant' : isToolMessage(message) ? 'tool' : message.role
+    entries.push({ seq: message.seq, kind, text: clipChars(text, cap), large: text.length > cap })
+  }
+  const users = messages.filter((message) => message.role === 'user')
+  if (users[0] !== undefined) add(users[0])
+  for (const message of users.slice(-Math.max(1, recentUsers))) add(message)
+  for (const message of messages) {
+    if (isToolMessage(message) && FFE_ERROR_LINE_RE.test(normalizeQuoteText(message.text))) add(message)
+  }
+  for (const message of messages.filter((message) => message.role === 'assistant').slice(-6)) add(message)
+  for (const message of [...messages].reverse()) {
+    if (entries.reduce((sum, entry) => sum + entry.text.length + 30, 0) >= maxInputChars) break
+    add(message)
+  }
+  entries.sort((a, b) => a.seq - b.seq)
+  const lines: string[] = []
+  let used = 0
+  for (const entry of entries) {
+    const line = `[seq ${entry.seq} | ${entry.kind}${entry.large ? ' | truncated' : ''}] ${entry.text}`
+    if (used + line.length > maxInputChars) continue
+    used += line.length + 1
+    lines.push(line)
+  }
+  return lines.join('\n')
+}
+
+function shsParseModelItems(text: string): unknown[] | null {
+  const raw = String(text ?? '').replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim()
+  if (raw === '') return null
+  const attempt = (value: string): unknown[] | null => {
+    try {
+      const parsed: unknown = JSON.parse(value)
+      if (Array.isArray(parsed)) return parsed
+      if (parsed !== null && typeof parsed === 'object' && Array.isArray((parsed as Record<string, unknown>)['items'])) {
+        return (parsed as Record<string, unknown>)['items'] as unknown[]
+      }
+      return null
+    } catch {
+      return null
+    }
+  }
+  const direct = attempt(raw)
+  if (direct !== null) return direct
+  const start = raw.indexOf('[')
+  const end = raw.lastIndexOf(']')
+  return start >= 0 && end > start ? attempt(raw.slice(start, end + 1)) : null
+}
+
+function shsNormalizeModelItems(
+  rawItems: readonly unknown[],
+  messages: readonly CompressionRequest['messages'][number][],
+  quoteChars: number,
+): ShsItem[] {
+  const bySeq = new Map<number, CompressionRequest['messages'][number]>()
+  for (const message of messages) bySeq.set(message.seq, message)
+  const out: ShsItem[] = []
+  const seen = new Set<string>()
+  for (const candidate of rawItems) {
+    if (candidate === null || typeof candidate !== 'object' || Array.isArray(candidate)) continue
+    const item = candidate as Record<string, unknown>
+    const seq = Number(item['seq'])
+    if (!Number.isInteger(seq) || !bySeq.has(seq)) continue
+    const role = typeof item['role'] === 'string' && SHS_ROLES.includes(item['role']) ? item['role'] : null
+    if (role === null) continue
+    const text = clipChars(normalizeQuoteText(String(item['text'] ?? '')), quoteChars).trim()
+    if (text === '') continue
+    const source = bySeq.get(seq)
+    const eventText = normalizeQuoteText(source ? source.text : '')
+    const verbatim = eventText.includes(text)
+    const quoted = item['quoted'] === false ? false : verbatim
+    const reason = typeof item['reason'] === 'string' && item['reason'].trim() !== '' ? item['reason'].trim().slice(0, 80) : 'model-summary'
+    const normalized: ShsItem = { seq, role, text, reason, quoted }
+    const key = shsKey(normalized)
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(normalized)
+  }
+  return out
+}
+
+function shsRenderItems(items: readonly ShsItem[]): string {
+  return items.map((item) => `[seq ${item.seq} · ${item.role}] ${item.text}`).join('\n')
+}
+
+/**
+ * Message-level adaptation of forge's structured-handoff (SHS). Suite's SDK
+ * carries only seq/role/text and a single model port, so event types are
+ * mapped to user / assistant / tool messages. HS (the forge replacement) needs
+ * session state and is not migrated yet; this one is experimental here.
+ */
+export const structuredHandoffAlgorithm: CompressionAlgorithm = defineCompressionAlgorithm({
+  id: 'structured-handoff',
+  version: 1,
+  title: 'Structured handoff',
+  description: 'Keeps verbatim goal, user constraints, failures and recent decisions as anchors; an optional model adds summary items. Falls back to anchors only.',
+  lifecycle: {
+    stage: 'experimental',
+    since: '0.1.0',
+    replacedBy: null,
+    removeAfter: null,
+    note: '从 forge SHS 迁移的消息级版本；模型不可用时退回逐字锚点，摘要树（HS）尚未迁移。',
+  },
+  deterministic: false,
+  usesModel: true,
+  settings: SHS_SCHEMA,
+  async run(request: CompressionRequest, ports?: CompressionPorts): Promise<CompressionResult> {
+    const settings = normalizeSettings(SHS_SCHEMA, request.settings)
+    const quoteChars = Number(settings['maxQuoteChars'] ?? 200)
+    const recentUsers = Number(settings['recentUserMessages'] ?? 2)
+    const maxInputChars = Number(settings['maxInputChars'] ?? 6000)
+    const budgetTokens = Number(settings['budgetTokens'] ?? 500)
+    const messages = [...request.messages].sort((a, b) => a.seq - b.seq)
+    if (messages.length === 0) return { digest: '', replacedSeqs: [], keptSeqs: [], meta: { foldedCount: 0 } }
+
+    const anchors = shsDeterministicAnchors({ messages, quoteChars, recentUsers })
+    let modelItems: ShsItem[] = []
+    let modelUsed = false
+    let modelError: string | undefined
+    if (settings['modelItems'] !== false && ports?.model !== undefined) {
+      const corpus = shsBuildCorpus({ messages, maxInputChars, recentUsers })
+      if (corpus !== '') {
+        try {
+          const raw = await ports.model.complete({
+            system: [
+              '你是一个长任务交接摘要器。把给你的会话消息压缩成一份结构化交接摘要，供后续模型继续工作。',
+              '只输出一个 JSON 数组，不要解释、不要 markdown 代码块。数组元素形状：',
+              '{"seq": <整数，必须是给定消息里的 seq>, "role": "goal|user|constraint|failure|decision|unverified", "text": "<内容>", "quoted": <true|false>, "reason": "<简短原因>"}',
+              '必须保留：最初目标、仍然有效的硬约束、失败尝试、已确认的决定、下一步或未决问题。',
+              '用户原话、报错原文、路径、命令、版本号等精确事实：quoted=true，text 必须逐字来自该 seq 的消息文本；不确定就改成 quoted=false 的概括句。',
+              '概括句要用简短中文写，不要编造消息里没有的事实；每条仍要写它依据的真实 seq。不要重复同一内容，总共不超过 12 条。',
+            ].join('\n'),
+            user: `会话消息（每行以 [seq …] 开头）：\n${corpus}`,
+            maxTokens: Math.max(200, Math.min(1200, budgetTokens * 2)),
+          })
+          const parsed = shsParseModelItems(String(raw ?? ''))
+          if (parsed !== null) {
+            modelItems = shsNormalizeModelItems(parsed, messages, quoteChars)
+            modelUsed = true
+          } else {
+            modelError = 'model-output-not-json'
+          }
+        } catch (caught) {
+          modelError = caught instanceof Error ? caught.message : String(caught)
+        }
+      }
+    }
+
+    const candidates = [...anchors, ...modelItems]
+      .filter((item) => SHS_ROLES.includes(item.role))
+      .sort((a, b) => (SHS_ROLE_RANK[a.role] ?? 9) - (SHS_ROLE_RANK[b.role] ?? 9) || a.seq - b.seq)
+    const kept: ShsItem[] = []
+    const droppedFailures: number[] = []
+    const droppedUsers: number[] = []
+    const seen = new Set<string>()
+    for (const item of candidates) {
+      const key = shsKey(item)
+      if (seen.has(key)) continue
+      const normalized: ShsItem = { ...item, text: String(item.text), reason: String(item.reason), quoted: item.quoted === true }
+      const next = [...kept, normalized]
+      if (estimateTokens(shsRenderItems(next)) > budgetTokens) {
+        if (normalized.role === 'failure') droppedFailures.push(normalized.seq)
+        else if (normalized.role === 'user') droppedUsers.push(normalized.seq)
+        continue
+      }
+      seen.add(key)
+      kept.push(normalized)
+    }
+    kept.sort((a, b) => (SHS_ROLE_RANK[a.role] ?? 9) - (SHS_ROLE_RANK[b.role] ?? 9) || a.seq - b.seq)
+    const dropped = {
+      failures: [...new Set(droppedFailures)].sort((a, b) => a - b),
+      users: [...new Set(droppedUsers)].sort((a, b) => a - b),
+      count: droppedFailures.length + droppedUsers.length,
+    }
+    const meta = {
+      foldedCount: messages.length,
+      anchorCandidates: anchors.length,
+      modelItems: modelUsed ? modelItems.length : 0,
+      modelUsed,
+      fallback: !modelUsed,
+      ...(modelError !== undefined ? { modelError } : {}),
+      kept: kept.length,
+      dropped,
+      items: kept,
+      tokensEstimate: estimateTokens(shsRenderItems(kept)),
+    }
+    if (kept.length === 0) {
+      return { digest: '', replacedSeqs: [], keptSeqs: [], meta }
+    }
+    const digest = [
+      `[context-compression · structured-handoff] kept ${kept.length} item(s); ${modelUsed ? 'model items included' : 'anchors only'}; dropped ${dropped.count}. Use the history if a detail is missing.`,
+      shsRenderItems(kept),
+    ].join('\n')
+    return {
+      digest,
+      replacedSeqs: messages.map((message) => message.seq),
+      meta,
+    }
+  },
+})
+
+const RC_SCHEMA = {
+  fields: {
+    keepRecentToolEvents: { type: 'number' as const, default: 2, min: 0, max: 12, description: 'Keep key lines from the newest N tool messages.' },
+    maxQuoteChars: { type: 'number' as const, default: 200, min: 20, max: 2000, description: 'Maximum characters kept from each anchor or tool line.' },
+    maxLinesPerRecentEvent: { type: 'number' as const, default: 3, min: 1, max: 10, description: 'Maximum selected lines per recent tool message.' },
+    maxBookmarks: { type: 'number' as const, default: 16, min: 0, max: 64, description: 'Maximum recoverable bookmarks kept in the digest.' },
+    recentUserMessages: { type: 'number' as const, default: 2, min: 0, max: 10, description: 'Recent user messages kept besides the initial goal.' },
+    recentDecisions: { type: 'number' as const, default: 2, min: 0, max: 6, description: 'Recent assistant messages kept as readable decisions.' },
+    budgetTokens: { type: 'number' as const, default: 500, min: 40, max: 40000, description: 'Token budget for anchors, recent tool lines and bookmarks.' },
+  },
+}
+
+interface RcItem {
+  readonly seq: number
+  readonly role: string
+  readonly reason: string
+  readonly text: string
+  readonly quoted: true
+}
+
+interface RcBookmark {
+  readonly id: string
+  readonly seq: number
+  readonly kind: string
+}
+
+function rcToolPointerKind(text: string): string {
+  const s = String(text ?? '').toLowerCase()
+  if (/\b(test|pytest|vitest|jest|npm test|pnpm test|yarn test|build|tsc|compile)\b/.test(s)) return 't'
+  if (/\b(grep|rg|search|find|glob|ls|dir)\b/.test(s)) return 's'
+  if (/\b(read|cat|open|head|tail|sed|show|file)\b/.test(s)) return 'r'
+  if (/\b(edit|write|patch|apply|replace|create|delete|rm|mv)\b/.test(s)) return 'e'
+  return 'x'
+}
+
+function rcPointerKind(message: CompressionRequest['messages'][number]): string {
+  if (message.role === 'user') return 'u'
+  if (message.role === 'assistant') return 'a'
+  if (isToolMessage(message)) return rcToolPointerKind(message.text)
+  return 'x'
+}
+
+function rcBookmarkForMessage(message: CompressionRequest['messages'][number]): RcBookmark | null {
+  if (!Number.isInteger(message.seq)) return null
+  const kind = rcPointerKind(message)
+  return { id: `p${message.seq}.${kind}`, seq: message.seq, kind }
+}
+
+function rcDedupeBookmarks(candidates: readonly RcBookmark[]): RcBookmark[] {
+  const seen = new Set<number>()
+  const out: RcBookmark[] = []
+  for (const candidate of candidates) {
+    if (!Number.isInteger(candidate.seq) || seen.has(candidate.seq)) continue
+    seen.add(candidate.seq)
+    out.push(candidate)
+  }
+  return out
+}
+
+function rcRenderItems(items: readonly RcItem[]): string {
+  return items.map((item) => `[seq ${item.seq} · ${item.role}] ${item.text}`).join('\n')
+}
+
+function rcRenderBookmarksLine(bookmarks: readonly RcBookmark[]): string {
+  return bookmarks.length > 0 ? `[bookmarks] ${bookmarks.map((bookmark) => `${bookmark.id}=${bookmark.seq}`).join(' ')}` : ''
+}
+
+function rcBookmarksWithinBudget(input: {
+  readonly kept: readonly RcItem[]
+  readonly candidates: readonly RcBookmark[]
+  readonly budgetTokens: number
+  readonly maxBookmarks: number
+}): RcBookmark[] {
+  const base = rcRenderItems(input.kept)
+  const out: RcBookmark[] = []
+  for (const candidate of rcDedupeBookmarks(input.candidates)) {
+    if (out.length >= input.maxBookmarks) break
+    const next = [...out, candidate]
+    const text = [base, rcRenderBookmarksLine(next)].filter(Boolean).join('\n')
+    if (estimateTokens(text) <= input.budgetTokens) out.push(candidate)
+  }
+  return out.sort((a, b) => a.seq - b.seq)
+}
+
+/**
+ * Message-level adaption of forge's recoverable-cascade (Context Bookmarking
+ * style). Old tool messages and older assistant reasoning are represented by
+ * `p<seq>.<kind>` bookmarks that point into the session's original seq space;
+ * the service persists the bookmarked source text so `context_restore` can
+ * return it. This algorithm itself is deterministic and never calls a model.
+ */
+export const recoverableCascadeAlgorithm: CompressionAlgorithm = defineCompressionAlgorithm({
+  id: 'recoverable-cascade',
+  version: 1,
+  title: 'Recoverable cascade',
+  description: 'Masks old tool observations into typed bookmarks, keeps key lines from recent tools and recent decisions, and folds the rest under a token budget.',
+  lifecycle: {
+    stage: 'experimental',
+    since: '0.1.0',
+    replacedBy: null,
+    removeAfter: null,
+    note: 'Context Bookmarking 风格实验：旧观察换成可恢复指针，原文由 context_restore 取回。',
+  },
+  deterministic: true,
+  usesModel: false,
+  settings: RC_SCHEMA,
+  run(request: CompressionRequest): CompressionResult {
+    const settings = normalizeSettings(RC_SCHEMA, request.settings)
+    const quoteChars = Number(settings['maxQuoteChars'] ?? 200)
+    const keepRecentTools = Number(settings['keepRecentToolEvents'] ?? 2)
+    const maxLines = Number(settings['maxLinesPerRecentEvent'] ?? 3)
+    const maxBookmarks = Number(settings['maxBookmarks'] ?? 16)
+    const recentUsersCount = Number(settings['recentUserMessages'] ?? 2)
+    const recentDecisionsCount = Number(settings['recentDecisions'] ?? 2)
+    const budgetTokens = Number(settings['budgetTokens'] ?? 500)
+    const messages = [...request.messages].sort((a, b) => a.seq - b.seq)
+    if (messages.length === 0) return { digest: '', replacedSeqs: [], keptSeqs: [], meta: { foldedCount: 0 } }
+
+    const users = messages.filter((message) => message.role === 'user')
+    const assistants = messages.filter((message) => message.role === 'assistant')
+    const tools = messages.filter(isToolMessage)
+    const recentTools = keepRecentTools <= 0 ? [] : tools.slice(-keepRecentTools)
+    const recentToolSeqs = new Set(recentTools.map((message) => message.seq))
+    const oldTools = tools.filter((message) => !recentToolSeqs.has(message.seq))
+    const goal = users[0]
+    const recentUsers = recentUsersCount <= 0
+      ? []
+      : users.filter((message) => message.seq !== goal?.seq).slice(-recentUsersCount)
+    const recentDecisions = recentDecisionsCount <= 0 ? [] : assistants.slice(-recentDecisionsCount)
+    const olderAssistants = recentDecisions.length === 0
+      ? assistants
+      : assistants.filter((message) => !recentDecisions.some((keep) => keep.seq === message.seq))
+
+    const candidates: RcItem[] = []
+    const candidateSeen = new Set<string>()
+    const addCandidate = (item: RcItem): void => {
+      if (!Number.isInteger(item.seq) || item.text === '') return
+      const key = `${item.seq}\u0000${item.role}\u0000${item.text}`
+      if (candidateSeen.has(key)) return
+      candidateSeen.add(key)
+      candidates.push(item)
+    }
+    if (goal !== undefined) {
+      addCandidate({
+        seq: goal.seq,
+        role: 'goal',
+        reason: 'initial-goal',
+        text: clipChars(normalizeQuoteText(goal.text), quoteChars),
+        quoted: true,
+      })
+    }
+    for (const message of [...tools].sort((a, b) => b.seq - a.seq)) {
+      const text = shsFailureLine(message.text, quoteChars)
+      if (text !== '') addCandidate({ seq: message.seq, role: 'failure', reason: 'failure-anchor', text, quoted: true })
+      if (candidates.filter((item) => item.role === 'failure').length >= 8) break
+    }
+    let constraintCount = 0
+    for (const message of users) {
+      if (constraintCount >= 6) break
+      for (const line of String(message.text ?? '').split(/\r?\n/)) {
+        const normalized = normalizeQuoteText(line)
+        if (normalized === '' || !SHS_HARD_RE.test(normalized)) continue
+        addCandidate({
+          seq: message.seq,
+          role: 'constraint',
+          reason: 'user-constraint',
+          text: clipChars(normalized, quoteChars).trim(),
+          quoted: true,
+        })
+        constraintCount += 1
+        if (constraintCount >= 6) break
+      }
+    }
+    for (const message of recentUsers) {
+      const text = clipChars(normalizeQuoteText(message.text), quoteChars).trim()
+      if (text !== '') addCandidate({ seq: message.seq, role: 'user', reason: 'recent-user', text, quoted: true })
+    }
+    for (const message of recentDecisions) {
+      const text = quoteLineOf(message.text, quoteChars)
+      if (text !== '') addCandidate({ seq: message.seq, role: 'decision', reason: 'recent-decision', text, quoted: true })
+    }
+
+    const kept: RcItem[] = []
+    const droppedFailures: number[] = []
+    const droppedUsers: number[] = []
+    const droppedOther: number[] = []
+    const tryAdd = (item: RcItem): void => {
+      if (kept.some((existing) => existing.seq === item.seq && existing.role === item.role && existing.text === item.text)) return
+      const next = [...kept, item]
+      if (estimateTokens(rcRenderItems(next)) <= budgetTokens) kept.push(item)
+      else if (item.role === 'failure') droppedFailures.push(item.seq)
+      else if (item.role === 'user') droppedUsers.push(item.seq)
+      else droppedOther.push(item.seq)
+    }
+    for (const item of candidates) tryAdd(item)
+    for (const message of [...recentTools].sort((a, b) => b.seq - a.seq)) {
+      for (const line of keyLinesForMessage(message, quoteChars, maxLines)) {
+        tryAdd({ seq: line.seq, role: line.role, reason: line.reason, text: line.text, quoted: true })
+      }
+    }
+    kept.sort((a, b) => a.seq - b.seq || a.reason.localeCompare(b.reason))
+
+    const bookmarkCandidates = [
+      ...oldTools.slice().sort((a, b) => b.seq - a.seq),
+      ...recentTools.slice().sort((a, b) => b.seq - a.seq),
+      ...olderAssistants.slice().sort((a, b) => b.seq - a.seq),
+    ].map(rcBookmarkForMessage).filter((bookmark): bookmark is RcBookmark => bookmark !== null)
+    const bookmarks = rcBookmarksWithinBudget({ kept, candidates: bookmarkCandidates, budgetTokens, maxBookmarks })
+
+    const failureDrop = [...new Set([
+      ...droppedFailures,
+      ...tools.filter((message) => FFE_ERROR_LINE_RE.test(normalizeQuoteText(message.text))).map((message) => message.seq),
+    ])]
+      .filter((seq) => !kept.some((item) => item.seq === seq && item.role === 'failure'))
+      .sort((a, b) => a - b)
+    const userDrop = [...new Set([
+      ...droppedUsers,
+      ...(goal !== undefined ? [goal.seq] : []),
+      ...recentUsers.map((message) => message.seq),
+    ])]
+      .filter((seq) => !kept.some((item) => item.seq === seq && (item.role === 'user' || item.role === 'goal')))
+      .sort((a, b) => a - b)
+    const observationDrop = bookmarks.map((bookmark) => bookmark.seq)
+    const droppedCount = new Set([...failureDrop, ...userDrop, ...observationDrop]).size
+    const tokensEstimate = estimateTokens([rcRenderItems(kept), rcRenderBookmarksLine(bookmarks)].filter(Boolean).join('\n'))
+    const meta = {
+      foldedCount: messages.length,
+      items: kept,
+      bookmarks,
+      dropped: { failures: failureDrop, users: userDrop, observations: observationDrop, count: droppedCount },
+      stats: {
+        cascade: {
+          stage0MaskedTools: oldTools.length,
+          stage1FoldedAssistants: olderAssistants.length,
+          stage2BudgetDropped: new Set([...droppedFailures, ...droppedUsers, ...droppedOther]).size,
+        },
+        toolCandidates: tools.length,
+        assistantCandidates: assistants.length,
+        bookmarks: bookmarks.length,
+        kept: kept.length,
+      },
+      tokensEstimate,
+    }
+    if (kept.length === 0 && bookmarks.length === 0) {
+      return { digest: '', replacedSeqs: [], keptSeqs: [], meta }
+    }
+    const digest = [
+      `[context-compression · recoverable-cascade] kept ${kept.length} item(s); bookmarks ${bookmarks.length}; dropped ${droppedCount}. Use context_restore with a bookmark seq to recover the original message.`,
+      rcRenderItems(kept),
+      rcRenderBookmarksLine(bookmarks),
+    ].filter((part) => part !== '').join('\n')
+    return { digest, replacedSeqs: messages.map((message) => message.seq), meta }
+  },
+})
+
 export const BUILTIN_COMPRESSION_ALGORITHMS: readonly CompressionAlgorithm[] = Object.freeze([
   windowDigestAlgorithm,
   userConstraintFirstAlgorithm,
@@ -719,4 +1346,6 @@ export const BUILTIN_COMPRESSION_ALGORITHMS: readonly CompressionAlgorithm[] = O
   goalRecentDecisionsAlgorithm,
   goalFailureConstraintAlgorithm,
   modelSummaryAlgorithm,
+  structuredHandoffAlgorithm,
+  recoverableCascadeAlgorithm,
 ])

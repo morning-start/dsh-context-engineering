@@ -26,6 +26,19 @@ test('defineCompressionAlgorithm accepts a valid descriptor and freezes it', () 
   assert.ok(Object.isFrozen(algo.settings))
 })
 
+test('compression lifecycle metadata is validated and preserved', () => {
+  const algo = defineCompressionAlgorithm({
+    ...valid,
+    lifecycle: { stage: 'recommended', since: '0.2.0', replacedBy: null, removeAfter: null, note: 'daily default' },
+  })
+  assert.equal(algo.lifecycle?.stage, 'recommended')
+  assert.equal(algo.lifecycle?.note, 'daily default')
+  assert.equal(validateCompressionAlgorithm({ ...valid, lifecycle: { stage: 'beta', since: '' } }).ok, false)
+  const deprecated = validateCompressionAlgorithm({ ...valid, lifecycle: { stage: 'deprecated', since: '0.2.0' } })
+  assert.equal(deprecated.ok, false)
+  assert.ok(deprecated.errors.some((error) => error.path === 'lifecycle.replacedBy'))
+})
+
 test('invalid ids and versions are reported with paths', () => {
   const check = validateCompressionAlgorithm({ ...valid, id: 'Bad_ID', version: 0 })
   assert.equal(check.ok, false)

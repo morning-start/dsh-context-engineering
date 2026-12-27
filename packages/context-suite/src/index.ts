@@ -18,7 +18,11 @@ import {
 } from '@morning-start/dsh-context-core'
 import { CONTEXT_COMPRESSION_SERVICE } from '@morning-start/dsh-context-compression'
 import { CONTEXT_MEMORY_SERVICE } from '@morning-start/dsh-context-memory'
-import { CONTEXT_PROVIDER_SERVICE } from '@morning-start/dsh-context-provider'
+import {
+  BUILTIN_PROVIDER_IDS,
+  BUILTIN_PROVIDER_PACKS,
+  CONTEXT_PROVIDER_SERVICE,
+} from '@morning-start/dsh-context-provider'
 import { CONTEXT_TOOL_OUTPUT_SERVICE } from '@morning-start/dsh-context-tool-output'
 
 export const name = 'dsh-context-suite'
@@ -371,6 +375,76 @@ function loaderUnavailable(res: HttpResponseLike): void {
   sendJson(res, 503, { ok: false, error: { code: 'suite/loader-unavailable', message: 'host loader is unavailable' } })
 }
 
+type AlgorithmSettingKind = 'compression' | 'recaller' | 'extractor'
+
+interface AlgorithmSettingTarget {
+  readonly rowId: string
+  readonly rowName: string
+  readonly configKey: 'algorithmSettingsById' | 'recallerSettingsById' | 'extractorSettingsById'
+}
+
+const ALGORITHM_SETTING_TARGETS: Readonly<Record<AlgorithmSettingKind, AlgorithmSettingTarget>> = Object.freeze({
+  compression: {
+    rowId: 'dsh-context-compression',
+    rowName: '@morning-start/dsh-context-compression',
+    configKey: 'algorithmSettingsById',
+  },
+  recaller: {
+    rowId: 'dsh-context-memory',
+    rowName: '@morning-start/dsh-context-memory',
+    configKey: 'recallerSettingsById',
+  },
+  extractor: {
+    rowId: 'dsh-context-memory',
+    rowName: '@morning-start/dsh-context-memory',
+    configKey: 'extractorSettingsById',
+  },
+})
+
+function algorithmDescriptorOf(details: Record<string, unknown>, kind: AlgorithmSettingKind, id: string): Record<string, unknown> | undefined {
+  const compression = recordOf(details['compression'])
+  const memory = recordOf(details['memory'])
+  const memoryAlgorithms = recordOf(memory['algorithms'])
+  const list = kind === 'compression'
+    ? compression['algorithms']
+    : kind === 'recaller' ? memoryAlgorithms['recallers'] : memoryAlgorithms['extractors']
+  if (!Array.isArray(list)) return undefined
+  const found = list.map(recordOf).find((entry) => entry['id'] === id)
+  return found
+}
+
+function algorithmFieldSchemaOf(descriptor: Record<string, unknown>, field: string): Record<string, unknown> | undefined {
+  const settings = recordOf(descriptor['settings'])
+  const fields = recordOf(settings['fields'])
+  if (!Object.prototype.hasOwnProperty.call(fields, field)) return undefined
+  return recordOf(fields[field])
+}
+
+function parseAlgorithmSettingValue(field: Record<string, unknown>, raw: string): { ok: true; value: string | number | boolean } | { ok: false; message: string } {
+  const type = field['type']
+  if (type === 'number') {
+    if (raw.trim() === '') return { ok: false, message: 'value must be a finite number' }
+    const value = Number(raw)
+    if (!Number.isFinite(value)) return { ok: false, message: 'value must be a finite number' }
+    const min = typeof field['min'] === 'number' ? field['min'] : undefined
+    const max = typeof field['max'] === 'number' ? field['max'] : undefined
+    if (min !== undefined && value < min) return { ok: false, message: `value must be >= ${min}` }
+    if (max !== undefined && value > max) return { ok: false, message: `value must be <= ${max}` }
+    return { ok: true, value }
+  }
+  if (type === 'boolean') {
+    if (raw !== 'true' && raw !== 'false') return { ok: false, message: 'value must be true or false' }
+    return { ok: true, value: raw === 'true' }
+  }
+  if (type === 'string') {
+    if (Array.isArray(field['enum']) && !field['enum'].includes(raw)) {
+      return { ok: false, message: `value must be one of ${field['enum'].map(String).join('|')}` }
+    }
+    return { ok: true, value: raw }
+  }
+  return { ok: false, message: 'unsupported setting type' }
+}
+
 async function handleWriteRequest(
   res: HttpResponseLike,
   url: URL,
@@ -521,6 +595,87 @@ async function handleWriteRequest(
     return
   }
 
+  if (subpath === '/algorithm-setting') {
+    const kindRaw = url.searchParams.get('kind') ?? ''
+    if (!Object.prototype.hasOwnProperty.call(ALGORITHM_SETTING_TARGETS, kindRaw)) {
+      sendJson(res, 400, { ok: false, error: { code: 'suite/unknown-algorithm-kind', message: `unknown algorithm kind: ${kindRaw}` } })
+      return
+    }
+    const kind = kindRaw as AlgorithmSettingKind
+    const target = ALGORITHM_SETTING_TARGETS[kind]
+    const id = url.searchParams.get('id') ?? ''
+    if (id === '' || id.length > 80) {
+      sendJson(res, 400, { ok: false, error: { code: 'suite/missing-algorithm-id', message: 'id is required' } })
+      return
+    }
+    const reset = url.searchParams.get('reset') === 'true'
+    const details = collectDetails(ctx)
+    const descriptor = algorithmDescriptorOf(details, kind, id)
+    if (descriptor === undefined) {
+      sendJson(res, 404, { ok: false, error: { code: 'suite/unknown-algorithm', message: `unknown ${kind} algorithm: ${id}` } })
+      return
+    }
+    let update: { field: string; value: string | number | boolean } | null = null
+    let fieldSchema: Record<string, unknown> | undefined
+    if (!reset) {
+      const field = url.searchParams.get('field') ?? ''
+      if (field === '' || field.length > 80) {
+        sendJson(res, 400, { ok: false, error: { code: 'suite/missing-algorithm-field', message: 'field is required' } })
+        return
+      }
+      fieldSchema = algorithmFieldSchemaOf(descriptor, field)
+      if (fieldSchema === undefined) {
+        sendJson(res, 400, { ok: false, error: { code: 'suite/unknown-algorithm-field', message: `algorithm ${id} has no setting: ${field}` } })
+        return
+      }
+      const rawValue = url.searchParams.get('value')
+      if (rawValue === null) {
+        sendJson(res, 400, { ok: false, error: { code: 'suite/missing-algorithm-value', message: 'value is required' } })
+        return
+      }
+      const parsed = parseAlgorithmSettingValue(fieldSchema, rawValue)
+      if (!parsed.ok) {
+        sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: `${field}: ${parsed.message}` } })
+        return
+      }
+      update = { field, value: parsed.value }
+    }
+    const entry = findRowEntry(loader, target.rowId, target.rowName)
+    if (entry === undefined || entry.options === undefined) {
+      sendJson(res, 404, { ok: false, error: { code: 'suite/row-not-found', message: `row not found: ${target.rowId}` } })
+      return
+    }
+    const editor = getService<ConfigEditorLike>(ctx, 'configEditor')
+    if (editor === undefined || typeof editor.editRow !== 'function') {
+      sendJson(res, 503, { ok: false, error: { code: 'suite/config-editor-unavailable', message: 'host config editor is unavailable' } })
+      return
+    }
+    await editor.editRow(entry, (current) => {
+      const merged = configObject(current)
+      const group = recordOf(merged[target.configKey])
+      const next: Record<string, unknown> = { ...group }
+      if (update === null) {
+        delete next[id]
+      } else {
+        const updated: Record<string, unknown> = { ...recordOf(next[id]) }
+        if (fieldSchema !== undefined && update.value === fieldSchema['default']) delete updated[update.field]
+        else updated[update.field] = update.value
+        if (Object.keys(updated).length === 0) delete next[id]
+        else next[id] = updated
+      }
+      merged[target.configKey] = next
+      return merged
+    })
+    sendJson(res, 200, {
+      ok: true,
+      kind,
+      id,
+      rowId: target.rowId,
+      ...(update === null ? { reset: true } : { field: update.field, value: update.value }),
+    })
+    return
+  }
+
   if (subpath === '/conflicts/disable') {
     const plugin = url.searchParams.get('plugin') ?? ''
     if (plugin === '') {
@@ -554,7 +709,103 @@ async function handleWriteRequest(
     return
   }
 
+  if (subpath === '/providers/toggle') {
+    const id = url.searchParams.get('id') ?? ''
+    if (!BUILTIN_PROVIDER_IDS.includes(id)) {
+      sendJson(res, 400, { ok: false, error: { code: 'suite/unknown-provider', message: `unknown built-in provider: ${id}` } })
+      return
+    }
+    const rawEnabled = url.searchParams.get('enabled')
+    if (rawEnabled !== 'true' && rawEnabled !== 'false') {
+      sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: 'enabled must be true or false' } })
+      return
+    }
+    const enabled = rawEnabled === 'true'
+    const entry = findRowEntry(loader, 'dsh-context-provider', '@morning-start/dsh-context-provider')
+    if (entry === undefined || entry.options === undefined) {
+      sendJson(res, 404, { ok: false, error: { code: 'suite/row-not-found', message: 'row not found: dsh-context-provider' } })
+      return
+    }
+    const editor = getService<ConfigEditorLike>(ctx, 'configEditor')
+    if (editor === undefined || typeof editor.editRow !== 'function') {
+      sendJson(res, 503, { ok: false, error: { code: 'suite/config-editor-unavailable', message: 'host config editor is unavailable' } })
+      return
+    }
+    await editor.editRow(entry, (current) => {
+      const merged = configObject(current)
+      const existing = Array.isArray(merged['providers']) ? merged['providers'] : []
+      const ids = existing.map(providerEntryId)
+      const hasId = ids.includes(id)
+      if (enabled) {
+        merged['providers'] = hasId ? existing : [...existing, id]
+      } else {
+        merged['providers'] = existing.filter((_, index) => ids[index] !== id)
+      }
+      return merged
+    })
+    sendJson(res, 200, { ok: true, id, enabled, rowId: 'dsh-context-provider' })
+    return
+  }
+
   sendJson(res, 404, { ok: false, error: { code: 'suite/not-found', message: 'unknown API path' } })
+}
+
+function providerEntryId(entry: unknown): string | null {
+  if (typeof entry === 'string') return entry
+  if (!isPlainObject(entry)) return null
+  const manifest = isPlainObject(entry['manifest']) ? entry['manifest'] : entry
+  return typeof manifest['id'] === 'string' ? manifest['id'] : null
+}
+
+/**
+ * Built-in providers are opt-in. The catalog lets the sidebar show what can
+ * be enabled without exposing the raw row config or any credentials.
+ */
+export function buildProviderCatalog(providerStatus: unknown): readonly Record<string, unknown>[] {
+  const status = recordOf(providerStatus)
+  const configured = Array.isArray(status['providers']) ? status['providers'] : []
+  const byId = new Map<string, Record<string, unknown>>()
+  for (const item of configured) {
+    const record = recordOf(item)
+    if (typeof record['id'] === 'string') byId.set(record['id'], record)
+  }
+  const catalog: Record<string, unknown>[] = []
+  const seen = new Set<string>()
+  for (const pack of BUILTIN_PROVIDER_PACKS) {
+    const manifest = pack.manifest
+    const current = byId.get(manifest.id)
+    seen.add(manifest.id)
+    catalog.push({
+      id: manifest.id,
+      title: manifest.title,
+      description: typeof manifest.description === 'string' ? manifest.description : '',
+      scope: manifest.scope,
+      version: typeof manifest.version === 'string' ? manifest.version : null,
+      hasMcp: manifest.mcp !== undefined,
+      skillCount: Array.isArray(manifest.skills) ? manifest.skills.length : 0,
+      enabled: current !== undefined,
+      state: current !== undefined && typeof current['state'] === 'string' ? current['state'] : 'disabled',
+      lastError: current !== undefined && typeof current['lastError'] === 'string' ? current['lastError'] : null,
+      canToggle: true,
+    })
+  }
+  for (const [id, current] of byId) {
+    if (seen.has(id)) continue
+    catalog.push({
+      id,
+      title: typeof current['title'] === 'string' && current['title'] !== '' ? current['title'] : id,
+      description: '',
+      scope: typeof current['scope'] === 'string' ? current['scope'] : '',
+      version: null,
+      hasMcp: current['hasMcp'] === true,
+      skillCount: typeof current['skillCount'] === 'number' ? current['skillCount'] : 0,
+      enabled: true,
+      state: typeof current['state'] === 'string' ? current['state'] : 'unknown',
+      lastError: typeof current['lastError'] === 'string' ? current['lastError'] : null,
+      canToggle: false,
+    })
+  }
+  return catalog
 }
 
 export function createContextSuiteService(getContext: () => DshPluginContext): ContextSuiteService {
@@ -913,6 +1164,9 @@ export function buildSuiteOverview(service: ContextSuiteService, ctx: DshPluginC
   const activePlugins = readActivePluginIds(ctx)
   const status = service.status(activePlugins)
   const details = collectDetails(ctx)
+  if (details['provider'] !== null && details['provider'] !== undefined) {
+    details['provider'] = { ...recordOf(details['provider']), catalog: buildProviderCatalog(details['provider']) }
+  }
   return {
     ...status,
     activePlugins,
@@ -1039,6 +1293,8 @@ export function buildSuiteSessionSnapshot(ctx: DshPluginContext, sessionId: stri
  * GET  /context-suite/api/session?sessionId=   unified session snapshot
  * POST /context-suite/api/settings            whitelisted row config switch
  * POST /context-suite/api/config               whitelisted numeric row config
+ * POST /context-suite/api/algorithm-setting   save/reset one per-algorithm setting override
+ * POST /context-suite/api/providers/toggle     enable/disable a built-in provider
  * POST /context-suite/api/conflicts/disable   disable one active competing plugin
  */
 export function createSuiteStatusHandler(service: ContextSuiteService, ctx: DshPluginContext) {
@@ -1059,7 +1315,7 @@ export function createSuiteStatusHandler(service: ContextSuiteService, ctx: DshP
       return
     }
 
-    if (method === 'POST' && (subpath === '/settings' || subpath === '/config' || subpath === '/conflicts/disable')) {
+  if (method === 'POST' && (subpath === '/settings' || subpath === '/config' || subpath === '/algorithm-setting' || subpath === '/conflicts/disable' || subpath === '/providers/toggle')) {
       return handleWriteRequest(res, url, subpath, service, ctx).catch((error) => {
         sendJson(res, 500, { ok: false, error: { code: 'suite/write-failed', message: error instanceof Error ? error.message : String(error) } })
       })

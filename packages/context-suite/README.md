@@ -13,12 +13,18 @@ bundle 的 `cordis.patch.yml` 挂载 6 个 Host row（按顺序）：
 
 ## 浏览器半边
 
-- 根包同时在 `dsh.client` 声明 Web 半边（`client.js`，`./client` 导出）：注册 `settings.section`，在设置里出现 **Context Suite** 页面
-- 页面读取 `/context-suite/api`（每 15s 轮询 + 手动刷新），展示：服务就绪状态、phase 顺序、writer 占用、活动插件数量、压缩/记忆/Provider/工具输出生效配置与运行状态
-- 冲突提示：API 从宿主 Loader 读取活动插件（`fiber` 存在且未 disabled 的 row），命中 `COMPETING_CONTEXT_PLUGINS` 时以红色横幅列出 competing 插件与原因
-- 设置开关：自动压缩（`compression.auto`）、记忆召回（`memory.recall`）、回合结束提取记忆（`memory.extract`）、工具输出 Hook（`toolOutput.hook`）。写入走宿主 `configEditor.editRow()`，持久化到 profile patch 并重载对应 row
-- 冲突快捷操作：横幅里每个 competing 插件带「禁用该插件」按钮，走宿主 `pluginManager.setPluginEnabled(id, false)`，持久化 `disabled` 并卸载该 row
-- 写入白名单只包含上述 4 个开关与冲突禁用；阈值/算法等其它配置仍需手工编辑 row 配置。row 重载时 memory/compression 通过 `ctx.effect` 释放 phase 注册，避免重复 phase 导致重启失败
+三处入口各只做一件事（详见 `docs/design/0005-ui-ia-role-split.md`）：
+
+- **左侧边栏 `Context Suite`（`main` + `sidebar.panellist`）= 选择**：压缩 / 记忆召回 / 记忆提取算法单选卡片（内置算法带中文标题/特性标签、等宽 id、`推荐` / `稳定` / `实验` / `弃用` 生命周期徽标；选中为蓝边），推荐→稳定→实验排序，弃用收进兼容折叠组；下方是内置 Provider（上下文工具）多选卡片（checkbox）。两类卡片统一分区：**上半区负责选择、下半区是简介 + 「点开查看详情 ›」**；进入详情后展示具体细节，算法详情含「这个算法的设置」（按 SDK schema 生成字段、逐字段保存、恢复此算法默认值；按算法 id 存在 `algorithmSettingsById` / `recallerSettingsById` / `extractorSettingsById`）与「相关配置（全局）」（压缩/召回策略、提取开关与默认范围）；Provider 详情显示状态、范围、版本、运行方式与全局 idleMs。逐算法参数写接口为 `/algorithm-setting`（只存 override，值回默认时删除，reset 清空该算法 entry）；选择仍**切换即自动保存**（无「保存选择」按钮），「恢复默认设置」在页头右上角、紧邻刷新，写入期间控件禁用、失败回滚。不显示运行指标。视觉细节见 `docs/design/0006-ui-visual-finish.md`，生命周期与推荐默认见 `docs/design/0007-algorithm-lifecycle.md`，自动保存见 `docs/design/0008-auto-save-selection.md`，卡片分区与详情页见 `docs/design/0009-card-select-detail.md`，逐算法设置见 `docs/design/0010-per-algorithm-settings.md`。
+- **设置 → `Context Suite`（`settings.section`）= 配置**：自动压缩、记忆召回、回合结束提取、工具输出 Hook 四个开关；压缩阈值/目标比例/冷却、记忆范围/条数/优先级/预算、工具输出截断模式/上限/Context Mode 阈值、Provider 空闲回收；有冲突时提供「禁用该插件」。不放算法选择、工具开关和运行详情。
+- **会话顶部 `Context` tab（`conversation.view`）= 运行详情**：本会话 usage、最近压缩 runs、记忆 scope/claims/最近召回与提取、Provider 归属、工具输出统计、复制诊断；详情可跳独立只读页。
+
+数据与写路径：
+
+- 读：`GET /context-suite/api/overview`（全局配置 + 算法目录（含 `lifecycle`）+ `provider.catalog`）、`GET /context-suite/api/session?sessionId=`（本会话运行快照）；刷新由打开、窗口聚焦或手动点击触发。
+- 默认：`compression-sdk` / `memory-sdk` 的算法描述符可带 `lifecycle: { stage, since, replacedBy?, removeAfter?, note? }`（缺省 stable）；registry 在未显式指定时按 recommended → stable → experimental → 可用的其他档选择一个，显式 id 始终优先。当前推荐档 = GFC / hybrid-recall / user-constraint-extractive。
+- 写：`POST /context-suite/api/config`（算法选择与阈值/文本配置，白名单 + 范围校验）、`POST /context-suite/api/settings`（4 个开关）、`POST /context-suite/api/providers/toggle?id=<内置 id>&enabled=<true|false>`（写 provider row 的 `providers`）、`POST /context-suite/api/conflicts/disable`（禁用 competing 插件）。全部经宿主 `configEditor.editRow()` / `pluginManager.setPluginEnabled()` 持久化并重载对应 row。
+- row 重载时 memory/compression 通过 `ctx.effect` 释放 phase 注册，避免重复 phase 导致重启失败。
 
 ## 开发
 

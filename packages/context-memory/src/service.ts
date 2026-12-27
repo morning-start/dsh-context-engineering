@@ -34,6 +34,10 @@ export interface MemoryServiceConfig {
   readonly defaultScopeKey: string
   readonly extractorId: string | null
   readonly recallerId: string | null
+  /** Per-extractor settings overrides keyed by extractor id and field key. */
+  readonly extractorSettingsById: Readonly<Record<string, Readonly<Record<string, unknown>>>>
+  /** Per-recaller settings overrides keyed by recaller id and field key. */
+  readonly recallerSettingsById: Readonly<Record<string, Readonly<Record<string, unknown>>>>
   /** Extract and store new claims when a turn ends (default true). */
   readonly extractOnTurnEnd: boolean
 }
@@ -45,6 +49,16 @@ function intOr(value: unknown, fallback: number, min: number, max: number): numb
 
 function asObject(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
+}
+
+function settingsByAlgorithm(value: unknown): Record<string, Record<string, unknown>> {
+  const raw = asObject(value)
+  const out: Record<string, Record<string, unknown>> = {}
+  for (const [id, candidate] of Object.entries(raw)) {
+    if (id === '' || candidate === null || typeof candidate !== 'object' || Array.isArray(candidate)) continue
+    out[id] = { ...(candidate as Record<string, unknown>) }
+  }
+  return out
 }
 
 export function readMemoryServiceConfig(input: unknown): MemoryServiceConfig {
@@ -61,6 +75,8 @@ export function readMemoryServiceConfig(input: unknown): MemoryServiceConfig {
     defaultScopeKey,
     extractorId,
     recallerId,
+    extractorSettingsById: settingsByAlgorithm(raw['extractorSettingsById']),
+    recallerSettingsById: settingsByAlgorithm(raw['recallerSettingsById']),
     extractOnTurnEnd: typeof raw['extractOnTurnEnd'] === 'boolean' ? (raw['extractOnTurnEnd'] as boolean) : true,
   }
 }
@@ -228,13 +244,17 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
     async extract(input: ExtractInput): Promise<ExtractOutcome> {
       const extractor = registry.selectExtractor(input.extractorId ?? config.extractorId)
       if (extractor === undefined) return { ok: false, claims: [], error: 'no-extractor' }
+      const settings: Record<string, unknown> = {
+        ...(config.extractorSettingsById[extractor.id] ?? {}),
+        ...(input.settings ?? {}),
+      }
       const outcome = await runMemoryExtractor(
         extractor,
         {
           sessionId: input.sessionId,
           scopeKey: input.scopeKey ?? config.defaultScopeKey,
           messages: input.messages,
-          ...(input.settings !== undefined ? { settings: input.settings } : {}),
+          ...(Object.keys(settings).length > 0 ? { settings } : {}),
         },
         algorithmPorts,
       )
@@ -310,6 +330,10 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
     async recall(input: RecallInput): Promise<readonly RecallHit[]> {
       const recaller = registry.selectRecaller(input.recallerId ?? config.recallerId)
       if (recaller === undefined) return []
+      const settings: Record<string, unknown> = {
+        ...(config.recallerSettingsById[recaller.id] ?? {}),
+        ...(input.settings ?? {}),
+      }
       const outcome = await runMemoryRecaller(
         recaller,
         {
@@ -317,7 +341,7 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
           scopeKey: input.scopeKey ?? config.defaultScopeKey,
           limit: input.limit ?? config.recallLimit,
           budgetTokens: input.budgetTokens ?? config.recallBudgetTokens,
-          ...(input.settings !== undefined ? { settings: input.settings } : {}),
+          ...(Object.keys(settings).length > 0 ? { settings } : {}),
           ...(input.graph !== undefined ? { graph: input.graph } : {}),
         },
         store,

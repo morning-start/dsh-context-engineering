@@ -68,6 +68,59 @@ test('lexical recaller: tokenize, score, scope, state and limit', async () => {
   assert.equal(limited.length, 1)
 })
 
+test('memory summaries expose lifecycle and default to recommended algorithms', async () => {
+  const core = createContextCore()
+  const service = createMemoryService({ core, registerPhase: false, now: () => 100 })
+  const summaries = service.status().algorithms
+  const extractor = summaries.extractors.find((algorithm) => algorithm.id === 'user-constraint-extractive')
+  const recaller = summaries.recallers.find((algorithm) => algorithm.id === 'hybrid-recall')
+  assert.equal(extractor?.lifecycle?.stage, 'recommended')
+  assert.equal(recaller?.lifecycle?.stage, 'recommended')
+  assert.equal(extractor?.settings?.fields?.maxClaims?.default, 12)
+  assert.equal(recaller?.settings?.fields?.evidenceWeight?.default, 0.3)
+  assert.equal(summaries.extractors.find((algorithm) => algorithm.id === 'ruled-extractor')?.lifecycle?.stage, 'stable')
+  assert.equal(summaries.recallers.find((algorithm) => algorithm.id === 'intent-aware-recall')?.lifecycle?.stage, 'experimental')
+  const outcome = await service.ingest({
+    sessionId: 'default-selection',
+    messages: [{ seq: 1, role: 'user', text: '必须使用 pnpm 跑测试' }],
+  })
+  assert.equal(outcome.ok, true)
+  assert.equal(outcome.added[0]?.recordedBy.algorithm, 'user-constraint-extractive')
+})
+
+test('per-algorithm memory settings apply at runtime for extractors and recallers', async () => {
+  const extracting = createMemoryService({
+    core: createContextCore(),
+    registerPhase: false,
+    config: { extractorSettingsById: { 'user-constraint-extractive': { maxClaims: 1 } } },
+  })
+  const outcome = await extracting.ingest({
+    sessionId: 'per-algorithm-settings',
+    messages: [{ seq: 1, role: 'user', text: '记得以后都用 pnpm。永远不要用 npm。' }],
+  })
+  assert.equal(outcome.ok, true)
+  assert.equal(outcome.added.length, 1)
+
+  const defaultRecalling = createMemoryService({
+    core: createContextCore(),
+    registerPhase: false,
+    config: { recallerId: 'lexical-recall' },
+  })
+  defaultRecalling.remember({ text: 'always use pnpm to run tests', kind: 'rule', pinned: true })
+  assert.equal((await defaultRecalling.recall({ query: 'how do I run pnpm tests', limit: 5 })).length, 1)
+
+  const strictRecalling = createMemoryService({
+    core: createContextCore(),
+    registerPhase: false,
+    config: {
+      recallerId: 'lexical-recall',
+      recallerSettingsById: { 'lexical-recall': { minScore: 0.99 } },
+    },
+  })
+  strictRecalling.remember({ text: 'always use pnpm to run tests', kind: 'rule', pinned: true })
+  assert.equal((await strictRecalling.recall({ query: 'how do I run pnpm tests', limit: 5 })).length, 0)
+})
+
 test('extract/ingest writes drafts with recordedBy; mark removes a claim from recall', async () => {
   const core = createContextCore()
   const service = createMemoryService({ core, registerPhase: false, now: () => 100 })
@@ -77,7 +130,7 @@ test('extract/ingest writes drafts with recordedBy; mark removes a claim from re
   })
   assert.equal(outcome.ok, true)
   assert.equal(outcome.added.length, 1)
-  assert.deepEqual(outcome.added[0].recordedBy, { algorithm: 'ruled-extractor', version: 1 })
+  assert.deepEqual(outcome.added[0].recordedBy, { algorithm: 'user-constraint-extractive', version: 1 })
   assert.equal((await service.recall({ query: 'pnpm' })).length, 1)
   service.mark(outcome.added[0].id, 'invalidated')
   assert.equal((await service.recall({ query: 'pnpm' })).length, 0)
@@ -166,7 +219,7 @@ test('claims persist to disk, reload on a new host, and turn-stopping extraction
     const reloaded = second.services.get('contextMemory')
     assert.equal(reloaded.listClaims().length, 1)
     assert.equal(reloaded.listClaims()[0].kind, 'rule')
-    assert.equal(reloaded.listClaims()[0].recordedBy.algorithm, 'ruled-extractor')
+  assert.equal(reloaded.listClaims()[0].recordedBy.algorithm, 'user-constraint-extractive')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

@@ -8,11 +8,12 @@
  */
 import { CONTEXT_CORE_SERVICE, createHostModelPort, errorMessage, getService, provideService, type ContextCore, type DshPluginContext } from '@morning-start/dsh-context-core'
 import { createCompressionService, CONTEXT_COMPRESSION_SERVICE } from './service.js'
-import { createCompressNowTool } from './tools.js'
+import { createCompressNowTool, createRestoreTool } from './tools.js'
 
 export * from './registry.js'
 export * from './policy.js'
 export * from './algorithms.js'
+export * from './bookmarks.js'
 export * from './engine.js'
 export * from './session-adapter.js'
 export * from './session-compression.js'
@@ -65,6 +66,15 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
       } catch (error) {
         try {
           ctx.logger?.warn?.(`[dsh-context-compression] could not register context_compress_now: ${errorMessage(error)}`)
+        } catch {
+          /* ignore */
+        }
+      }
+      try {
+        registry.register(createRestoreTool(service))
+      } catch (error) {
+        try {
+          ctx.logger?.warn?.(`[dsh-context-compression] could not register context_restore: ${errorMessage(error)}`)
         } catch {
           /* ignore */
         }

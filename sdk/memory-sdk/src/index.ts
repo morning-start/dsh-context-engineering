@@ -34,6 +34,18 @@ export interface ValidationResult {
 
 export const ID_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
 
+/** Recommended → stable → experimental → deprecated → retired. */
+export const LIFECYCLE_STAGES = ['experimental', 'stable', 'recommended', 'deprecated', 'retired'] as const
+export type LifecycleStage = (typeof LIFECYCLE_STAGES)[number]
+
+export interface AlgorithmLifecycle {
+  readonly stage: LifecycleStage
+  readonly since: string
+  readonly replacedBy?: string | null
+  readonly removeAfter?: string | null
+  readonly note?: string | null
+}
+
 export type SettingType = 'number' | 'boolean' | 'string'
 
 export interface SettingsFieldSchema {
@@ -165,6 +177,8 @@ export interface MemoryExtractorDefinition {
   readonly version: number
   readonly title: string
   readonly description?: string
+  /** Lifecycle / maturity metadata used by selection UI. Missing means stable. */
+  readonly lifecycle?: AlgorithmLifecycle
   readonly deterministic: boolean
   readonly usesModel: boolean
   readonly settings?: SettingsSchema
@@ -240,6 +254,8 @@ export interface MemoryRecallerDefinition {
   readonly version: number
   readonly title: string
   readonly description?: string
+  /** Lifecycle / maturity metadata used by selection UI. Missing means stable. */
+  readonly lifecycle?: AlgorithmLifecycle
   readonly deterministic: boolean
   readonly usesModel: boolean
   readonly settings?: SettingsSchema
@@ -356,6 +372,7 @@ function validateAlgorithmCommon(input: unknown, kind: 'extractor' | 'recaller')
   if (typeof x['version'] !== 'number' || !Number.isInteger(x['version']) || x['version'] < 1) bad('version', 'version must be a positive integer')
   if (typeof x['title'] !== 'string' || x['title'].trim() === '') bad('title', 'title must be a non-empty string')
   if (x['description'] !== undefined && typeof x['description'] !== 'string') bad('description', 'description must be a string when present')
+  validateLifecycle(x['lifecycle'], bad)
   if (typeof x['deterministic'] !== 'boolean') bad('deterministic', 'deterministic must be declared (boolean)')
   if (typeof x['usesModel'] !== 'boolean') bad('usesModel', 'usesModel must be declared (boolean)')
   if (typeof x['run'] !== 'function') bad('run', 'run must be a function')
@@ -363,6 +380,32 @@ function validateAlgorithmCommon(input: unknown, kind: 'extractor' | 'recaller')
   for (const issue of settingsCheck.errors) errors.push(issue)
   if (x['deterministic'] === true && x['usesModel'] === true) warnings.push('deterministic=true with usesModel=true: the host will not cache this algorithm')
   return { errors, warnings, x }
+}
+
+function validateLifecycle(value: unknown, bad: (path: string, message: string) => void): void {
+  if (value === undefined) return
+  if (!isObject(value)) {
+    bad('lifecycle', 'lifecycle must be an object when present')
+    return
+  }
+  const stage = value['stage']
+  if (typeof stage !== 'string' || !(LIFECYCLE_STAGES as readonly string[]).includes(stage)) {
+    bad('lifecycle.stage', `lifecycle.stage must be one of ${LIFECYCLE_STAGES.join('|')}`)
+  }
+  if (typeof value['since'] !== 'string' || value['since'].trim() === '') bad('lifecycle.since', 'lifecycle.since must be a non-empty string')
+  const replacedBy = value['replacedBy']
+  if (replacedBy !== undefined && replacedBy !== null && (typeof replacedBy !== 'string' || !ID_PATTERN.test(replacedBy))) {
+    bad('lifecycle.replacedBy', 'lifecycle.replacedBy must be a kebab-case id or null when present')
+  }
+  const removeAfter = value['removeAfter']
+  if (removeAfter !== undefined && removeAfter !== null && (typeof removeAfter !== 'string' || removeAfter.trim() === '')) {
+    bad('lifecycle.removeAfter', 'lifecycle.removeAfter must be a non-empty string or null when present')
+  }
+  const note = value['note']
+  if (note !== undefined && note !== null && typeof note !== 'string') bad('lifecycle.note', 'lifecycle.note must be a string when present')
+  if (stage === 'deprecated' && !(typeof replacedBy === 'string' && replacedBy !== '') && !(typeof note === 'string' && note.trim() !== '')) {
+    bad('lifecycle.replacedBy', 'deprecated algorithms need replacedBy or note')
+  }
 }
 
 export function validateMemoryExtractor(input: unknown): ValidationResult {
