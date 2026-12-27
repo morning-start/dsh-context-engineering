@@ -307,3 +307,9 @@
 - [0050](design/0050-bootstrap-install-cancel.md)：install() 创建 AbortController 并把 signal 传给固定安装 exec；abort 后记录 skipped/依赖安装已取消，不继续 ensure；cancel() 现覆盖 install 阶段（UI running 行 cancel 按钮直接复用）。
 - 验证：build / typecheck / **165 tests** 通过；provider 28 pass（needs-install→install fake 等待 abort→cancel→skipped/依赖安装已取消）。
 - 仍未迁移：进程树 kill、userQuestions 多选项、非-CodeGraph refresh、project/global skills 隔离、真实 Agent scope restrict E2E、direct 在线重启。
+
+## 迁移 bootstrap timeout/cancel 杀进程树（2026-12-27）
+
+- [0051](design/0051-bootstrap-process-tree-kill.md)：killBootstrapTree；Windows taskkill /pid /t /f，非 Windows SIGKILL；exec abort/timeout 三处 child.kill 替换。
+- 验证：build / typecheck / **165 tests** 通过（无新增 test 数量）；provider 28 pass；无真实 grandchild 退出 E2E；无 UI 变更。
+- 仍未迁移：userQuestions 多选项、非-CodeGraph refresh、project/global skills 隔离、真实 Agent scope restrict E2E、direct 在线重启。

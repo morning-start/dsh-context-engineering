@@ -127,6 +127,21 @@ function refreshInstallPath(): void {
   if (IS_WINDOWS && 'Path' in process.env) process.env['Path'] = next
 }
 
+/** Best-effort process-tree termination for bootstrap commands on timeout/cancel. */
+function killBootstrapTree(child: ChildProcess): void {
+  if (child.pid === undefined) return
+  if (IS_WINDOWS) {
+    try {
+      const killer = spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore', windowsHide: true })
+      killer.on('error', () => { try { child.kill() } catch { /* ignore */ } })
+      return
+    } catch {
+      /* fall through to child.kill */
+    }
+  }
+  try { child.kill('SIGKILL') } catch { /* ignore */ }
+}
+
 /** Fixed official uv installer command for the current platform. */
 function uvInstallCommand(): { command: string; args: readonly string[] } {
   return IS_WINDOWS
@@ -173,11 +188,11 @@ export function createBootstrapExec(defaultTimeoutMs = 180_000): BootstrapExec {
       }
       const onAbort = (): void => {
         aborted = true
-        try { child.kill() } catch { /* ignore */ }
+        killBootstrapTree(child)
       }
       if (spec.signal?.aborted === true) {
         aborted = true
-        try { child.kill() } catch { /* ignore */ }
+        killBootstrapTree(child)
       } else {
         spec.signal?.addEventListener('abort', onAbort, { once: true })
       }
@@ -194,7 +209,7 @@ export function createBootstrapExec(defaultTimeoutMs = 180_000): BootstrapExec {
       }))
       const timer = setTimeout(() => {
         timedOut = true
-        try { child.kill() } catch { /* ignore */ }
+        killBootstrapTree(child)
       }, spec.timeoutMs ?? defaultTimeoutMs)
       timer.unref?.()
     })
