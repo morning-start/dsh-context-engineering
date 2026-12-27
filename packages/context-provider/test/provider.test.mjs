@@ -250,6 +250,31 @@ test('session-scoped providers get independent instances, unique server names an
   assert.equal(stops.length, 2)
 })
 
+test('project-scoped providers get one instance and server name per project root', async () => {
+  const starts = []
+  const stops = []
+  const driver = {
+    start: (_entry, context) => {
+      starts.push(context)
+      return { ok: true, handle: context.serverName }
+    },
+    stop: (_entry, handle, context) => { stops.push({ handle, context }) },
+  }
+  const service = createProviderService({ driver })
+  service.registerProvider(pack('project-prov', { scope: 'project' }))
+  const first = await service.startProvider('project-prov', { scope: 'project', projectRoot: 'C:/p1' })
+  const second = await service.startProvider('project-prov', { scope: 'project', projectRoot: 'C:/p2' })
+  assert.equal(first.state, 'ready')
+  assert.equal(second.state, 'ready')
+  assert.notEqual(first.serverName, second.serverName)
+  assert.match(first.serverName, /^project-prov-[0-9a-f]{12}$/)
+  const reused = await service.startProvider('project-prov', { scope: 'project', projectRoot: 'C:/p1' })
+  assert.equal(reused.serverName, first.serverName)
+  assert.equal(starts.length, 2)
+  assert.equal(await service.stopProvider('project-prov'), true)
+  assert.equal(stops.length, 2)
+})
+
 test('computeAgentToolDeny hides other sessions MCP tools and applies own manifest deny', () => {
   const instances = [
     { id: 'context-mode', scope: 'session', state: 'ready', sessionId: 's1', serverName: 'cm-aaaa', instanceKey: 'k1' },

@@ -72,8 +72,12 @@ function sessionInstanceKey(id: string, sessionId: string): string {
   return `${id}\u0000session:${sessionId}`
 }
 
-function sessionServerName(id: string, sessionId: string): string {
-  const suffix = `-${createHash('sha256').update(`${id}\0${sessionId}`).digest('hex').slice(0, 12)}`
+function projectInstanceKey(id: string, projectRoot: string): string {
+  return `${id}\u0000project:${projectRoot}`
+}
+
+function instanceServerName(id: string, scopeKey: string): string {
+  const suffix = `-${createHash('sha256').update(`${id}\0${scopeKey}`).digest('hex').slice(0, 12)}`
   const room = Math.max(1, MAX_SERVER_NAME - suffix.length)
   const prefix = id.slice(0, room).replace(/[-_]+$/, '') || 'mcp'
   return `${prefix}${suffix}`
@@ -176,10 +180,16 @@ export class ProviderLifecycleManager {
     const sessionId = context.scope === 'session' && typeof context.sessionId === 'string' && context.sessionId !== ''
       ? context.sessionId
       : undefined
-    const effectiveContext: ProviderRuntimeContext = sessionId !== undefined && context.serverName === undefined
-      ? { ...context, serverName: sessionServerName(id, sessionId) }
+    const projectRoot = context.scope === 'project' && typeof context.projectRoot === 'string' && context.projectRoot !== ''
+      ? context.projectRoot
+      : undefined
+    const scopeKey = sessionId !== undefined ? `session:${sessionId}` : projectRoot !== undefined ? `project:${projectRoot}` : undefined
+    const effectiveContext: ProviderRuntimeContext = scopeKey !== undefined && context.serverName === undefined
+      ? { ...context, serverName: instanceServerName(id, scopeKey) }
       : context
-    const key = sessionId !== undefined ? sessionInstanceKey(id, sessionId) : id
+    const key = sessionId !== undefined
+      ? sessionInstanceKey(id, sessionId)
+      : projectRoot !== undefined ? projectInstanceKey(id, projectRoot) : id
     const record = this.record(id, pack.manifest.scope, key)
     if (record.state === 'ready') {
       record.lastUsedAt = this.now()
