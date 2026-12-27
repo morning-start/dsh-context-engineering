@@ -274,6 +274,34 @@ const CONFIG_PATCHES: Readonly<Record<string, SuiteConfigPatch>> = Object.freeze
       section(config, 'recall')['priority'] = value
     },
   },
+  'memory.reconcileUpdateSimilarity': {
+    rowId: 'dsh-context-memory',
+    rowName: '@morning-start/dsh-context-memory',
+    min: 0,
+    max: 1,
+    apply: (config, value) => {
+      section(config, 'reconcile')['updateSimilarity'] = value
+    },
+  },
+  'memory.reconcileRelatedSimilarity': {
+    rowId: 'dsh-context-memory',
+    rowName: '@morning-start/dsh-context-memory',
+    min: 0,
+    max: 1,
+    apply: (config, value) => {
+      section(config, 'reconcile')['relatedSimilarity'] = value
+    },
+  },
+  'memory.reconcileMaxRelated': {
+    rowId: 'dsh-context-memory',
+    rowName: '@morning-start/dsh-context-memory',
+    min: 0,
+    max: 20,
+    integer: true,
+    apply: (config, value) => {
+      section(config, 'reconcile')['maxRelated'] = value
+    },
+  },
   'toolOutput.maxChars': {
     rowId: 'dsh-context-tool-output',
     rowName: '@morning-start/dsh-context-tool-output',

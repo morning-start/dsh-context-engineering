@@ -47,11 +47,21 @@ export interface MemoryServiceConfig {
   readonly recallerSettingsById: Readonly<Record<string, Readonly<Record<string, unknown>>>>
   /** Extract and store new claims when a turn ends (default true). */
   readonly extractOnTurnEnd: boolean
+  readonly reconcile: {
+    readonly updateSimilarity: number
+    readonly relatedSimilarity: number
+    readonly maxRelated: number
+  }
 }
 
 function intOr(value: unknown, fallback: number, min: number, max: number): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
   return Math.min(max, Math.max(min, Math.floor(value)))
+}
+
+function ratioOr(value: unknown, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) return fallback
+  return value
 }
 
 function asObject(value: unknown): Record<string, unknown> {
@@ -77,6 +87,7 @@ function clipEvidence(text: string, maxChars: number): string {
 export function readMemoryServiceConfig(input: unknown): MemoryServiceConfig {
   const raw = asObject(input)
   const recall = 'recall' in raw ? asObject(raw['recall']) : raw
+  const reconcile = asObject(raw['reconcile'])
   const defaultScopeKey = typeof raw['scopeKey'] === 'string' && raw['scopeKey'].trim() !== '' ? raw['scopeKey'] : '*'
   const extractorId = typeof raw['extractorId'] === 'string' && raw['extractorId'] !== '' ? raw['extractorId'] : null
   const recallerId = typeof raw['recallerId'] === 'string' && raw['recallerId'] !== '' ? raw['recallerId'] : null
@@ -91,6 +102,11 @@ export function readMemoryServiceConfig(input: unknown): MemoryServiceConfig {
     extractorSettingsById: settingsByAlgorithm(raw['extractorSettingsById']),
     recallerSettingsById: settingsByAlgorithm(raw['recallerSettingsById']),
     extractOnTurnEnd: typeof raw['extractOnTurnEnd'] === 'boolean' ? (raw['extractOnTurnEnd'] as boolean) : true,
+    reconcile: {
+      updateSimilarity: ratioOr(reconcile['updateSimilarity'], 0.6),
+      relatedSimilarity: ratioOr(reconcile['relatedSimilarity'], 0.25),
+      maxRelated: intOr(reconcile['maxRelated'], 3, 0, 20),
+    },
   }
 }
 
@@ -253,7 +269,7 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
       createdAt: timestamp,
       updatedAt: timestamp,
     }))
-    const plan = reconcileClaims({ incoming, existing: store.list(), now: timestamp })
+    const plan = reconcileClaims({ incoming, existing: store.list(), now: timestamp, settings: config.reconcile })
     for (const claim of plan.toWrite) store.put(claim)
     const added: Claim[] = []
     for (const operation of plan.operations) {

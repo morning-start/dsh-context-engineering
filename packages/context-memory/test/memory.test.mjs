@@ -940,6 +940,29 @@ test('memory ingestUnique consolidates exact duplicates and supersedes similar d
   }
 })
 
+test('memory service uses configured reconcile thresholds for extract writes', async () => {
+  const service = createMemoryService({
+    core: createContextCore(),
+    registerPhase: false,
+    config: { reconcile: { updateSimilarity: 0.2, relatedSimilarity: 0.1, maxRelated: 1 } },
+  })
+  try {
+    service.registry.registerExtractor({
+      id: 'threshold-capture', version: 1, title: 'Threshold capture', deterministic: true, usesModel: false,
+      run: (request) => ({ claims: request.messages.map((message) => ({ text: message.text, kind: 'fact' })) }),
+    })
+    await service.ingestUnique({ sessionId: 's', extractorId: 'threshold-capture', messages: [{ seq: 1, role: 'user', text: 'alpha beta' }] })
+    const next = await service.ingestUnique({ sessionId: 's', extractorId: 'threshold-capture', messages: [{ seq: 2, role: 'user', text: 'alpha gamma' }] })
+    assert.equal(next.summary.update, 1)
+    assert.equal(next.summary.add, 0)
+    const claims = service.listClaims()
+    assert.equal(claims.length, 2)
+    assert.ok(claims.some((claim) => claim.state === 'invalidated'))
+  } finally {
+    service.dispose()
+  }
+})
+
 test('graph-anchored recall boosts supported claims and falls back to lexical recall without a graph', async () => {
   const edge = { episode: 'ep', seq: 1, quote: 'deploy process', edgeId: 'e1' }
   const plain = { episode: 'ep', seq: 2, quote: 'deploy process' }
