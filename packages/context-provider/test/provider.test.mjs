@@ -293,6 +293,22 @@ test('computeAgentToolDeny hides other sessions MCP tools and applies own manife
   assert.deepEqual(computeAgentToolDeny({ agentId: 's9', allTools: tools, instances: [], denyOf: () => [] }), [])
 })
 
+test('computeAgentToolDeny isolates project instances by the agent project root', () => {
+  const instances = [
+    { id: 'project-prov', scope: 'project', state: 'ready', projectRoot: 'C:/p1', serverName: 'pj1', instanceKey: 'p1' },
+    { id: 'project-prov', scope: 'project', state: 'ready', projectRoot: 'C:/p2', serverName: 'pj2', instanceKey: 'p2' },
+  ]
+  const tools = ['mcp__pj1__own', 'mcp__pj1__blocked', 'mcp__pj2__other', 'mcp__pj2__second', 'read']
+    .map((name) => ({ name }))
+  const deny = computeAgentToolDeny({
+    agentId: 's1', agentProjectRoot: 'C:/p1', allTools: tools, instances,
+    denyOf: (id) => id === 'project-prov' ? ['blocked'] : [],
+  })
+  assert.deepEqual(deny, ['mcp__pj1__blocked', 'mcp__pj2__other', 'mcp__pj2__second'])
+  assert.ok(!deny.includes('mcp__pj1__own'))
+  assert.deepEqual(computeAgentToolDeny({ agentId: 's1', allTools: tools, instances, denyOf: () => [] }), [])
+})
+
 test('plugin registers configured providers, mounts MCP on pre-step, and disposes on stop', async () => {
   const calls = { validate: [], mount: [], dispose: 0 }
   const host = {

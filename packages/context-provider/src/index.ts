@@ -194,10 +194,12 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
       const api = binding.scope.ctx.tools
       if (api === undefined || typeof api.restrict !== 'function') return
       const allTools = tools?.getAll?.(agent) ?? []
+      const agentProjectRoot = cwdOfAgent(agent)
       const denyList = computeAgentToolDeny({
         agentId,
         allTools,
         instances: service.lifecycle.instancesSnapshot(),
+        ...(agentProjectRoot !== undefined ? { agentProjectRoot } : {}),
         denyOf: (providerId) => service.registry.get(providerId)?.manifest.tools?.deny ?? [],
       })
       const key = denyList.join('\n')

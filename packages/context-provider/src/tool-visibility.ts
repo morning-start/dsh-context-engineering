@@ -4,6 +4,8 @@ export interface AgentToolDenyInput {
   readonly agentId: string
   readonly allTools: readonly { readonly name?: string }[]
   readonly instances: readonly ProviderInstance[]
+  /** Current agent cwd/projectRoot; enables project-scope visibility isolation. */
+  readonly agentProjectRoot?: string
   /** Manifest tools.deny (raw tool names) for a provider id. */
   readonly denyOf: (providerId: string) => readonly string[]
 }
@@ -28,6 +30,23 @@ export function computeAgentToolDeny(input: AgentToolDenyInput): string[] {
   for (const instance of ownInstances) {
     const serverName = instance.serverName ?? instance.id
     for (const raw of input.denyOf(instance.id)) deny.add(`mcp__${serverName}__${raw}`)
+  }
+  if (input.agentProjectRoot !== undefined && input.agentProjectRoot !== '') {
+    const projectInstances = input.instances.filter((instance) => instance.scope === 'project' && instance.state === 'ready')
+    const ownProject = projectInstances.filter((instance) => instance.projectRoot === input.agentProjectRoot)
+    const ownProjectServers = new Set(ownProject.map((instance) => instance.serverName ?? instance.id))
+    for (const instance of projectInstances) {
+      const serverName = instance.serverName ?? instance.id
+      if (ownProjectServers.has(serverName)) continue
+      const prefix = `mcp__${serverName}__`
+      for (const tool of input.allTools) {
+        if (typeof tool.name === 'string' && tool.name.startsWith(prefix)) deny.add(tool.name)
+      }
+    }
+    for (const instance of ownProject) {
+      const serverName = instance.serverName ?? instance.id
+      for (const raw of input.denyOf(instance.id)) deny.add(`mcp__${serverName}__${raw}`)
+    }
   }
   return [...deny].sort()
 }
