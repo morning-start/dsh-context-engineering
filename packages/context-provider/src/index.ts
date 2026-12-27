@@ -12,6 +12,7 @@
  * on `agent/created` / `agent/pre-step` (bounded wait), then idle-swept.
  */
 import {
+  getService,
   readConfigObject,
   sessionIdOf,
   type DshPluginContext,
@@ -27,6 +28,7 @@ import {
   createProviderService,
   CONTEXT_PROVIDER_SERVICE,
   readProviderServiceConfig,
+  type ProviderToolsApiLike,
 } from './service.js'
 
 export * from './builtins.js'
@@ -127,12 +129,17 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
       debugLog(debug, message)
     }
     const direct = readProviderServiceConfig(config).direct
+    const tools = getService<ProviderToolsApiLike>(ctx, 'tools')
     const driver = createProviderDriver({
       ctx,
       ...(debug ? { debug: true } : {}),
       directOf: (id) => direct[id],
     })
-    const service = createProviderService({ config, driver })
+    const service = createProviderService({
+      config,
+      driver,
+      ...(tools !== undefined ? { tools } : {}),
+    })
     if (!provide(ctx, CONTEXT_PROVIDER_SERVICE, service)) return
     for (const pack of packs) {
       try {

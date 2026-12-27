@@ -182,6 +182,35 @@ test('direct runtime validates/normalizes, resolves node entry, probes and overr
   }
 })
 
+test('provider tools.deny is applied as a combined restriction for ready providers and lifted on stop', async () => {
+  const applied = []
+  let disposed = 0
+  const tools = {
+    restrict: (constraint) => {
+      applied.push([...constraint.deny])
+      return () => { disposed += 1 }
+    },
+  }
+  const driver = {
+    start: () => ({ ok: true, handle: 'h' }),
+    stop: () => {},
+  }
+  const service = createProviderService({ driver, tools })
+  service.registerProvider(pack('alpha', { scope: 'project', tools: { deny: ['t1', 't2'] } }))
+  service.registerProvider(pack('beta', { scope: 'project', tools: { deny: ['t3'] } }))
+  await service.startProvider('alpha', { scope: 'project' })
+  assert.deepEqual(applied.at(-1), ['mcp__alpha__t1', 'mcp__alpha__t2'])
+  await service.startProvider('beta', { scope: 'project' })
+  assert.deepEqual(applied.at(-1), ['mcp__alpha__t1', 'mcp__alpha__t2', 'mcp__beta__t3'])
+  assert.equal(disposed, 1)
+  await service.stopProvider('alpha')
+  assert.deepEqual(applied.at(-1), ['mcp__beta__t3'])
+  assert.equal(disposed, 2)
+  await service.stopProvider('beta')
+  assert.equal(applied.length, 3)
+  assert.equal(disposed, 3)
+})
+
 test('plugin registers configured providers, mounts MCP on pre-step, and disposes on stop', async () => {
   const calls = { validate: [], mount: [], dispose: 0 }
   const host = {

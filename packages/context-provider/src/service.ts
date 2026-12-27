@@ -59,6 +59,10 @@ export interface ProviderService {
   }
 }
 
+export interface ProviderToolsApiLike {
+  restrict?(constraint: { readonly deny: readonly string[] }): (() => void) | undefined
+}
+
 export interface ProviderStatusEntry {
   readonly id: string
   readonly title: string
@@ -74,6 +78,8 @@ export interface CreateProviderServiceOptions {
   readonly registry?: ProviderRegistry
   readonly driver?: ProviderDriver
   readonly now?: () => number
+  /** Host tools service used to enforce manifest tools.deny for ready providers. */
+  readonly tools?: ProviderToolsApiLike
 }
 
 export function createProviderService(options: CreateProviderServiceOptions = {}): ProviderService {
@@ -86,6 +92,9 @@ export function createProviderService(options: CreateProviderServiceOptions = {}
     ...(options.now !== undefined ? { now: options.now } : {}),
   })
   const providersBySession = new Map<string, Set<string>>()
+  const toolsApi = options.tools
+  let disposeRestriction: (() => void) | undefined
+  let deniedKey = ''
   const rememberSessionProvider = (sessionId: string | undefined, providerId: string): void => {
     if (sessionId === undefined || sessionId === '') return
     let ids = providersBySession.get(sessionId)
@@ -111,19 +120,64 @@ export function createProviderService(options: CreateProviderServiceOptions = {}
     })
   }
 
+  /** Re-apply the union of manifest tools.deny lists for currently ready providers. */
+  const refreshRestrictions = (): void => {
+    const ready = new Set(lifecycle.snapshot().filter((instance) => instance.state === 'ready').map((instance) => instance.id))
+    const deny: string[] = []
+    for (const pack of registry.list()) {
+      if (!ready.has(pack.manifest.id)) continue
+      for (const raw of pack.manifest.tools?.deny ?? []) {
+        deny.push(`mcp__${pack.manifest.id}__${raw}`)
+      }
+    }
+    const unique = [...new Set(deny)].sort()
+    const key = unique.join('\n')
+    if (key === deniedKey) return
+    try {
+      disposeRestriction?.()
+    } catch {
+      /* lifting an old restriction must not block applying the new one */
+    }
+    disposeRestriction = undefined
+    deniedKey = key
+    if (unique.length === 0) return
+    try {
+      if (toolsApi === undefined || typeof toolsApi.restrict !== 'function') return
+      disposeRestriction = toolsApi.restrict({ deny: unique })
+    } catch {
+      /* a host without working tool restrictions must not fail provider startup */
+    }
+  }
+
   return {
     version: PROVIDER_SERVICE_VERSION,
     registry,
     lifecycle,
     registerProvider: (pack) => registry.register(pack),
-    unregisterProvider: (id) => registry.unregister(id),
+    unregisterProvider: (id) => {
+      const removed = registry.unregister(id)
+      if (removed) refreshRestrictions()
+      return removed
+    },
     startProvider: (id, context) => {
       rememberSessionProvider(context.sessionId, id)
-      return lifecycle.ensureStarted(id, context)
+      return lifecycle.ensureStarted(id, context).then((instance) => {
+        refreshRestrictions()
+        return instance
+      })
     },
-    stopProvider: (id) => lifecycle.stop(id),
-    stopAll: () => lifecycle.stopAll(),
-    idleSweep: (now) => lifecycle.idleSweep(now),
+    stopProvider: (id) => lifecycle.stop(id).then((stopped) => {
+      refreshRestrictions()
+      return stopped
+    }),
+    stopAll: () => lifecycle.stopAll().then((stopped) => {
+      refreshRestrictions()
+      return stopped
+    }),
+    idleSweep: (now) => lifecycle.idleSweep(now).then((stopped) => {
+      refreshRestrictions()
+      return stopped
+    }),
     sessionProviders: (sessionId: string): readonly ProviderStatusEntry[] => {
       const ids = providersBySession.get(sessionId)
       if (ids === undefined) return []
