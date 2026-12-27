@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import {
   apply,
   BUILTIN_PROVIDER_IDS,
@@ -14,6 +14,7 @@ import {
   createProviderService,
   normalizeDirectOverride,
   probeDirectRuntime,
+  resolveBootstrapRoot,
   ProviderRegistry,
   validateDirectSpec,
 } from '../dist/index.js'
@@ -276,6 +277,28 @@ test('project-scoped providers get one instance and server name per project root
   assert.equal(starts.length, 2)
   assert.equal(await service.stopProvider('project-prov'), true)
   assert.equal(stops.length, 2)
+})
+
+test('bootstrap roots resolve to the nearest git/serena project root', () => {
+  const base = mkdtempSync(join(tmpdir(), 'dsh-provider-roots-'))
+  try {
+    const repo = join(base, 'repo')
+    const deep = join(repo, 'packages', 'nested')
+    mkdirSync(deep, { recursive: true })
+    mkdirSync(join(repo, '.git'), { recursive: true })
+    assert.equal(resolveBootstrapRoot('codegraph', deep), resolve(repo))
+    assert.equal(resolveBootstrapRoot('sidegraph', deep), resolve(repo))
+    assert.equal(resolveBootstrapRoot('cocoindex-code', deep), resolve(repo))
+    assert.equal(resolveBootstrapRoot('serena', deep), resolve(repo))
+    const plain = join(base, 'plain', 'child')
+    mkdirSync(join(base, 'plain', '.serena'), { recursive: true })
+    mkdirSync(plain, { recursive: true })
+    writeFileSync(join(base, 'plain', '.serena', 'project.yml'), 'project')
+    assert.equal(resolveBootstrapRoot('serena', plain), resolve(join(base, 'plain')))
+    assert.equal(resolveBootstrapRoot('codegraph', plain), plain)
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
 })
 
 test('provider bootstrap runs fixed project setup single-flight and reports readiness/install needs', async () => {

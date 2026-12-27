@@ -25,6 +25,7 @@ import {
 import { BUILTIN_PROVIDER_IDS, findBuiltinProviderPack } from './builtins.js'
 import { createProviderDriver } from './driver.js'
 import { createProviderBootstrap } from './bootstrap.js'
+import { resolveBootstrapRoot } from './roots.js'
 import {
   createProviderService,
   CONTEXT_PROVIDER_SERVICE,
@@ -37,6 +38,7 @@ export * from './builtins.js'
 export * from './driver.js'
 export * from './direct.js'
 export * from './bootstrap.js'
+export * from './roots.js'
 export * from './registry.js'
 export * from './lifecycle.js'
 export * from './service.js'
@@ -281,17 +283,20 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
             const tasks: ReturnType<typeof service.startProvider>[] = []
             for (const pack of service.registry.list()) {
               const bootstrapId = pack.manifest.bootstrap
-              if (bootstrapId !== undefined && projectRoot !== undefined) {
-                const progress = bootstrap.get(bootstrapId, projectRoot)
+              const providerRoot = bootstrapId !== undefined && projectRoot !== undefined
+                ? resolveBootstrapRoot(bootstrapId, projectRoot)
+                : projectRoot
+              if (bootstrapId !== undefined && providerRoot !== undefined) {
+                const progress = bootstrap.get(bootstrapId, providerRoot)
                 if (progress?.state !== 'ready') {
-                  void bootstrap.ensure(bootstrapId, projectRoot).catch(() => undefined)
+                  void bootstrap.ensure(bootstrapId, providerRoot).catch(() => undefined)
                   if (bootstrap.isGated(bootstrapId)) continue
                 }
               }
               tasks.push(service.startProvider(pack.manifest.id, {
                 scope: pack.manifest.scope,
                 ...(sessionId !== '' ? { sessionId } : {}),
-                ...(projectRoot !== undefined ? { projectRoot } : {}),
+                ...(providerRoot !== undefined ? { projectRoot: providerRoot } : {}),
               }))
             }
             let timer: ReturnType<typeof setTimeout> | undefined
