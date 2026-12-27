@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { contextModeDistribution } from '@morning-start/dsh-context-core'
 import {
   apply,
   BUILTIN_PROVIDER_IDS,
@@ -132,6 +133,14 @@ test('built-in provider catalog is valid and exposes expected ids', () => {
   const contextMode = BUILTIN_PROVIDER_PACKS.find((entry) => entry.manifest.id === 'context-mode')
   assert.equal(contextMode.manifest.scope, 'session')
   assert.equal(contextMode.manifest.mcp.transport, 'stdio')
+  const distribution = contextModeDistribution(process.platform, process.arch)
+  assert.equal(contextMode.manifest.version, distribution.version)
+  assert.equal(contextMode.manifest.title, distribution.title)
+  assert.equal(contextMode.manifest.mcp.args[1], distribution.packageSpec)
+  assert.equal(contextMode.manifest.direct.package, distribution.packageName)
+  assert.equal(contextMode.manifest.direct.version, distribution.version)
+  assert.equal(contextMode.manifest.direct.entry, distribution.entry)
+  assert.equal(contextMode.manifest.direct.minVersion, distribution.minNodeVersion)
   for (const entry of BUILTIN_PROVIDER_PACKS) {
     assert.ok(entry.manifest.id.length > 0)
     assert.ok(entry.manifest.title.length > 0)

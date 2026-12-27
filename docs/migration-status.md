@@ -325,3 +325,10 @@
 - [0053](design/0053-shared-provider-scoped-skills.md)：ProviderRuntimeContext.skipSkills；export registerDeclaredSkills；AgentBinding.scopedSkills map；pre-step 对 project/global 有 skills 的 pack 传 skipSkills，tasks 后按 ready 实例/root 在 agent scope.ctx.skills 注册，root 变化先 dispose 旧；releaseAgentBinding dispose scopedSkills。
 - 验证：build / typecheck / **165 tests** 通过（无新增 test 数量，新增断言）；provider 28 pass（driver skipSkills 不注册、直接 registerDeclaredSkills 注册+dispose、root skills 未访问）；无 UI 变更，未重启沙盒。
 - 仍未迁移：真实 Agent scope restrict/scoped skills E2E、bootstrap userQuestions 多选项/非-CodeGraph refresh、direct 在线重启 E2E。
+
+## 迁移 context-mode Provider 到 context-moon（Windows x64，2026-12-27）
+
+- [0054](design/0054-context-moon-provider.md)：context-core 新增 `contextModeDistribution(platform, arch)` 单一分发选择；Windows x64 使用 `context-moon@0.1.0`（入口 `bin/context-mode.js`，Node ≥18），其他平台保留上游 `context-mode@2.2.24`（入口 `cli.mjs`，Node ≥24.15）；context-mode provider 的 title/version/direct/MCP npx spec 与 context-tool-output 的 hook runner 共用该选择；provider id、serverName、工具前缀和 tools.deny 不变。
+- 兼容性实测：直接运行 npm `context-moon@0.1.0` 的 CLI，`--version` 返回 `context-moon 0.1.0`；MCP `initialize` 的 `serverInfo.name=context-mode`、`version=0.1.0`，`tools/list` 含 9 个 `ctx_*` 工具，`ctx_index`→`ctx_search` 可检索；`hook --agent claude-code` 的 `SessionStart` 输出 `hookSpecificOutput.additionalContext`，`UserPromptSubmit` 退出 0。
+- 验证：build / typecheck / **166 tests** 通过；core 13 pass（分发选择）、provider 28 pass（内置 context-mode manifest 与当前平台分发一致）、tool-output 15 pass（hook args 与分发一致）。
+- 边界：context-moon 0.1.0 只发布 win32/x64；尚未改成其共享 daemon RPC provider，仍走每会话 stdio MCP 薄桥与 npx wrapper；未安装其 `hosts/dsh` 伴生插件（会与 provider 工具重复）；未做真实 DSH Agent 完整回合 E2E。

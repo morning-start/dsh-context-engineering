@@ -1,3 +1,4 @@
+import { contextModeDistribution } from '@morning-start/dsh-context-core'
 import { defineProviderPack, type ProviderPack } from '@morning-start/dsh-context-provider-sdk'
 
 /**
@@ -11,27 +12,29 @@ function pack(input: Parameters<typeof defineProviderPack>[0]['manifest']): Prov
   return defineProviderPack({ manifest: input })
 }
 
+const contextMode = contextModeDistribution(process.platform, process.arch)
+
 export const BUILTIN_PROVIDER_PACKS: readonly ProviderPack[] = Object.freeze([
   pack({
     id: 'context-mode',
-    title: 'Context Mode',
+    title: contextMode.title,
     description: 'Keep large tool output out of the context window; run or index data locally, then search a SQLite FTS5 index.',
-    version: '2.2.24',
-    upstreamVersion: '2.2.24',
+    version: contextMode.version,
+    upstreamVersion: contextMode.version,
     scope: 'session',
     direct: {
       runtime: 'node',
-      package: 'context-mode',
-      version: '2.2.24',
-      minVersion: '24.15.0',
-      entry: 'cli.mjs',
+      package: contextMode.packageName,
+      version: contextMode.version,
+      minVersion: contextMode.minNodeVersion,
+      entry: contextMode.entry,
       args: ['server', '--agent', 'claude-code'],
     },
     tools: { deny: ['ctx_upgrade', 'ctx_doctor'] },
     mcp: {
       transport: 'stdio',
       command: 'npx',
-      args: ['--yes', 'context-mode@2.2.24', 'server', '--agent', 'claude-code'],
+      args: ['--yes', contextMode.packageSpec, 'server', '--agent', 'claude-code'],
       toolLoading: 'eager',
     },
   }),

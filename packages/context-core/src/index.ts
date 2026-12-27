@@ -21,6 +21,7 @@ export * from './injection.js'
 export * from './model.js'
 export * from './writers.js'
 export * from './conflicts.js'
+export * from './context-mode.js'
 export * from './types.js'
 export * from './service.js'
 

@@ -1,8 +1,11 @@
 import { spawn } from 'node:child_process'
+import { contextModeDistribution } from '@morning-start/dsh-context-core'
 
-/** Upstream pinned command for one hook call. */
-export const CONTEXT_MODE_HOOK_ARGS = ['--yes', 'context-mode@2.2.24', 'hook', '--agent', 'claude-code'] as const
-const WINDOWS_HOOK_COMMAND = 'npx.cmd --yes context-mode@2.2.24 hook --agent claude-code'
+const contextMode = contextModeDistribution(process.platform, process.arch)
+
+/** Pinned command for one hook call; matches the provider distribution. */
+export const CONTEXT_MODE_HOOK_ARGS = ['--yes', contextMode.packageSpec, 'hook', '--agent', 'claude-code'] as const
+const WINDOWS_HOOK_COMMAND = `npx.cmd --yes ${contextMode.packageSpec} hook --agent claude-code`
 const FOREIGN_PREFIX = /mcp__plugin_context-mode_context-mode__|mcp__context-mode__|mcp_context-mode_/g
 
 export function rewriteToolPrefix(text: string, serverName: string): string {

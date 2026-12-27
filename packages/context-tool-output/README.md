@@ -9,6 +9,7 @@ Context Suite 的 row 5（可选，控制面），提供 `contextToolOutput` 服
 - **DSH 钩子**：`tools/post-execute` waterfall。`next()` 返回 `kind: 'accept'` 且工具未被排除时，把文本块交给管线；有变化就替换文本块（保留图片等非文本块原始位置），无变化/非 accept 决策不动
 - 运行统计（`status().stats`）：`processed` / `changed` / `errors` / `savedChars`，供 suite 状态接口查看
 - **Context Mode 外置（可选，默认关）**：`context-mode` 拦截器（order 50，先于 truncate）在文本超过 `replaceTriggerBytes` 时调用 `mcp__<serverName>__ctx_index` 索引全文，把工具结果替换成指向 `mcp__<serverName>__ctx_search` 的短指针；错误输出带首段预览。`ctx_index` 失败时只记录错误并跳过，truncate 仍会兜底。工具无 `agent`、来自同一个 MCP server 自身或未超过阈值时跳过
+- **会话 hooks**：hook runner 与 `context-provider` 使用同一分发选择：Windows x64 为 `context-moon@0.1.0`，其他平台为 `context-mode@2.2.24`
 
 不写会话历史、不写 claim store；与历史压缩不争 writer。
 

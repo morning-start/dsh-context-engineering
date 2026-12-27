@@ -5,6 +5,7 @@ import {
   applyInjections,
   createContextCore,
   createHostModelPort,
+  contextModeDistribution,
   detectCompetingPlugins,
   estimateTokens,
   lastUserText,
@@ -18,6 +19,23 @@ test('token estimate is the shared 3-chars-per-token heuristic', () => {
   assert.equal(estimateTokens(''), 0)
   assert.equal(estimateTokens('abc'), 1)
   assert.equal(estimateTokens('上下文工程'), 2)
+})
+
+test('context-mode distribution picks context-moon only on Windows x64', () => {
+  const moon = contextModeDistribution('win32', 'x64')
+  assert.equal(moon.implementation, 'context-moon')
+  assert.equal(moon.packageName, 'context-moon')
+  assert.equal(moon.packageSpec, 'context-moon@0.1.0')
+  assert.equal(moon.entry, 'bin/context-mode.js')
+  assert.equal(moon.minNodeVersion, '18.0.0')
+  for (const [platform, arch] of [['win32', 'arm64'], ['linux', 'x64'], ['darwin', 'arm64']]) {
+    const upstream = contextModeDistribution(platform, arch)
+    assert.equal(upstream.implementation, 'context-mode')
+    assert.equal(upstream.packageName, 'context-mode')
+    assert.equal(upstream.packageSpec, 'context-mode@2.2.24')
+    assert.equal(upstream.entry, 'cli.mjs')
+    assert.equal(upstream.minNodeVersion, '24.15.0')
+  }
 })
 
 test('merge: priority order, slot dedupe, whole-item budget drop', () => {
