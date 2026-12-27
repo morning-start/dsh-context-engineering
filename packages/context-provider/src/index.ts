@@ -169,7 +169,7 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
       .catch(() => undefined)
     interface AgentBinding {
       readonly agent: unknown
-      readonly scope: { readonly ctx: { readonly tools?: ProviderToolsApiLike }; dispose?(): Promise<void> | void }
+      readonly scope: { readonly ctx: { readonly tools?: ProviderToolsApiLike; readonly skills?: unknown }; dispose?(): Promise<void> | void }
       restrictDispose: (() => void) | undefined
       denyKey: string
     }
@@ -280,6 +280,7 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
             const sessionId = sessionIdOf(payload)
             const agent = isObject(payload) && isObject(payload['agent']) ? payload['agent'] : undefined
             const projectRoot = cwdOfAgent(agent)
+            const agentBinding = agent !== undefined ? await ensureAgentBinding(agent) : undefined
             const tasks: ReturnType<typeof service.startProvider>[] = []
             for (const pack of service.registry.list()) {
               const bootstrapId = pack.manifest.bootstrap
@@ -297,6 +298,7 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
                 scope: pack.manifest.scope,
                 ...(sessionId !== '' ? { sessionId } : {}),
                 ...(providerRoot !== undefined ? { projectRoot: providerRoot } : {}),
+                ...(pack.manifest.scope === 'session' && agentBinding?.scope.ctx.skills !== undefined ? { skills: agentBinding.scope.ctx.skills } : {}),
               }))
             }
             let timer: ReturnType<typeof setTimeout> | undefined
@@ -311,7 +313,6 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
             } finally {
               if (timer !== undefined) clearTimeout(timer)
             }
-            if (agent !== undefined) await ensureAgentBinding(agent)
             refreshAllAgentRestrictions()
             if (debug) {
               for (const provider of service.status().providers) {

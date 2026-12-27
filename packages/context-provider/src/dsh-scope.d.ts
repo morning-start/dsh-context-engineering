@@ -3,7 +3,10 @@ declare module '@deepseek-ai/dsh-scope' {
     ctx: unknown,
     key: unknown,
   ): {
-    readonly ctx: { readonly tools?: { restrict?(constraint: { readonly deny: readonly string[] }): (() => void) | undefined } }
+    readonly ctx: {
+      readonly tools?: { restrict?(constraint: { readonly deny: readonly string[] }): (() => void) | undefined }
+      readonly skills?: unknown
+    }
     dispose?(): Promise<void> | void
   }
 }

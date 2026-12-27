@@ -721,3 +721,31 @@ test('autoStart=false registers without a pre-step hook', () => {
   assert.equal(service.lifecycle.stateOf('codegraph'), 'registered')
   assert.equal(listeners.has('agent/pre-step'), false)
 })
+
+test('driver uses a context-supplied scoped skills registry for session providers', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-scoped-skill-'))
+  const skillDir = join(root, 'scoped-skill')
+  mkdirSync(skillDir)
+  writeFileSync(join(skillDir, 'SKILL.md'), ['---', 'name: scoped-skill', 'description: Scoped skill', '---', '', 'Body.'].join('\n'))
+  try {
+    const registered = []
+    const unregistered = []
+    const scopedSkills = {
+      register: (skill) => { registered.push(skill.name); return () => { unregistered.push(skill.name) } },
+      list: () => [],
+    }
+    let rootSkillsAsked = false
+    const driver = createProviderDriver({
+      ctx: { get: (name) => { if (name === 'skills') rootSkillsAsked = true; return undefined }, logger: { warn: () => {} } },
+    })
+    const pack = { manifest: { id: 'scoped-skill', title: 'Scoped Skill', scope: 'session', skills: [skillDir] } }
+    const started = await driver.start(pack, { scope: 'session', sessionId: 's1', skills: scopedSkills })
+    assert.equal(started.ok, true)
+    assert.deepEqual(registered, ['scoped-skill'])
+    assert.equal(rootSkillsAsked, false)
+    await driver.stop(pack, started.handle, { scope: 'session', sessionId: 's1', skills: scopedSkills })
+    assert.deepEqual(unregistered, ['scoped-skill'])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

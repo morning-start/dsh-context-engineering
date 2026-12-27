@@ -11,6 +11,8 @@ export interface ProviderRuntimeContext {
   readonly projectRoot?: string
   /** Effective MCP serverName (session-scoped instances get a unique suffix). */
   readonly serverName?: string
+  /** Optional agent-scoped skills registry for session providers. */
+  readonly skills?: unknown
 }
 
 export type ProviderStartResult =
