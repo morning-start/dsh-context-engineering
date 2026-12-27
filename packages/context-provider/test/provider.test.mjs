@@ -404,6 +404,32 @@ test('bootstrap refreshes a ready CodeGraph project after TTL using sync', async
   assert.deepEqual(calls[1], ['sync', 'c:/refresh-root'])
 })
 
+test('bootstrap needs-install exposes a fixed install command and install() retries setup', async () => {
+  let installed = false
+  let marker = false
+  const calls = []
+  const bootstrap = createProviderBootstrap({
+    exists: (path) => path.replace(/\\/g, '/').endsWith('/.codegraph') ? marker : false,
+    exec: async (spec) => {
+      calls.push([spec.command, ...(spec.args ?? [])])
+      if (spec.command === 'npm') {
+        installed = true
+        return { ok: true, code: 0, stdout: 'installed', stderr: '', timedOut: false }
+      }
+      if (!installed) return { ok: false, code: -1, stdout: '', stderr: '', timedOut: false, error: 'command not found: codegraph' }
+      marker = true
+      return { ok: true, code: 0, stdout: 'indexed', stderr: '', timedOut: false }
+    },
+  })
+  const needs = await bootstrap.ensure('codegraph', 'C:/install-root')
+  assert.equal(needs.state, 'needs-install')
+  assert.deepEqual(needs.install, { command: 'npm', args: ['install', '-g', '@colbymchenry/codegraph@1.6.7'] })
+  const ready = await bootstrap.install('codegraph', 'c:\\install-root\\')
+  assert.equal(ready.state, 'ready')
+  assert.equal(calls[1][0], 'npm')
+  assert.equal(calls[2][0], 'codegraph')
+})
+
 test('CocoIndex and Sidegraph bootstrap run fixed commands, create markers and gitignore entries', async () => {
   const cocoRoot = mkdtempSync(join(tmpdir(), 'dsh-coco-bootstrap-'))
   const sideRoot = mkdtempSync(join(tmpdir(), 'dsh-side-bootstrap-'))

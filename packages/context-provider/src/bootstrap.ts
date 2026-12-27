@@ -16,6 +16,7 @@ export interface BootstrapProgress {
   readonly message?: string
   readonly command?: string
   readonly log?: string
+  readonly install?: { readonly command: string; readonly args: readonly string[] }
   readonly updatedAt: number
 }
 
@@ -173,6 +174,7 @@ interface SetupResult {
   readonly message?: string
   readonly command?: string
   readonly log?: string
+  readonly install?: { readonly command: string; readonly args: readonly string[] }
 }
 
 interface BootstrapDefinition {
@@ -199,7 +201,11 @@ const DEFINITIONS: Readonly<Record<string, BootstrapDefinition>> = {
       const result = await exec({ command: 'codegraph', args, cwd: root, timeoutMs: hadIndex ? 180_000 : 300_000, signal })
       const log = joinedLog(result)
       if (result.error?.startsWith('command not found') === true) {
-        return { state: 'needs-install', command: 'npm install -g @colbymchenry/codegraph@1.6.7', message: 'CodeGraph CLI 不可用', ...(log !== '' ? { log } : {}) }
+        return {
+          state: 'needs-install', command: 'npm install -g @colbymchenry/codegraph@1.6.7', message: 'CodeGraph CLI 不可用',
+          install: { command: 'npm', args: ['install', '-g', '@colbymchenry/codegraph@1.6.7'] },
+          ...(log !== '' ? { log } : {}),
+        }
       }
       if (!result.ok) {
         if (hadIndex && exists(marker)) return { state: 'ready', message: 'CodeGraph 同步失败，继续使用已有索引。', ...(log !== '' ? { log } : {}) }
@@ -267,7 +273,10 @@ const DEFINITIONS: Readonly<Record<string, BootstrapDefinition>> = {
       const update = await exec({ command: 'graphify', args: ['update', '.'], cwd: root, env: { GRAPHIFY_NO_AUTO_REFRESH: '1' }, timeoutMs: 600_000, signal })
       const updateLog = joinedLog(update)
       if (update.error?.startsWith('command not found') === true) {
-        return { state: 'needs-install', message: '缺少 graphify（graphifyy）', command: 'uv tool install "graphifyy==0.9.90"' }
+        return {
+          state: 'needs-install', message: '缺少 graphify（graphifyy）', command: 'uv tool install "graphifyy==0.9.90"',
+          install: { command: 'uv', args: ['tool', 'install', 'graphifyy==0.9.90'] },
+        }
       }
       if (!update.ok) {
         if (!exists(graph)) return { state: 'failed', message: update.timedOut ? 'graphify update 超时' : 'graphify update 失败', command: 'graphify update .', ...(updateLog !== '' ? { log: updateLog } : {}) }
@@ -304,6 +313,7 @@ export interface ProviderBootstrap {
   get(providerId: string, root: string): BootstrapProgress | undefined
   retry(providerId: string, root: string): Promise<BootstrapProgress | undefined>
   cancel(providerId: string, root: string): boolean
+  install(providerId: string, root: string): Promise<BootstrapProgress | undefined>
   status(): readonly BootstrapProgress[]
   isReady(providerId: string, root: string): boolean
   isGated(providerId: string): boolean
@@ -355,6 +365,7 @@ export function createProviderBootstrap(options: ProviderBootstrapOptions = {}):
                 ...(result.message !== undefined ? { message: result.message } : {}),
                 ...(result.command !== undefined ? { command: result.command } : {}),
                 ...(result.log !== undefined ? { log: result.log } : {}),
+                ...(result.install !== undefined ? { install: result.install } : {}),
                 updatedAt: now(),
               }
         } catch (error) {
@@ -367,6 +378,33 @@ export function createProviderBootstrap(options: ProviderBootstrapOptions = {}):
       })()
       pending.set(key, task)
       try { return await task } finally { pending.delete(key); controllers.delete(key) }
+    },
+    async install(providerId, root) {
+      if (DEFINITIONS[providerId] === undefined) return undefined
+      const normalized = normalizeProjectRoot(root)
+      const key = keyOf(providerId, normalized)
+      const existing = records.get(key)
+      if (existing?.state === 'running') return existing
+      const install = existing?.install
+      if (install === undefined) return existing
+      const installing: BootstrapProgress = {
+        providerId, root: normalized, state: 'running', step: `正在安装 ${providerId} 依赖…`, updatedAt: now(),
+      }
+      records.set(key, installing)
+      const result = await exec({ command: install.command, args: install.args, timeoutMs: 600_000 })
+      const log = joinedLog(result)
+      if (!result.ok) {
+        const failed: BootstrapProgress = {
+          providerId, root: normalized, state: 'failed', step: '依赖安装失败',
+          message: result.timedOut ? '依赖安装超时' : '依赖安装失败',
+          command: formatBootstrapCommand(install.command, install.args),
+          ...(log !== '' ? { log } : {}),
+          updatedAt: now(),
+        }
+        records.set(key, failed)
+        return failed
+      }
+      return await service.ensure(providerId, normalized)
     },
     get,
     retry: (providerId, root) => {

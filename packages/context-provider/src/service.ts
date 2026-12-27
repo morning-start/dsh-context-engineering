@@ -46,6 +46,7 @@ export interface ProviderService {
   stopAll(): Promise<readonly string[]>
   retryBootstrap(providerId: string, root: string): Promise<BootstrapProgress | undefined>
   cancelBootstrap(providerId: string, root: string): boolean
+  installBootstrap(providerId: string, root: string): Promise<BootstrapProgress | undefined>
   idleSweep(now?: number): Promise<readonly string[]>
   /** Providers touched by this session (from startProvider's session context). */
   sessionProviders(sessionId: string): readonly ProviderStatusEntry[]
@@ -198,6 +199,9 @@ export function createProviderService(options: CreateProviderServiceOptions = {}
       ? Promise.resolve(undefined)
       : options.bootstrap.retry(providerId, root),
     cancelBootstrap: (providerId, root) => options.bootstrap?.cancel(providerId, root) ?? false,
+    installBootstrap: (providerId, root) => options.bootstrap === undefined
+      ? Promise.resolve(undefined)
+      : options.bootstrap.install(providerId, root),
     sessionProviders: (sessionId: string): readonly ProviderStatusEntry[] => {
       const ids = providersBySession.get(sessionId)
       if (ids === undefined) return []

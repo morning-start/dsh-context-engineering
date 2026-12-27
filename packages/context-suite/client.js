@@ -129,6 +129,7 @@ window.__ModuleLoader__.load({
       bootstrapCommand: '命令',
       bootstrapRetry: '重试初始化',
       bootstrapCancel: '取消初始化',
+      bootstrapInstall: '安装依赖后重试',
       bootstrapLog: '初始化日志',
       algorithmSetting: '默认压缩算法',
       scopeKey: '默认范围',
@@ -329,6 +330,7 @@ contextErrorPreviewChars: 'Context Mode 错误预览 (chars)',
       bootstrapCommand: 'Command',
       bootstrapRetry: 'Retry initialization',
       bootstrapCancel: 'Cancel initialization',
+      bootstrapInstall: 'Install dependency and retry',
       bootstrapLog: 'Bootstrap log',
       algorithmSetting: 'Default compression algorithm',
       scopeKey: 'Default scope',
@@ -2631,6 +2633,17 @@ tags: ['综合召回', '链接传播', '可选向量'],
                   h('summary', null, t('bootstrapLog')),
                   h('pre', { style: { whiteSpace: 'pre-wrap', maxHeight: '200px', overflow: 'auto', fontSize: '12px' } }, String(row.log)),
                 ) : null,
+                String(row.state) === 'needs-install' && row.install
+                  ? h('div', null, h('button', {
+                      type: 'button',
+                      className: 'cs-btn',
+                      'data-suite-bootstrap-install': 'true',
+                      disabled: busyKey !== null,
+                      onClick: () => {
+                        void saveDetail(`bootstrap-install:${String(row.root)}`, `/context-suite/api/providers/bootstrap/install?providerId=${encodeURIComponent(String(row.providerId))}&root=${encodeURIComponent(String(row.root))}`)
+                      },
+                    }, busyKey === `bootstrap-install:${String(row.root)}` ? t('saving') : t('bootstrapInstall')))
+                  : null,
                 ['failed', 'needs-install', 'skipped'].includes(String(row.state))
                   ? h('div', null, h('button', {
                       type: 'button',
