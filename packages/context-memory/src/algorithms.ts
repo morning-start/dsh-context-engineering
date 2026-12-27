@@ -364,6 +364,10 @@ const HYBRID_SCHEMA = {
     recencyWeight: { type: 'number' as const, default: 0.3, min: 0, max: 2, description: 'Weight of the recency factor (0.5-1).' },
     halfLifeDays: { type: 'number' as const, default: 14, min: 1, max: 365, description: 'Recency half-life in days.' },
     entityWeight: { type: 'number' as const, default: 0.2, min: 0, max: 2, description: 'Weight of shared path/package/identifier entities.' },
+    importanceWeight: { type: 'number' as const, default: 0.2, min: 0, max: 2, description: 'Weight of optional claim.importance (0-1).' },
+    linkWeight: { type: 'number' as const, default: 0.15, min: 0, max: 2, description: 'Extra score when a claim is admitted through claim links.' },
+    hopWeight: { type: 'number' as const, default: 0.1, min: 0, max: 1, description: 'Score multiplier per link hop.' },
+    maxHops: { type: 'number' as const, default: 2, min: 0, max: 3, description: 'Maximum link propagation hops (0 disables propagation).' },
   },
 }
 
@@ -439,15 +443,31 @@ async function hybridEmbeddingScores(input: {
   return scores
 }
 
+function hybridLinkedIds(claim: Claim): string[] {
+  const raw = claim.links ?? claim._store?.links
+  if (!Array.isArray(raw)) return []
+  const ids: string[] = []
+  for (const link of raw) {
+    if (typeof link === 'string' && link !== '') ids.push(link)
+    else if (link !== null && typeof link === 'object' && typeof link.claimId === 'string' && link.claimId !== '') ids.push(link.claimId)
+  }
+  return ids
+}
+
+function hybridImportance(claim: Claim): number | null {
+  const raw = claim.importance ?? claim._store?.importance
+  return typeof raw === 'number' && Number.isFinite(raw) ? hybridClamp01(raw) : null
+}
+
 /**
  * Port of forge's semantic-hybrid-recall v2 with lexical IDF x kind,
- * support/evidence, recency, entities and optional embedding/rerank ports.
- * Without ports it remains deterministic. Graph anchoring, link propagation
- * and importance remain separate follow-ups.
+ * support/evidence, recency, entities, importance, link propagation and
+ * optional embedding/rerank ports. Without ports it remains deterministic.
+ * Graph anchoring is handled by the dedicated GAR recaller.
  */
 export const hybridRecaller: MemoryRecaller = defineMemoryRecaller({
   id: 'hybrid-recall',
-  version: 2,
+  version: 3,
   title: 'Hybrid recall',
   description: 'Normalized lexical + evidence + recency + entity scoring, with optional embedding similarity and rerank ports. Deterministic when no optional ports are supplied.',
   lifecycle: {
@@ -455,7 +475,7 @@ export const hybridRecaller: MemoryRecaller = defineMemoryRecaller({
     since: '0.1.0',
     replacedBy: null,
     removeAfter: null,
-    note: '日常默认：综合词面、证据、新近与实体信号；宿主提供 embedding/rerank 端口时可选叠加，否则确定性运行。',
+    note: '日常默认：综合词面、证据、新近、实体、重要度与链接传播；宿主提供 embedding/rerank 端口时可选叠加，否则确定性运行。',
   },
   deterministic: true,
   usesModel: false,
@@ -468,6 +488,10 @@ export const hybridRecaller: MemoryRecaller = defineMemoryRecaller({
     const recencyWeight = Number(settings['recencyWeight'] ?? 0.3)
     const halfLifeDays = Number(settings['halfLifeDays'] ?? 14)
     const entityWeight = Number(settings['entityWeight'] ?? 0.2)
+    const importanceWeight = Number(settings['importanceWeight'] ?? 0.2)
+    const linkWeight = Number(settings['linkWeight'] ?? 0.15)
+    const hopWeight = Number(settings['hopWeight'] ?? 0.1)
+    const maxHops = Math.max(0, Math.min(3, Math.floor(Number(settings['maxHops'] ?? 2))))
     const now = typeof ports?.now === 'function' ? ports.now() : null
     const queryTokens = [...new Set(tokenize(request.query))]
     const queryEntities = extractEntities(request.query)
@@ -490,7 +514,7 @@ export const hybridRecaller: MemoryRecaller = defineMemoryRecaller({
     }
     const total = Math.max(1, claims.length)
     const idf = (token: string): number => Math.log(1 + total / (1 + (df.get(token) ?? 0)))
-    interface Signals { lexical: number; embedding: number; evidence: number; recency: number; entity: number }
+    interface Signals { lexical: number; embedding: number; evidence: number; recency: number; entity: number; importance: number | null }
     const signals = new Map<Claim, Signals>()
     let maxLexical = 0
     for (const claim of claims) {
@@ -512,16 +536,65 @@ export const hybridRecaller: MemoryRecaller = defineMemoryRecaller({
       for (const entity of queryEntities) if (claimEntities.has(entity)) matchedEntities += 1
       const entity = queryEntities.size > 0 ? matchedEntities / queryEntities.size : 0
       const embedding = embeddingScores.get(String(claim.id ?? '')) ?? 0
-      signals.set(claim, { lexical, embedding, evidence, recency, entity })
+      const importance = hybridImportance(claim)
+      signals.set(claim, { lexical, embedding, evidence, recency, entity, importance })
       if (lexical > maxLexical) maxLexical = lexical
     }
-    const scored: { claim: Claim; score: number; signals: RecallHit['signals'] }[] = []
+    const baseScores = new Map<string, number>()
     for (const claim of claims) {
       const signal = signals.get(claim)
       if (signal === undefined) continue
       if (signal.lexical <= 0 && signal.entity <= 0 && signal.embedding < minEmbeddingSimilarity) continue
       const lexicalNorm = maxLexical > 0 ? signal.lexical / maxLexical : 0
-      const rawScore = lexicalNorm + embeddingWeight * signal.embedding + evidenceWeight * signal.evidence + recencyWeight * signal.recency + entityWeight * signal.entity
+      baseScores.set(
+        String(claim.id ?? ''),
+        lexicalNorm +
+          embeddingWeight * signal.embedding +
+          evidenceWeight * signal.evidence +
+          recencyWeight * signal.recency +
+          importanceWeight * (signal.importance ?? 0) +
+          entityWeight * signal.entity,
+      )
+    }
+    const adjacency = new Map<string, Set<string>>()
+    for (const claim of claims) {
+      const id = String(claim.id ?? '')
+      for (const other of hybridLinkedIds(claim)) {
+        if (other === id) continue
+        if (!adjacency.has(id)) adjacency.set(id, new Set())
+        if (!adjacency.has(other)) adjacency.set(other, new Set())
+        adjacency.get(id)?.add(other)
+        adjacency.get(other)?.add(id)
+      }
+    }
+    const propagated = new Map(baseScores)
+    let frontier = new Map(baseScores)
+    for (let hop = 1; hop <= maxHops && hopWeight > 0 && frontier.size > 0; hop += 1) {
+      const next = new Map<string, number>()
+      for (const [id, score] of frontier) {
+        for (const other of adjacency.get(id) ?? []) {
+          if (other === id) continue
+          const value = score * hopWeight
+          if (value > (next.get(other) ?? 0)) next.set(other, value)
+        }
+      }
+      for (const [id, value] of next) {
+        if (value > (propagated.get(id) ?? 0)) propagated.set(id, value)
+      }
+      frontier = next
+    }
+    const scored: { claim: Claim; score: number; signals: RecallHit['signals'] }[] = []
+    let linkedCandidates = 0
+    for (const claim of claims) {
+      const id = String(claim.id ?? '')
+      const signal = signals.get(claim)
+      if (signal === undefined) continue
+      const baseScore = baseScores.get(id) ?? 0
+      const propagatedScore = propagated.get(id) ?? 0
+      if (baseScore <= 0 && propagatedScore <= 0) continue
+      const viaLink = propagatedScore > baseScore
+      const rawScore = Math.max(baseScore, propagatedScore) + (viaLink ? linkWeight : 0)
+      if (viaLink) linkedCandidates += 1
       scored.push({
         claim,
         score: Math.max(1e-6, Math.round(rawScore * 1000) / 1000 || 0.001),
@@ -531,7 +604,7 @@ export const hybridRecaller: MemoryRecaller = defineMemoryRecaller({
           evidence: signal.evidence,
           recency: signal.recency,
           anchored: 0,
-          importance: null,
+          importance: signal.importance,
           entity: signal.entity,
         },
       })
@@ -581,6 +654,10 @@ export const hybridRecaller: MemoryRecaller = defineMemoryRecaller({
         queryEntities: queryEntities.size,
         embeddingUsed: embeddingScores.size > 0,
         embeddingScored: embeddingScores.size,
+        importanceUsed: [...signals.values()].some((signal) => signal.importance !== null),
+        importanceScored: [...signals.values()].filter((signal) => signal.importance !== null).length,
+        linksUsed: adjacency.size > 0,
+        linkedCandidates,
         reranked,
       },
     }

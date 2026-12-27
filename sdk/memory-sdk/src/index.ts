@@ -92,6 +92,8 @@ export interface ClaimRecordedBy {
   readonly version?: number
 }
 
+export type ClaimLink = string | { readonly claimId: string }
+
 export interface Claim {
   readonly id: string
   readonly text: string
@@ -105,6 +107,15 @@ export interface Claim {
   readonly updatedAt?: number
   readonly supersededBy?: string
   readonly tags?: readonly string[]
+  /** Optional 0..1 importance used by hybrid recall. */
+  readonly importance?: number | null
+  /** Optional note links; both this clean field and legacy `_store.links` are read. */
+  readonly links?: readonly ClaimLink[]
+  /** Legacy store metadata supported for forge-compatible claims. */
+  readonly _store?: {
+    readonly links?: readonly ClaimLink[]
+    readonly importance?: number | null
+  }
 }
 
 export interface ClaimFilter {

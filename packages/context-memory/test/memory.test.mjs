@@ -573,6 +573,47 @@ test('hybrid recall applies an optional rerank port and ignores a rerank failure
   assert.equal(failed.meta.reranked, false)
 })
 
+test('hybrid recall propagates scores across direct and legacy claim links up to maxHops', async () => {
+  const claims = [
+    { id: 'a', text: 'alpha anchor token', kind: 'fact', state: 'observed', scopeKey: '*', support: [{ episode: 'ep', seq: 1, quote: 'alpha anchor' }], links: [{ claimId: 'b' }] },
+    { id: 'b', text: 'completely unrelated wording', kind: 'fact', state: 'observed', scopeKey: '*', support: [{ episode: 'ep', seq: 2, quote: 'unrelated' }], _store: { links: ['c'] } },
+    { id: 'c', text: 'another unrelated note', kind: 'fact', state: 'observed', scopeKey: '*', support: [{ episode: 'ep', seq: 3, quote: 'another' }] },
+    { id: 'd', text: 'not linked at all', kind: 'fact', state: 'observed', scopeKey: '*', support: [{ episode: 'ep', seq: 4, quote: 'none' }] },
+  ]
+  const result = await hybridRecaller.run(
+    { query: 'alpha anchor token', scopeKey: '*', limit: 10, budgetTokens: 10000, settings: { maxHops: 2, hopWeight: 0.5, linkWeight: 0.2 } },
+    { list: () => claims },
+  )
+  assert.deepEqual(result.hits.map((hit) => hit.claim.id), ['a', 'b', 'c'])
+  assert.ok(result.hits[0].score > result.hits[1].score)
+  assert.ok(result.hits[1].score > result.hits[2].score)
+  assert.equal(result.meta.linksUsed, true)
+  assert.equal(result.meta.linkedCandidates, 2)
+
+  const disabled = await hybridRecaller.run(
+    { query: 'alpha anchor token', scopeKey: '*', limit: 10, budgetTokens: 10000, settings: { maxHops: 0 } },
+    { list: () => claims },
+  )
+  assert.deepEqual(disabled.hits.map((hit) => hit.claim.id), ['a'])
+  assert.equal(disabled.meta.linkedCandidates, 0)
+})
+
+test('hybrid recall uses claim importance from both clean and legacy fields', async () => {
+  const claims = [
+    { id: 'low', text: 'shared preference text', kind: 'preference', state: 'observed', scopeKey: '*', support: [{ episode: 'ep', seq: 1, quote: 'shared preference text' }], importance: 0.1 },
+    { id: 'high', text: 'shared preference text', kind: 'preference', state: 'observed', scopeKey: '*', support: [{ episode: 'ep', seq: 1, quote: 'shared preference text' }], _store: { importance: 1 } },
+  ]
+  const result = await hybridRecaller.run(
+    { query: 'shared preference text', scopeKey: '*', limit: 10, budgetTokens: 10000 },
+    { list: () => claims },
+  )
+  assert.equal(result.hits[0].claim.id, 'high')
+  assert.equal(result.hits[0].signals.importance, 1)
+  assert.equal(result.hits[1].signals.importance, 0.1)
+  assert.equal(result.meta.importanceUsed, true)
+  assert.equal(result.meta.importanceScored, 2)
+})
+
 test('memory recall forwards the graph snapshot to the selected recaller', async () => {
   const service = createMemoryService({ core: createContextCore(), registerPhase: false })
   let seen

@@ -3,7 +3,7 @@
 - 日期：2026-12-27
 - 状态：已实现并通过单测/沙盒 UI 验证
 - 触发：用户要求继续迁移 embedding/rerank 信号；承接 `migration-status` 中「Hybrid 的 embedding/rerank/链接传播信号」。
-- 关系：在 [0015](0015-hierarchical-summary.md) 之后推进 memory 领域；本轮只迁 **embedding 相似度 + rerank 重排**，链接传播/importance/consolidate 仍是后续切片。
+- 关系：在 [0015](0015-hierarchical-summary.md) 之后推进 memory 领域；本轮只迁 **embedding 相似度 + rerank 重排**，链接传播/importance 已由 [0017](0017-hybrid-importance-links.md) 迁移，consolidate 仍是后续切片。
 - 注意：本轮先补 SDK 端口与 HR 算法消费/回退；DSH 默认 host 目前没有 embedding/rerank 适配器，默认路径不带端口、保持原确定性行为；自定义宿主可通过 `createMemoryService({ ports: { embedding, rerank } })` 使用。
 
 ## 1. 动机与范围
@@ -87,6 +87,6 @@ export interface MemoryPorts {
 ## 7. 已知边界 / 后续
 
 - 当前默认 DSH host 没有 embedding/rerank 适配器；本轮提供端口、算法消费与回退，真实宿主端接入还需在 provider/llm 侧提供 embedding/rerank 服务（或由自定义 `createMemoryService` 注入）。
-- 未迁链接传播（claim `_store.links` / maxHops / linkWeight / hopWeight）、importance 权重、consolidate/reconcile 写侧流程；这些仍是 memory 领域的后续切片。
+- 链接传播与 importance 已由 [0017](0017-hybrid-importance-links.md) 迁移；consolidate/reconcile 等写侧流程仍是 memory 领域的后续切片。
 - Embedding/rerank 结果质量与延迟未在真实模型/服务上评估；本轮只验证端口形状、权重、阈值、重排与失败回退。
 - `deterministic`/`usesModel` 仍保持 true/false：没有新端口时 HR 确定性；端口行为由宿主提供者决定。若未来把此算法标记为模型依赖，可再调整 lifecycle/描述。
