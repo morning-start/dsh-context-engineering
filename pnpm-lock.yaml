@@ -209,6 +209,9 @@ importers:
       '@morning-start/dsh-context-memory-sdk':
         specifier: workspace:^
         version: link:../../sdk/memory-sdk
+      '@morning-start/dsh-context-sdk':
+        specifier: workspace:^
+        version: link:../../sdk/context-sdk
     devDependencies:
       '@types/node':
         specifier: ^26.6.12

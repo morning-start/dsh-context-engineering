@@ -354,6 +354,59 @@ test('memory service records last extract and recall per session', async () => {
   service.dispose()
 })
 
+test('M4b: memory extraction runs through the core strategy and traces the claim drafts', async () => {
+  const core = createContextCore()
+  const service = createMemoryService({ core })
+  try {
+    assert.deepEqual(core.context.listStrategies('memory-extract').map((strategy) => strategy.id), ['memory:extract'])
+    const outcome = await service.extract({
+      sessionId: 's1',
+      scopeKey: '*',
+      messages: [{ seq: 1, role: 'user', text: '必须使用 pnpm 跑测试' }],
+    })
+    assert.equal(outcome.ok, true)
+    assert.ok(outcome.claims.length >= 1)
+    assert.equal(outcome.extractor?.id, 'user-constraint-extractive')
+    const traces = core.context.traces({ stage: 'memory-extract' })
+    assert.equal(traces.length, 1)
+    assert.equal(traces[0].decision, 'commit')
+    assert.deepEqual(traces[0].strategyIds, ['memory:extract'])
+    assert.ok(traces[0].events.some((event) => event.type === 'commit'))
+    assert.ok(await core.context.retrieve(memoryEvidenceId('s1', 1)))
+    service.dispose()
+    assert.deepEqual(core.context.listStrategies('memory-extract'), [])
+  } finally {
+    service.dispose()
+  }
+})
+
+test('M4b: a failing extractor surfaces its error through the strategy trace', async () => {
+  const core = createContextCore()
+  const service = createMemoryService({ core })
+  try {
+    service.registerExtractor({
+      ...userConstraintExtractor,
+      id: 'exploding-extractor',
+      run: () => {
+        throw new Error('boom')
+      },
+    })
+    const outcome = await service.extract({
+      sessionId: 's1',
+      scopeKey: '*',
+      extractorId: 'exploding-extractor',
+      messages: [{ seq: 1, role: 'user', text: '必须使用 pnpm 跑测试' }],
+    })
+    assert.equal(outcome.ok, false)
+    assert.equal(outcome.error, 'boom')
+    const traces = core.context.traces({ stage: 'memory-extract' })
+    assert.equal(traces.length, 1)
+    assert.ok(traces[0].events.some((event) => event.type === 'strategy-error' && /memory-failed:boom/.test(event.message ?? '')))
+  } finally {
+    service.dispose()
+  }
+})
+
 test('conversation events include assistant and tool evidence but skip injected user and digest messages', () => {
   const messages = conversationMessagesFromEvents([
     { type: 'user/message', seq: 1, data: { role: 'user', content: [{ type: 'text', text: '真实用户消息' }], source: { kind: 'user' } } },

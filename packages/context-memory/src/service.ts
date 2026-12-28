@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { estimateTokens, makeInjection, type ContextCore, type Injection, type WriterClaim } from '@morning-start/dsh-context-core'
+import type { ContextItem, ContextRunResult } from '@morning-start/dsh-context-sdk'
 import {
   runMemoryExtractor,
   runMemoryRecaller,
@@ -19,6 +20,12 @@ import {
   type RecallGraph,
 } from '@morning-start/dsh-context-memory-sdk'
 import { BUILTIN_MEMORY_EXTRACTORS, BUILTIN_MEMORY_RECALLERS, renderClaimLine } from './algorithms.js'
+import {
+  MEMORY_EXTRACT_STAGE,
+  MEMORY_EXTRACT_STRATEGY_ID,
+  claimDraftsOf,
+  createMemoryExtractStrategy,
+} from './context-strategy.js'
 import { conversationMessagesFromEvents, sessionEventsOf } from './events.js'
 import {
   reconcileClaims,
@@ -299,6 +306,25 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
     options.ports !== undefined || options.now !== undefined
       ? { ...(options.ports ?? {}), now: options.ports?.now ?? now }
       : undefined
+  let disposeStrategy: (() => void) | undefined
+  let useExtractPipeline = false
+  if (options.registerPhase !== false) {
+    try {
+      const registered = core.context
+        .listStrategies(MEMORY_EXTRACT_STAGE)
+        .some((strategy) => strategy.id === MEMORY_EXTRACT_STRATEGY_ID)
+      if (!registered) {
+        disposeStrategy = core.context.registerStrategy(createMemoryExtractStrategy({
+          registry,
+          config,
+          ...(algorithmPorts !== undefined ? { ports: algorithmPorts } : {}),
+        }))
+        useExtractPipeline = true
+      }
+    } catch {
+      useExtractPipeline = false
+    }
+  }
   const lastRecalls = new Map<string, MemoryLastRecall>()
   const lastExtracts = new Map<string, MemoryLastExtract>()
   const rememberSession = <T>(map: Map<string, T>, sessionId: string, record: T): void => {
@@ -340,6 +366,45 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
     return { added, operations: plan.operations, summary: plan.summary }
   }
 
+  const extractWithPipeline = async (
+    input: ExtractInput,
+    extractorId: string,
+    scopeKey: string,
+  ): Promise<{ ok: true; claims: readonly ExtractedClaimDraft[] } | { ok: false; error: string }> => {
+    const messages = input.messages
+    const firstSeq = messages[0]?.seq ?? 0
+    const lastSeq = messages[messages.length - 1]?.seq ?? 0
+    const transcript: ContextItem = {
+      id: `memory:transcript:${input.sessionId}:${firstSeq}-${lastSeq}`,
+      source: 'memory',
+      kind: 'transcript',
+      content: messages.map((message) => `[seq ${message.seq} · ${message.role}]\n${message.text}`).join('\n'),
+      tokens: messages.reduce((total, message) => total + estimateTokens(message.text), 0),
+      priority: 0,
+      scope: scopeKey,
+      recoverable: false,
+      metadata: { sessionId: input.sessionId, scopeKey, messages, extractorId },
+    }
+    let run: ContextRunResult
+    try {
+      run = await core.context.run({
+        stage: MEMORY_EXTRACT_STAGE,
+        item: transcript,
+        ...(input.settings !== undefined ? { settings: input.settings } : {}),
+      })
+    } catch {
+      return { ok: false, error: 'pipeline-error' }
+    }
+    if (run.changed) return { ok: true, claims: claimDraftsOf(run.items) }
+    if (run.reason === 'noop') return { ok: true, claims: [] }
+    const detail = run.trace.events
+      .slice()
+      .reverse()
+      .find((event) => event.type === 'strategy-error' && typeof event.message === 'string' && event.message.startsWith('memory-failed:'))
+    if (detail?.message !== undefined) return { ok: false, error: detail.message.slice('memory-failed:'.length) }
+    return { ok: false, error: run.reason }
+  }
+
   const service: MemoryService = {
     version: MEMORY_VERSION,
     store,
@@ -373,25 +438,33 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
       await persistEvidence(core, input.sessionId, input.messages)
       const extractor = registry.selectExtractor(input.extractorId ?? config.extractorId)
       if (extractor === undefined) return { ok: false, claims: [], error: 'no-extractor' }
-      const settings: Record<string, unknown> = {
-        ...(config.extractorSettingsById[extractor.id] ?? {}),
-        ...(input.settings ?? {}),
+      const scopeKey = input.scopeKey ?? config.defaultScopeKey
+      let outcome: { readonly ok: true; readonly claims: readonly ExtractedClaimDraft[] } | { readonly ok: false; readonly error: string }
+      if (useExtractPipeline) {
+        const piped = await extractWithPipeline(input, extractor.id, scopeKey)
+        outcome = piped.ok ? { ok: true, claims: piped.claims } : { ok: false, error: piped.error }
+      } else {
+        const settings: Record<string, unknown> = {
+          ...(config.extractorSettingsById[extractor.id] ?? {}),
+          ...(input.settings ?? {}),
+        }
+        const direct = await runMemoryExtractor(
+          extractor,
+          {
+            sessionId: input.sessionId,
+            scopeKey,
+            messages: input.messages,
+            ...(Object.keys(settings).length > 0 ? { settings } : {}),
+          },
+          algorithmPorts,
+        )
+        outcome = direct.ok ? { ok: true, claims: direct.result.claims } : { ok: false, error: direct.message }
       }
-      const outcome = await runMemoryExtractor(
-        extractor,
-        {
-          sessionId: input.sessionId,
-          scopeKey: input.scopeKey ?? config.defaultScopeKey,
-          messages: input.messages,
-          ...(Object.keys(settings).length > 0 ? { settings } : {}),
-        },
-        algorithmPorts,
-      )
       const extractRecord: MemoryLastExtract = outcome.ok
         ? {
             at: now(),
             ok: true,
-            claims: outcome.result.claims.length,
+            claims: outcome.claims.length,
             extractor: { id: extractor.id, version: extractor.version },
           }
         : {
@@ -399,11 +472,11 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
             ok: false,
             claims: 0,
             extractor: { id: extractor.id, version: extractor.version },
-            error: outcome.message,
+            error: outcome.error,
           }
       rememberSession(lastExtracts, input.sessionId, extractRecord)
-      if (!outcome.ok) return { ok: false, claims: [], extractor: { id: extractor.id, version: extractor.version }, error: outcome.message }
-      return { ok: true, claims: outcome.result.claims, extractor: { id: extractor.id, version: extractor.version } }
+      if (!outcome.ok) return { ok: false, claims: [], extractor: { id: extractor.id, version: extractor.version }, error: outcome.error }
+      return { ok: true, claims: outcome.claims, extractor: { id: extractor.id, version: extractor.version } }
     },
 
     async ingest(input: ExtractInput): Promise<IngestOutcome> {
@@ -560,6 +633,8 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
     dispose: () => {
       disposePhase?.()
       disposePhase = undefined
+      disposeStrategy?.()
+      disposeStrategy = undefined
     },
   }
 

@@ -30,6 +30,7 @@ import { registerMemoryTools } from './tools.js'
 
 export * from './store.js'
 export * from './algorithms.js'
+export * from './context-strategy.js'
 export * from './registry.js'
 export * from './reconcile.js'
 export * from './http-adapters.js'

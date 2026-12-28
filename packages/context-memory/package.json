@@ -26,7 +26,8 @@
   },
   "dependencies": {
     "@morning-start/dsh-context-core": "workspace:^",
-    "@morning-start/dsh-context-memory-sdk": "workspace:^"
+    "@morning-start/dsh-context-memory-sdk": "workspace:^",
+    "@morning-start/dsh-context-sdk": "workspace:^"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
