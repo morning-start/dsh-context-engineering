@@ -1,6 +1,8 @@
 import { estimateTokens, type ContextCore } from '@morning-start/dsh-context-core'
-import type { CompressionRequest, UsageSnapshot } from '@morning-start/dsh-context-compression-sdk'
+import type { ContextItem, ContextRunResult } from '@morning-start/dsh-context-sdk'
+import type { CompressionRequest, CompressionResult, UsageSnapshot } from '@morning-start/dsh-context-compression-sdk'
 import { compressionBookmarkContextId, type CompressionBookmarkRecord, type CompressionBookmarkStore } from './bookmarks.js'
+import { COMPRESSION_CONTEXT_STAGE, compressionAlgorithmSettings } from './context-strategy.js'
 import type { CompressionEngine } from './engine.js'
 import { evaluateCompressionPolicy } from './policy.js'
 import type { CompressionAlgorithmRegistry } from './registry.js'
@@ -51,6 +53,8 @@ export interface SessionCompressionControllerOptions {
   readonly owner: string
   readonly now?: () => number
   readonly bookmarkStore?: CompressionBookmarkStore
+  /** Run the digest step through the core strategy pipeline (M4a). Off keeps the direct engine path. */
+  readonly usePipeline?: boolean
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -64,6 +68,10 @@ function asSessionLike(value: unknown): SessionLike | null {
 function failure(reason: string, extra: Partial<SessionCompressionOutcome> = {}): SessionCompressionOutcome {
   return { ok: false, reason, ...extra }
 }
+
+type DigestAttempt =
+  | { readonly ok: true; readonly algorithm: string; readonly result: CompressionResult }
+  | { readonly ok: false; readonly reason: string; readonly algorithm?: string }
 
 function bookmarkRecordsFrom(meta: unknown, messages: readonly CompressionRequest['messages'][number][], capturedAt: number): CompressionBookmarkRecord[] {
   if (!isObject(meta) || !Array.isArray(meta['bookmarks'])) return []
@@ -120,8 +128,97 @@ async function mirrorBookmarksToContextStore(
 export function createSessionCompressionController(options: SessionCompressionControllerOptions): SessionCompressionController {
   const { core, engine, registry, config, owner, bookmarkStore } = options
   const now = options.now ?? (() => Date.now())
+  const usePipeline = options.usePipeline === true
   const lastCompressedAt = new Map<string, number>()
   const runs: CompressionRunRecord[] = []
+
+  async function digestDirect(algorithmId: string, sessionId: string, messages: CompressionRequest['messages'], usage: UsageSnapshot): Promise<DigestAttempt> {
+    const algorithm = registry.select(algorithmId)
+    if (algorithm === undefined) return { ok: false, reason: 'no-algorithm' }
+    const request: CompressionRequest = {
+      sessionId,
+      messages,
+      usage,
+      settings: compressionAlgorithmSettings(config, algorithm),
+    }
+    const outcome = await engine.compress(request, { algorithmId: algorithm.id })
+    if (!outcome.ok) {
+      return {
+        ok: false,
+        reason: outcome.reason,
+        ...(outcome.algorithm !== undefined ? { algorithm: outcome.algorithm } : {}),
+      }
+    }
+    return { ok: true, algorithm: outcome.algorithm, result: outcome.result }
+  }
+
+  /**
+   * The transcript item is the strategy input. Its metadata carries the seq
+   * addressed messages and usage; the strategy proposes the digest item, and
+   * the core validates, budgets and traces that proposal. The digest item's
+   * metadata carries back replacedSeqs / keptSeqs / algorithm meta.
+   */
+  async function digestWithPipeline(sessionId: string, messages: CompressionRequest['messages'], usage: UsageSnapshot): Promise<DigestAttempt> {
+    const firstSeq = messages[0]?.seq ?? 0
+    const lastSeq = messages[messages.length - 1]?.seq ?? 0
+    const transcript: ContextItem = {
+      id: `compression:transcript:${sessionId}:${firstSeq}-${lastSeq}`,
+      source: 'compression',
+      kind: 'transcript',
+      content: messages.map((message) => `[seq ${message.seq} · ${message.role}]\n${message.text}`).join('\n'),
+      tokens: messages.reduce((total, message) => total + estimateTokens(message.text), 0),
+      priority: 0,
+      scope: sessionId,
+      recoverable: false,
+      metadata: { sessionId, messages, usage },
+    }
+    let run: ContextRunResult
+    try {
+      run = await core.context.run({
+        stage: COMPRESSION_CONTEXT_STAGE,
+        item: transcript,
+        budget: { limitTokens: Math.max(1, Math.floor(usage.windowTokens)) },
+      })
+    } catch {
+      return { ok: false, reason: 'pipeline-error' }
+    }
+    if (!run.changed) {
+      const detail = run.trace.events
+        .slice()
+        .reverse()
+        .find((event) => event.type === 'strategy-error' && typeof event.message === 'string' && event.message.startsWith('compression-failed:'))
+      if (detail?.message !== undefined) {
+        const rest = detail.message.slice('compression-failed:'.length)
+        const colon = rest.indexOf(':')
+        const reason = colon >= 0 ? rest.slice(0, colon) : rest
+        return { ok: false, reason: reason === '' ? 'algorithm-failed' : reason }
+      }
+      return { ok: false, reason: run.reason === 'noop' ? 'no-change' : run.reason }
+    }
+    const item = run.items[0]
+    if (item === undefined) return { ok: false, reason: 'no-result' }
+    const metadata = isObject(item.metadata) ? item.metadata : {}
+    const replacedSeqs = Array.isArray(metadata['replacedSeqs'])
+      ? metadata['replacedSeqs'].filter((seq): seq is number => typeof seq === 'number' && Number.isInteger(seq))
+      : []
+    const keptSeqs = Array.isArray(metadata['keptSeqs'])
+      ? metadata['keptSeqs'].filter((seq): seq is number => typeof seq === 'number' && Number.isInteger(seq))
+      : undefined
+    const compressionMeta = isObject(metadata['compressionMeta']) ? metadata['compressionMeta'] : undefined
+    const algorithm = typeof metadata['algorithm'] === 'string' && metadata['algorithm'] !== ''
+      ? metadata['algorithm']
+      : (config.algorithmId ?? 'unknown')
+    return {
+      ok: true,
+      algorithm,
+      result: {
+        digest: item.content,
+        replacedSeqs,
+        ...(keptSeqs !== undefined ? { keptSeqs } : {}),
+        ...(compressionMeta !== undefined ? { meta: compressionMeta } : {}),
+      },
+    }
+  }
 
   const record = (sessionId: string, manual: boolean, result: SessionCompressionOutcome): SessionCompressionOutcome => {
     runs.push({ sessionId, at: now(), manual, result })
@@ -146,19 +243,9 @@ export function createSessionCompressionController(options: SessionCompressionCo
     if (middle.length === 0) return record(input.sessionId, manual, failure('no-middle', { algorithm: algorithm.id }))
 
     const messages = middle.map((entry) => ({ seq: entry.seq, role: messageRole(entry.message), text: messageText(entry.message) }))
-    const perAlgorithm = config.algorithmSettingsById[algorithm.id]
-    const settings: Record<string, unknown> = perAlgorithm !== undefined
-      ? { ...perAlgorithm }
-      : { ...config.algorithmSettings }
-    // The tail is protected by keepRecentTurns; an algorithm with its own keepRecent knob should fold the whole middle range.
-    if (!('keepRecent' in settings) && algorithm.settings?.fields['keepRecent'] !== undefined) settings['keepRecent'] = 0
-    const request: CompressionRequest = {
-      sessionId: input.sessionId,
-      messages,
-      usage: input.usage,
-      settings,
-    }
-    const outcome = await engine.compress(request, { algorithmId: algorithm.id })
+    const outcome = usePipeline
+      ? await digestWithPipeline(input.sessionId, messages, input.usage)
+      : await digestDirect(algorithm.id, input.sessionId, messages, input.usage)
     if (!outcome.ok) {
       return record(input.sessionId, manual, failure(outcome.reason, { ...(outcome.algorithm !== undefined ? { algorithm: outcome.algorithm } : {}) }))
     }

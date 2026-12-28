@@ -1005,6 +1005,75 @@ test('auto compression phase runs through contextCore.applyPreStep', async () =>
   }
 })
 
+test('M4a: session compression runs through the core compression strategy and traces the proposal', async () => {
+  const core = createContextCore()
+  const service = createCompressionService({
+    core,
+    now: () => 1000,
+    config: {
+      policy: { enabled: true, triggerRatio: 0.1, cooldownMs: 60_000, targetRatio: 0.5 },
+      minNetSavingTokens: 0,
+      minNetSavingRatio: 0,
+      keepRecentTurns: 1,
+    },
+  })
+  try {
+    assert.deepEqual(core.context.listStrategies('compression').map((strategy) => strategy.id), ['compression:digest'])
+    const { session, appends } = fakeSession()
+    const outcome = await service.autoCompressSession({ sessionId: 's1', session, usage: { promptTokens: 9000, windowTokens: 10000 } })
+    assert.equal(outcome.ok, true)
+    assert.equal(outcome.reason, 'compressed')
+    assert.equal(outcome.algorithm, 'goal-failure-constraint')
+    assert.equal(appends.length, 1)
+    const traces = core.context.traces({ stage: 'compression' })
+    assert.equal(traces.length, 1)
+    assert.equal(traces[0].decision, 'commit')
+    assert.deepEqual(traces[0].strategyIds, ['compression:digest'])
+    assert.ok(traces[0].events.some((event) => event.type === 'commit'))
+    const stored = await core.context.search({ idPrefix: 'compression:digest:', kind: 'digest', scope: 's1' })
+    assert.equal(stored.length, 1)
+    assert.equal(stored[0].source, 'compression')
+    assert.match(stored[0].content, /goal-failure-constraint/)
+  } finally {
+    service.dispose()
+  }
+})
+
+test('M4a: a failing compression algorithm surfaces its engine reason through the strategy trace', async () => {
+  const registry = new CompressionAlgorithmRegistry()
+  registry.register({
+    ...windowDigestAlgorithm,
+    id: 'exploding',
+    run: () => {
+      throw new Error('boom')
+    },
+  })
+  const core = createContextCore()
+  const service = createCompressionService({
+    core,
+    registry,
+    config: {
+      algorithmId: 'exploding',
+      policy: { enabled: true, triggerRatio: 0.1, cooldownMs: 0, targetRatio: 0.5 },
+      minNetSavingTokens: 0,
+      minNetSavingRatio: 0,
+      keepRecentTurns: 1,
+    },
+  })
+  try {
+    const { session, appends } = fakeSession()
+    const outcome = await service.autoCompressSession({ sessionId: 's1', session, usage: { promptTokens: 9000, windowTokens: 10000 } })
+    assert.equal(outcome.ok, false)
+    assert.equal(outcome.reason, 'algorithm-failed')
+    assert.equal(appends.length, 0)
+    const traces = core.context.traces({ stage: 'compression' })
+    assert.equal(traces.length, 1)
+    assert.ok(traces[0].events.some((event) => event.type === 'strategy-error' && /compression-failed:algorithm-failed/.test(event.message ?? '')))
+  } finally {
+    service.dispose()
+  }
+})
+
 test('manual compression tool reads tokenMeter usage and ignores the disabled policy', async () => {
   const core = createContextCore()
   const service = createCompressionService({

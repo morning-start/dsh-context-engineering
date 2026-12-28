@@ -12,6 +12,11 @@ import {
   type CompressionBookmarkStore,
 } from './bookmarks.js'
 import { CompressionEngine, type CompressOutcome, type CompressOptions } from './engine.js'
+import {
+  COMPRESSION_CONTEXT_STAGE,
+  COMPRESSION_CONTEXT_STRATEGY_ID,
+  createCompressionDigestStrategy,
+} from './context-strategy.js'
 import { readCompressionPolicy, type CompressionPolicy } from './policy.js'
 import { CompressionAlgorithmRegistry, type AlgorithmSummary } from './registry.js'
 import {
@@ -166,6 +171,21 @@ export function createCompressionService(options: CreateCompressionServiceOption
   const bookmarkStore = options.bookmarkStore ?? new FileCompressionBookmarkStore()
   let disposePhase: (() => void) | undefined
   let disposeHierarchyPhase: (() => void) | undefined
+  let disposeStrategy: (() => void) | undefined
+  let usePipeline = false
+  if (options.registerPhase !== false) {
+    try {
+      const registered = core.context
+        .listStrategies(COMPRESSION_CONTEXT_STAGE)
+        .some((strategy) => strategy.id === COMPRESSION_CONTEXT_STRATEGY_ID)
+      if (!registered) {
+        disposeStrategy = core.context.registerStrategy(createCompressionDigestStrategy({ engine, registry, config }))
+        usePipeline = true
+      }
+    } catch {
+      usePipeline = false
+    }
+  }
   const controller: SessionCompressionController = createSessionCompressionController({
     core,
     engine,
@@ -174,6 +194,7 @@ export function createCompressionService(options: CreateCompressionServiceOption
     owner: COMPRESSION_OWNER,
     ...(options.now !== undefined ? { now: options.now } : {}),
     bookmarkStore,
+    usePipeline,
   })
 
   const service: CompressionService = {
@@ -229,6 +250,8 @@ export function createCompressionService(options: CreateCompressionServiceOption
       disposePhase = undefined
       disposeHierarchyPhase?.()
       disposeHierarchyPhase = undefined
+      disposeStrategy?.()
+      disposeStrategy = undefined
     },
   }
 
