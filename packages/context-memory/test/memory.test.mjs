@@ -17,6 +17,7 @@ import {
   inferIntent,
   intentAwareRecaller,
   lexicalRecaller,
+  MEMORY_OWNER,
   memoryEvidenceId,
   ruleRecencyRecaller,
   ruledExtractor,
@@ -447,6 +448,32 @@ test('M4c: a failing recaller is isolated and leaves a strategy-error trace', as
     const traces = core.context.traces({ stage: 'memory-recall' })
     assert.equal(traces.length, 1)
     assert.ok(traces[0].events.some((event) => event.type === 'strategy-error' && /memory-recall-failed:boom/.test(event.message ?? '')))
+  } finally {
+    service.dispose()
+  }
+})
+
+test('M4d: ingest claims the memory writer and fails fast on a conflicting owner', async () => {
+  const core = createContextCore()
+  const service = createMemoryService({ core })
+  try {
+    const held = core.writers.acquire('memory', 'other-memory-plugin', { sessionId: 's1' })
+    assert.equal(held.ok, true)
+    const refused = await service.ingest({
+      sessionId: 's1',
+      messages: [{ seq: 1, role: 'user', text: '必须使用 pnpm 跑测试' }],
+    })
+    assert.equal(refused.ok, false)
+    assert.equal(refused.error, 'writer-conflict')
+    assert.equal(service.listClaims().length, 0)
+    core.writers.release('memory', 'other-memory-plugin', 's1')
+    const ok = await service.ingest({
+      sessionId: 's1',
+      messages: [{ seq: 1, role: 'user', text: '必须使用 pnpm 跑测试' }],
+    })
+    assert.equal(ok.ok, true)
+    assert.ok(ok.added.length >= 1)
+    assert.equal(core.writers.hasOwner('memory', MEMORY_OWNER), false)
   } finally {
     service.dispose()
   }

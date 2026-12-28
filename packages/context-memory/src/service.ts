@@ -466,6 +466,31 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
     return run.changed ? recallHitsOf(run.items) : []
   }
 
+  /**
+   * Claim the memory writer for the session across extraction + reconcile
+   * writes. A second owner holding the slot fails the ingest fast instead of
+   * letting two memory writers update the same claims.
+   */
+  const ingestWithWriter = async (input: ExtractInput): Promise<IngestOutcome> => {
+    const sessionId = typeof input.sessionId === 'string' && input.sessionId !== '' ? input.sessionId : undefined
+    const claim = core.writers.acquire('memory', MEMORY_OWNER, {
+      ...(sessionId !== undefined ? { sessionId } : {}),
+      now: now(),
+    })
+    if (!claim.ok) return { ok: false, added: [], error: 'writer-conflict' }
+    try {
+      const outcome = await service.extract(input)
+      if (!outcome.ok || outcome.extractor === undefined) {
+        return { ok: false, added: [], ...(outcome.error !== undefined ? { error: outcome.error } : {}) }
+      }
+      const scope = input.scopeKey ?? config.defaultScopeKey
+      const written = writeExtractedClaims(outcome, scope)
+      return { ok: true, added: written.added, operations: written.operations, summary: written.summary }
+    } finally {
+      core.writers.release('memory', MEMORY_OWNER, sessionId)
+    }
+  }
+
   const service: MemoryService = {
     version: MEMORY_VERSION,
     store,
@@ -541,21 +566,11 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
     },
 
     async ingest(input: ExtractInput): Promise<IngestOutcome> {
-      const outcome = await service.extract(input)
-      if (!outcome.ok || outcome.extractor === undefined) return { ok: false, added: [], ...(outcome.error !== undefined ? { error: outcome.error } : {}) }
-      const scope = input.scopeKey ?? config.defaultScopeKey
-      const written = writeExtractedClaims(outcome, scope)
-      return { ok: true, added: written.added, operations: written.operations, summary: written.summary }
+      return ingestWithWriter(input)
     },
 
     async ingestUnique(input: ExtractInput): Promise<IngestOutcome> {
-      const outcome = await service.extract(input)
-      if (!outcome.ok || outcome.extractor === undefined) {
-        return { ok: false, added: [], ...(outcome.error !== undefined ? { error: outcome.error } : {}) }
-      }
-      const scope = input.scopeKey ?? config.defaultScopeKey
-      const written = writeExtractedClaims(outcome, scope)
-      return { ok: true, added: written.added, operations: written.operations, summary: written.summary }
+      return ingestWithWriter(input)
     },
 
     async recall(input: RecallInput): Promise<readonly RecallHit[]> {

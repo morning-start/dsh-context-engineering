@@ -7,6 +7,7 @@ Context Suite 的 row 3，提供 `contextMemory` 服务，并在 `contextCore` �
 - **召回器注册表** + 内置 `lexical-recall` v1：ASCII 词 + 中文 bigram 重叠打分，过滤非 active claim，限条数 + 预算
 - **召回注入**：`recallInjection()` 生成 `slot: memory:recall` / `kind: dsh-context-memory` / `priority: 20` / `placement: append` 的注入，由 core 统一仲裁
 - **single-writer**：`claimWriter()` / `releaseWriter()` 占用 memory writer
+- **写入权**：M4d 起 `ingest` / `ingestUnique` 在提取 + reconcile 写入期间通过 `contextCore.writers` 占用 `memory` writer，第三方占用时返回 `writer-conflict`；`remember` / `memory_mark` 等手动写入不申请 writer；
 
 ## 宿主接线
 
