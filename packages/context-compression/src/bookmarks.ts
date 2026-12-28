@@ -16,6 +16,11 @@ export interface CompressionBookmarkStore {
   list(sessionId: string): readonly CompressionBookmarkRecord[]
 }
 
+/** Stable shared-Store id for a compression bookmark's original text. */
+export function compressionBookmarkContextId(sessionId: string, bookmark: string): string {
+  return `compression:bookmark:${sessionId}:${bookmark}`
+}
+
 interface BookmarkFile {
   version: 1
   sessions: Record<string, Record<string, CompressionBookmarkRecord>>

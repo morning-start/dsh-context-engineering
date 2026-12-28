@@ -33,6 +33,38 @@ export const CONTEXT_MEMORY_SERVICE = 'contextMemory'
 export const MEMORY_OWNER = 'dsh-context-memory'
 export const MEMORY_VERSION = '0.1.0'
 
+/** Stable shared-Store id for a conversation message that a claim can cite. */
+export function memoryEvidenceId(sessionId: string, seq: number): string {
+  return `memory:evidence:${sessionId}:${seq}`
+}
+
+async function persistEvidence(
+  core: ContextCore,
+  sessionId: string,
+  messages: readonly ConversationMessage[],
+): Promise<void> {
+  if (sessionId === '') return
+  for (const message of messages) {
+    if (typeof message.seq !== 'number' || !Number.isInteger(message.seq)) continue
+    try {
+      await core.context.put({
+        id: memoryEvidenceId(sessionId, message.seq),
+        source: 'memory',
+        kind: 'message',
+        content: message.text,
+        tokens: estimateTokens(message.text),
+        priority: 0,
+        scope: sessionId,
+        recoverable: true,
+        metadata: { sessionId, seq: message.seq, role: message.role },
+      })
+    } catch {
+      // Evidence mirroring is additive; extraction still works if the Store
+      // is unavailable.
+    }
+  }
+}
+
 export interface MemoryServiceConfig {
   readonly recallEnabled: boolean
   readonly recallLimit: number
@@ -222,6 +254,7 @@ export interface MemoryService {
     scopeKey?: string,
     sessionId?: string,
     evidenceBySeq?: ReadonlyMap<number, string>,
+    evidenceResolver?: (episode: string | undefined, seq: number) => Promise<string | undefined> | string | undefined,
   ): Promise<Injection | null>
   /** Last recall/extract observed for a session; null fields mean no recorded activity. */
   sessionActivity(sessionId: string): MemorySessionActivity
@@ -336,6 +369,7 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
     },
 
     async extract(input: ExtractInput): Promise<ExtractOutcome> {
+      await persistEvidence(core, input.sessionId, input.messages)
       const extractor = registry.selectExtractor(input.extractorId ?? config.extractorId)
       if (extractor === undefined) return { ok: false, claims: [], error: 'no-extractor' }
       const settings: Record<string, unknown> = {
@@ -426,6 +460,7 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
       scopeKey?: string,
       sessionId?: string,
       evidenceBySeq?: ReadonlyMap<number, string>,
+      evidenceResolver?: (episode: string | undefined, seq: number) => Promise<string | undefined> | string | undefined,
     ): Promise<Injection | null> {
       if (!config.recallEnabled || query.trim() === '') return null
       const scope = scopeKey ?? config.defaultScopeKey
@@ -465,7 +500,14 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
             : undefined
           const seq = support?.seq
           if (typeof seq === 'number') {
-            const raw = evidenceBySeq?.get(seq)
+            let raw = evidenceBySeq?.get(seq)
+            if (raw === undefined && evidenceResolver !== undefined) {
+              try {
+                raw = await evidenceResolver(support?.episode, seq)
+              } catch {
+                raw = undefined
+              }
+            }
             const evidenceLine = typeof raw === 'string' && raw.trim() !== ''
               ? `  ↳ 原文证据 seq=${seq}${support?.episode ? ` · episode=${support.episode}` : ''}: ${clipEvidence(raw, verifyMaxChars)}`
               : `  ↳ 需要核对原文：未能在当前会话取回 cite seq=${seq} 的原文`
@@ -524,7 +566,18 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
         const evidenceBySeq = new Map(
           conversationMessagesFromEvents(sessionEventsOf(context.payload)).map((message) => [message.seq, message.text]),
         )
-        const injection = await service.recallInjection(context.query, config.defaultScopeKey, context.sessionId, evidenceBySeq)
+        const evidenceResolver = async (episode: string | undefined, seq: number): Promise<string | undefined> => {
+          const targetSession = episode !== undefined && episode !== '' ? episode : context.sessionId
+          const item = await core.context.retrieve(memoryEvidenceId(targetSession, seq))
+          return item?.content
+        }
+        const injection = await service.recallInjection(
+          context.query,
+          config.defaultScopeKey,
+          context.sessionId,
+          evidenceBySeq,
+          evidenceResolver,
+        )
         return injection === null ? {} : { injections: [injection] }
       },
     })

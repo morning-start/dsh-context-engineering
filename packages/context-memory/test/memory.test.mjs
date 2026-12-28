@@ -17,6 +17,7 @@ import {
   inferIntent,
   intentAwareRecaller,
   lexicalRecaller,
+  memoryEvidenceId,
   ruleRecencyRecaller,
   ruledExtractor,
   recallGraphAnchored,
@@ -835,6 +836,44 @@ test('memory:recall TVR phase reads raw evidence from live session snapshot even
     assert.match(injected.content[0].text, /原文证据 seq=2/)
     assert.match(injected.content[0].text, /src\/app\.ts 的修复需要保留回归测试/)
     assert.deepEqual(injected.source.evidenceSeqs, [2])
+  } finally {
+    service.dispose()
+  }
+})
+
+test('memory evidence is mirrored to the shared Store and TVR can read it across sessions', async () => {
+  const core = createContextCore({ config: { injectionBudgetTokens: 3000 } })
+  const service = createMemoryService({
+    core,
+    config: { recallerId: 'tiered-verified-recall', recallBudgetTokens: 3000 },
+  })
+  try {
+    await service.extract({
+      sessionId: 's1',
+      messages: [{ seq: 2, role: 'user', text: '原始证据：src/app.ts 的修复需要保留回归测试。' }],
+    })
+    const stored = await core.context.retrieve(memoryEvidenceId('s1', 2))
+    assert.equal(stored?.source, 'memory')
+    assert.equal(stored?.scope, 's1')
+    assert.match(stored?.content ?? '', /回归测试/)
+
+    service.remember({
+      text: '修复构建失败',
+      kind: 'fact',
+      support: [{ episode: 's1', seq: 2, quote: '修复构建失败' }],
+      state: 'candidate',
+    })
+    const found = await service.recallInjection(
+      '修复 src/app.ts 崩溃',
+      '*',
+      's2',
+      new Map(),
+      async (episode, seq) => (await core.context.retrieve(memoryEvidenceId(episode ?? 's2', seq)))?.content,
+    )
+    assert.ok(found)
+    assert.match(found.message.content[0].text, /原文证据 seq=2/)
+    assert.match(found.message.content[0].text, /回归测试/)
+    assert.deepEqual(found.message.source.evidenceSeqs, [2])
   } finally {
     service.dispose()
   }

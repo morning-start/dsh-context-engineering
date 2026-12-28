@@ -1,6 +1,6 @@
 import { estimateTokens, type ContextCore } from '@morning-start/dsh-context-core'
 import type { CompressionRequest, UsageSnapshot } from '@morning-start/dsh-context-compression-sdk'
-import type { CompressionBookmarkRecord, CompressionBookmarkStore } from './bookmarks.js'
+import { compressionBookmarkContextId, type CompressionBookmarkRecord, type CompressionBookmarkStore } from './bookmarks.js'
 import type { CompressionEngine } from './engine.js'
 import { evaluateCompressionPolicy } from './policy.js'
 import type { CompressionAlgorithmRegistry } from './registry.js'
@@ -81,6 +81,37 @@ function bookmarkRecordsFrom(meta: unknown, messages: readonly CompressionReques
   return records
 }
 
+async function mirrorBookmarksToContextStore(
+  core: ContextCore,
+  sessionId: string,
+  records: readonly CompressionBookmarkRecord[],
+): Promise<void> {
+  for (const record of records) {
+    try {
+      await core.context.put({
+        id: compressionBookmarkContextId(sessionId, record.bookmark),
+        source: 'compression',
+        kind: 'bookmark',
+        content: record.text,
+        tokens: estimateTokens(record.text),
+        priority: 0,
+        scope: sessionId,
+        recoverable: true,
+        metadata: {
+          sessionId,
+          seq: record.seq,
+          role: record.role,
+          bookmark: record.bookmark,
+          capturedAt: record.capturedAt,
+        },
+      })
+    } catch {
+      // The bookmark store remains the compatibility source of truth; the
+      // shared Store mirror is additive and must not break compression.
+    }
+  }
+}
+
 /**
  * One session compression attempt: plan a safe surface range, let the selected
  * algorithm digest exactly that range, require net saving, then replace the
@@ -150,7 +181,10 @@ export function createSessionCompressionController(options: SessionCompressionCo
     }
     if (bookmarkStore !== undefined) {
       const records = bookmarkRecordsFrom(outcome.result.meta, messages, now())
-      if (records.length > 0) bookmarkStore.save(input.sessionId, records)
+      if (records.length > 0) {
+        bookmarkStore.save(input.sessionId, records)
+        await mirrorBookmarksToContextStore(core, input.sessionId, records)
+      }
     }
     lastCompressedAt.set(input.sessionId, now())
     return record(input.sessionId, manual, {

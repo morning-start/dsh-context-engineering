@@ -31,6 +31,8 @@ export interface ContextPipeline {
   registerStrategy(strategy: ContextStrategy): () => void
   listStrategies(stage?: string): readonly ContextStrategy[]
   run(input: ContextRunInput): Promise<ContextRunResult>
+  /** Write a non-pipeline context item into the shared Store. */
+  put(item: ContextItem): Promise<void>
   retrieve(id: string): Promise<ContextItem | undefined>
   traces(options?: { readonly stage?: string; readonly limit?: number }): readonly ContextTrace[]
 }
@@ -161,6 +163,10 @@ export function createContextPipeline(options: ContextPipelineOptions): ContextP
       } catch {
         return undefined
       }
+    },
+
+    async put(item: ContextItem): Promise<void> {
+      await options.store.put(item)
     },
 
     traces(traceOptions = {}): readonly ContextTrace[] {

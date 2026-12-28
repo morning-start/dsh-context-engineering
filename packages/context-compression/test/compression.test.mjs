@@ -16,6 +16,7 @@ import {
   createCompressNowTool,
   createRestoreTool,
   createCompressionService,
+  compressionBookmarkContextId,
   DEFAULT_COMPRESSION_POLICY,
   evaluateCompressionPolicy,
   failureFirstExtractiveAlgorithm,
@@ -588,8 +589,9 @@ test('file bookmark store round-trips original texts across instances', () => {
 
 test('successful recoverable-cascade compression persists bookmark sources and restoreBookmark returns the original text', async () => {
   const store = new InMemoryCompressionBookmarkStore()
+  const core = createContextCore()
   const service = createCompressionService({
-    core: createContextCore(),
+    core,
     bookmarkStore: store,
     now: () => 1000,
     config: {
@@ -625,6 +627,12 @@ test('successful recoverable-cascade compression persists bookmark sources and r
   assert.ok(store.list('rc-session').some((record) => record.seq === 1 && record.role === 'assistant'))
   assert.ok(store.list('rc-session').some((record) => record.seq === 4 && record.role === 'tool'))
   assert.equal(service.restoreBookmark('rc-session', 999), null)
+
+  const shared = await core.context.retrieve(compressionBookmarkContextId('rc-session', 'p2.s'))
+  assert.equal(shared?.source, 'compression')
+  assert.equal(shared?.kind, 'bookmark')
+  assert.equal(shared?.content, restoredTool?.text)
+  assert.equal(shared?.scope, 'rc-session')
 })
 
 test('failed recoverable-cascade compression does not persist bookmarks', async () => {
