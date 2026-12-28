@@ -71,5 +71,5 @@ scope: <sessionId>
 - 跨 history/tool/memory/RAG 的统一预算；
 - 压缩/记忆算法迁入 core 的 Strategy/Proposal pipeline；
 - 真实 headless 的跨会话记忆证据验证；
-- `context_restore` 从共享 Store fallback；
+- `context_restore` 从共享 Store fallback 已在 [0064](0064-m3b-restore-fallback.md) 完成；
 - 统一检索的列表/分页/过滤语义。

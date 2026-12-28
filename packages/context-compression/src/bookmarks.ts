@@ -17,8 +17,8 @@ export interface CompressionBookmarkStore {
 }
 
 /** Stable shared-Store id for a compression bookmark's original text. */
-export function compressionBookmarkContextId(sessionId: string, bookmark: string): string {
-  return `compression:bookmark:${sessionId}:${bookmark}`
+export function compressionBookmarkContextId(sessionId: string, seq: number): string {
+  return `compression:bookmark:${sessionId}:${seq}`
 }
 
 interface BookmarkFile {

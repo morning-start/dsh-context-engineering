@@ -72,7 +72,7 @@ export function createRestoreTool(service: CompressionService): unknown {
   return {
     name: 'context_restore',
     description:
-      'Restore the full original message text for a recoverable-cascade bookmark in the current session. Pass seq from a `[bookmarks] p<seq>.<kind>=<seq>` line, or the bookmark id itself. Returns { ok, seq, role, bookmark, text } or { ok:false, reason }.',
+      'Restore the full original message text for a recoverable-cascade bookmark in the current session. Pass seq from a `[bookmarks] p<seq>.<kind>=<seq>` line, or the bookmark id itself. Uses the compatibility bookmark store first, then the shared Context Store. Returns { ok, seq, role, bookmark, text } or { ok:false, reason }.',
     parameters: {
       type: 'object',
       properties: {
@@ -98,7 +98,7 @@ export function createRestoreTool(service: CompressionService): unknown {
         const session = agent['session']
         const sessionId = typeof agent['id'] === 'string' ? agent['id'] : isObject(session) && typeof session['id'] === 'string' ? session['id'] : ''
         if (!isObject(session) || sessionId === '') return { ok: false, reason: 'no-session' }
-        const record = service.restoreBookmark(sessionId, parsed.seq)
+        const record = await service.restoreOriginal(sessionId, parsed.seq)
         if (record === null) return { ok: false, reason: 'not-found', seq: parsed.seq }
         return { ok: true, seq: record.seq, role: record.role, bookmark: record.bookmark, text: record.text }
       } catch (error) {

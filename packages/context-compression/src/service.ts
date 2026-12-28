@@ -6,6 +6,7 @@ import type {
 } from '@morning-start/dsh-context-compression-sdk'
 import { BUILTIN_COMPRESSION_ALGORITHMS, HIERARCHY_TREE_STATE_KEY } from './algorithms.js'
 import {
+  compressionBookmarkContextId,
   FileCompressionBookmarkStore,
   type CompressionBookmarkRecord,
   type CompressionBookmarkStore,
@@ -103,6 +104,8 @@ export interface CompressionService {
   recentRuns(): readonly CompressionRunRecord[]
   /** Restore the original text behind a bookmark persisted by a successful RC compression. */
   restoreBookmark(sessionId: string, seq: number): CompressionBookmarkRecord | null
+  /** Restore from the compatibility bookmark store, then fall back to the shared Context Store. */
+  restoreOriginal(sessionId: string, seq: number): Promise<CompressionBookmarkRecord | null>
   /** Upper-level HS summaries to re-inject for this session (empty unless HS is selected). */
   hierarchyInjections(sessionId: string): readonly InjectionContribution[]
   /** Claim the compression writer slot for a session (or all sessions with '*'). */
@@ -187,6 +190,24 @@ export function createCompressionService(options: CreateCompressionServiceOption
     autoCompressSession: (input) => controller.auto(input),
     recentRuns: () => controller.recentRuns(),
     restoreBookmark: (sessionId, seq) => bookmarkStore.restore(sessionId, seq),
+    restoreOriginal: async (sessionId, seq) => {
+      const local = bookmarkStore.restore(sessionId, seq)
+      if (local !== null) return local
+      try {
+        const item = await core.context.retrieve(compressionBookmarkContextId(sessionId, seq))
+        const meta = item?.metadata
+        if (item === undefined || meta === undefined) return null
+        const role = meta['role']
+        const bookmark = meta['bookmark']
+        if (typeof role !== 'string' || role === '' || typeof bookmark !== 'string' || bookmark === '') return null
+        const capturedAt = typeof meta['capturedAt'] === 'number' && Number.isFinite(meta['capturedAt'])
+          ? meta['capturedAt']
+          : 0
+        return { seq, role, text: item.content, bookmark, capturedAt }
+      } catch {
+        return null
+      }
+    },
     hierarchyInjections: (sessionId) => {
       if (sessionId === '') return []
       if (registry.select(config.algorithmId)?.id !== 'hierarchical-summary') return []

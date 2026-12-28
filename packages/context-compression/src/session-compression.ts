@@ -89,7 +89,7 @@ async function mirrorBookmarksToContextStore(
   for (const record of records) {
     try {
       await core.context.put({
-        id: compressionBookmarkContextId(sessionId, record.bookmark),
+        id: compressionBookmarkContextId(sessionId, record.seq),
         source: 'compression',
         kind: 'bookmark',
         content: record.text,

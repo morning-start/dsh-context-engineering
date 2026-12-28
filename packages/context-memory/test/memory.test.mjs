@@ -879,6 +879,43 @@ test('memory evidence is mirrored to the shared Store and TVR can read it across
   }
 })
 
+test('memory:recall TVR phase can use shared Store evidence from another session', async () => {
+  const core = createContextCore({ config: { injectionBudgetTokens: 3000 } })
+  const service = createMemoryService({
+    core,
+    config: { recallerId: 'tiered-verified-recall', recallBudgetTokens: 3000 },
+  })
+  try {
+    await service.extract({
+      sessionId: 's1',
+      messages: [{ seq: 2, role: 'user', text: '原始证据：src/app.ts 的修复需要保留回归测试。' }],
+    })
+    service.remember({
+      text: '修复构建失败',
+      kind: 'fact',
+      support: [{ episode: 's1', seq: 2, quote: '修复构建失败' }],
+      state: 'candidate',
+    })
+    const messages = [{
+      role: 'user',
+      content: [{ type: 'text', text: '修复 src/app.ts 崩溃' }],
+      source: { kind: 'user' },
+    }]
+    const payload = {
+      agent: { id: 's2', session: { snapshotEvents: () => [] } },
+      messages,
+    }
+    const out = await core.applyPreStep(payload, { kind: 'enter', messages })
+    assert.equal(out.messages.length, 2)
+    const injected = out.messages[1]
+    assert.match(injected.content[0].text, /原文证据 seq=2/)
+    assert.match(injected.content[0].text, /回归测试/)
+    assert.deepEqual(injected.source.evidenceSeqs, [2])
+  } finally {
+    service.dispose()
+  }
+})
+
 test('reconcileClaims exact matches merge support without adding a duplicate or replacing the recorder', () => {
   const old = {
     id: 'old', text: 'Always use pnpm', kind: 'rule', state: 'observed', scopeKey: 'project:x',

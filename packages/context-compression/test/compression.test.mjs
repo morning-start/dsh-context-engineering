@@ -628,11 +628,22 @@ test('successful recoverable-cascade compression persists bookmark sources and r
   assert.ok(store.list('rc-session').some((record) => record.seq === 4 && record.role === 'tool'))
   assert.equal(service.restoreBookmark('rc-session', 999), null)
 
-  const shared = await core.context.retrieve(compressionBookmarkContextId('rc-session', 'p2.s'))
+  const shared = await core.context.retrieve(compressionBookmarkContextId('rc-session', 2))
   assert.equal(shared?.source, 'compression')
   assert.equal(shared?.kind, 'bookmark')
   assert.equal(shared?.content, restoredTool?.text)
   assert.equal(shared?.scope, 'rc-session')
+
+  const fallback = createCompressionService({
+    core,
+    bookmarkStore: new InMemoryCompressionBookmarkStore(),
+    registerPhase: false,
+  })
+  const fromShared = await fallback.restoreOriginal('rc-session', 2)
+  assert.equal(fromShared?.seq, 2)
+  assert.equal(fromShared?.bookmark, 'p2.s')
+  assert.equal(fromShared?.text, restoredTool?.text)
+  fallback.dispose()
 })
 
 test('failed recoverable-cascade compression does not persist bookmarks', async () => {
