@@ -14,15 +14,22 @@ import {
 import { estimateTokens } from '@morning-start/dsh-context-core'
 import {
   runMemoryExtractor,
+  runMemoryRecaller,
+  type ClaimStorePort,
   type ConversationMessage,
   type ExtractedClaimDraft,
   type MemoryPorts,
+  type RecallGraph,
+  type RecallHit,
 } from '@morning-start/dsh-context-memory-sdk'
+import { renderClaimLine } from './algorithms.js'
 import type { MemoryAlgorithmRegistry } from './registry.js'
 import type { MemoryServiceConfig } from './service.js'
 
 export const MEMORY_EXTRACT_STAGE = 'memory-extract'
 export const MEMORY_EXTRACT_STRATEGY_ID = 'memory:extract'
+export const MEMORY_RECALL_STAGE = 'memory-recall'
+export const MEMORY_RECALL_STRATEGY_ID = 'memory:recall-hits'
 
 export interface MemoryExtractStrategyOptions {
   readonly registry: MemoryAlgorithmRegistry
@@ -126,4 +133,100 @@ export function claimDraftsOf(items: readonly ContextItem[]): readonly Extracted
     if (draft !== undefined) drafts.push(draft)
   }
   return drafts
+}
+
+function integerOr(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : fallback
+}
+
+function hitOf(value: unknown): RecallHit | undefined {
+  if (!isObject(value)) return undefined
+  const claim = value['claim']
+  const score = value['score']
+  if (!isObject(claim) || typeof claim['text'] !== 'string' || typeof score !== 'number' || !Number.isFinite(score)) return undefined
+  return value as unknown as RecallHit
+}
+
+export interface MemoryRecallStrategyOptions {
+  readonly registry: MemoryAlgorithmRegistry
+  readonly config: MemoryServiceConfig
+  readonly store: ClaimStorePort
+  readonly ports?: MemoryPorts
+}
+
+export function createMemoryRecallStrategy(options: MemoryRecallStrategyOptions): ContextStrategy {
+  const { registry, config, store } = options
+  const selected = registry.selectRecaller(config.recallerId)
+  return defineContextStrategy({
+    id: MEMORY_RECALL_STRATEGY_ID,
+    version: 1,
+    stage: MEMORY_RECALL_STAGE,
+    title: 'Memory recall hits',
+    description: 'Runs the selected memory recaller for the query and proposes one recall-hit item per hit.',
+    deterministic: selected?.deterministic ?? false,
+    usesModel: selected?.usesModel ?? false,
+    order: 100,
+    async plan(input): Promise<ContextProposal> {
+      const metadata = isObject(input.item.metadata) ? input.item.metadata : {}
+      const query = typeof metadata['query'] === 'string' ? metadata['query'] : input.item.content
+      const scopeKey = typeof metadata['scopeKey'] === 'string' && metadata['scopeKey'] !== ''
+        ? metadata['scopeKey']
+        : config.defaultScopeKey
+      const requestedRecaller = typeof metadata['recallerId'] === 'string' ? metadata['recallerId'] : undefined
+      const recaller = registry.selectRecaller(requestedRecaller ?? config.recallerId)
+      if (recaller === undefined) throw new Error('memory-recall-failed:no-recaller')
+      if (query.trim() === '') throw new Error('memory-recall-failed:empty-query')
+      const settings: Record<string, unknown> = {
+        ...(config.recallerSettingsById[recaller.id] ?? {}),
+        ...(input.settings ?? {}),
+      }
+      const graphValue = metadata['graph']
+      const graph = isObject(graphValue) ? (graphValue as unknown as RecallGraph) : undefined
+      const outcome = await runMemoryRecaller(
+        recaller,
+        {
+          query,
+          scopeKey,
+          limit: integerOr(metadata['limit'], config.recallLimit),
+          budgetTokens: integerOr(metadata['budgetTokens'], config.recallBudgetTokens),
+          ...(Object.keys(settings).length > 0 ? { settings } : {}),
+          ...(graph !== undefined ? { graph } : {}),
+        },
+        store,
+        options.ports,
+      )
+      if (!outcome.ok) throw new Error(`memory-recall-failed:${outcome.message}`)
+      const ops: ContextProposalOp[] = []
+      outcome.result.hits.forEach((hit, index) => {
+        const line = renderClaimLine(hit.claim)
+        const item: ContextItem = {
+          id: `memory:hit:${index}:${hit.claim.id}`,
+          source: 'memory',
+          kind: 'recall-hit',
+          content: line,
+          tokens: estimateTokens(line),
+          priority: 0,
+          scope: hit.claim.scopeKey,
+          recoverable: false,
+          derivedFrom: [input.item.id],
+          provenance: [recaller.id],
+          metadata: { hit: { ...hit }, recaller: { id: recaller.id, version: recaller.version } },
+        }
+        ops.push({ type: 'add', item })
+      })
+      return { ops }
+    },
+  })
+}
+
+/** Read recall hits back out of a committed recall run. */
+export function recallHitsOf(items: readonly ContextItem[]): readonly RecallHit[] {
+  const hits: RecallHit[] = []
+  for (const item of items) {
+    if (item.kind !== 'recall-hit') continue
+    const metadata = isObject(item.metadata) ? item.metadata : {}
+    const hit = hitOf(metadata['hit'])
+    if (hit !== undefined) hits.push(hit)
+  }
+  return hits
 }

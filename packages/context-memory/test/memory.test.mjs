@@ -407,6 +407,51 @@ test('M4b: a failing extractor surfaces its error through the strategy trace', a
   }
 })
 
+test('M4c: memory recall runs through the core strategy and returns the same hits', async () => {
+  const core = createContextCore()
+  const service = createMemoryService({ core })
+  try {
+    assert.deepEqual(core.context.listStrategies('memory-recall').map((strategy) => strategy.id), ['memory:recall-hits'])
+    service.remember({ text: 'always use pnpm to run tests', kind: 'rule', pinned: true, scopeKey: '*' })
+    const hits = await service.recall({ query: 'how do I run pnpm tests', scopeKey: '*' })
+    assert.equal(hits.length, 1)
+    assert.equal(hits[0].claim.text, 'always use pnpm to run tests')
+    assert.equal(typeof hits[0].score, 'number')
+    const traces = core.context.traces({ stage: 'memory-recall' })
+    assert.equal(traces.length, 1)
+    assert.equal(traces[0].decision, 'commit')
+    assert.deepEqual(traces[0].strategyIds, ['memory:recall-hits'])
+    service.dispose()
+    assert.deepEqual(core.context.listStrategies('memory-recall'), [])
+  } finally {
+    service.dispose()
+  }
+})
+
+test('M4c: a failing recaller is isolated and leaves a strategy-error trace', async () => {
+  const core = createContextCore()
+  const service = createMemoryService({ core })
+  try {
+    service.registry.registerRecaller({
+      id: 'exploding-recaller',
+      version: 1,
+      title: 'Exploding recaller',
+      deterministic: true,
+      usesModel: false,
+      run: () => {
+        throw new Error('boom')
+      },
+    })
+    const hits = await service.recall({ query: 'anything', scopeKey: '*', recallerId: 'exploding-recaller' })
+    assert.deepEqual(hits, [])
+    const traces = core.context.traces({ stage: 'memory-recall' })
+    assert.equal(traces.length, 1)
+    assert.ok(traces[0].events.some((event) => event.type === 'strategy-error' && /memory-recall-failed:boom/.test(event.message ?? '')))
+  } finally {
+    service.dispose()
+  }
+})
+
 test('conversation events include assistant and tool evidence but skip injected user and digest messages', () => {
   const messages = conversationMessagesFromEvents([
     { type: 'user/message', seq: 1, data: { role: 'user', content: [{ type: 'text', text: '真实用户消息' }], source: { kind: 'user' } } },

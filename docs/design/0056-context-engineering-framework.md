@@ -224,9 +224,9 @@ M3a 已让核心提供统一 `put`，并把记忆消息证据、压缩 bookmark 
 - TVR 等记忆召回从 Store 取证据，跨会话不再只依赖 live session；
 - 跨 history/tool/memory/RAG 的统一预算。
 
-### M4 · 迁移现有策略与兼容旧数据（M4a、M4b 已完成，2026-12-28）
+### M4 · 迁移现有策略与兼容旧数据（M4a、M4b、M4c 已完成，2026-12-28）
 
-M4a 把 session 压缩的摘要生成迁入 core 的 `compression` stage 策略（`compression:digest`）；surface replacement、bookmarks、覆盖率与净省门槛仍由 DSH adapter 执行，见 [0068-m4a-compression-strategy.md](0068-m4a-compression-strategy.md)。M4b 把记忆提取迁入 core 的 `memory-extract` stage 策略（`memory:extract`）；claim store、reconcile、证据镜像与召回仍走原路径，见 [0069-m4b-memory-extract-strategy.md](0069-m4b-memory-extract-strategy.md)。记忆召回与 tool-output 尚未迁移。
+M4a 把 session 压缩的摘要生成迁入 core 的 `compression` stage 策略（`compression:digest`）；surface replacement、bookmarks、覆盖率与净省门槛仍由 DSH adapter 执行，见 [0068-m4a-compression-strategy.md](0068-m4a-compression-strategy.md)。M4b 把记忆提取迁入 core 的 `memory-extract` stage 策略（`memory:extract`）；claim store、reconcile、证据镜像与召回仍走原路径，见 [0069-m4b-memory-extract-strategy.md](0069-m4b-memory-extract-strategy.md)。M4c 把记忆召回迁入 core 的 `memory-recall` stage 策略（`memory:recall-hits`）；注入渲染、TVR 证据与 reconcile 写入仍走原路径，见 [0070-m4c-memory-recall-strategy.md](0070-m4c-memory-recall-strategy.md)。tool-output 尚未迁移。
 
 范围：
 

@@ -23,8 +23,12 @@ import { BUILTIN_MEMORY_EXTRACTORS, BUILTIN_MEMORY_RECALLERS, renderClaimLine } 
 import {
   MEMORY_EXTRACT_STAGE,
   MEMORY_EXTRACT_STRATEGY_ID,
+  MEMORY_RECALL_STAGE,
+  MEMORY_RECALL_STRATEGY_ID,
   claimDraftsOf,
   createMemoryExtractStrategy,
+  createMemoryRecallStrategy,
+  recallHitsOf,
 } from './context-strategy.js'
 import { conversationMessagesFromEvents, sessionEventsOf } from './events.js'
 import {
@@ -325,6 +329,26 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
       useExtractPipeline = false
     }
   }
+  let disposeRecallStrategy: (() => void) | undefined
+  let useRecallPipeline = false
+  if (options.registerPhase !== false) {
+    try {
+      const registered = core.context
+        .listStrategies(MEMORY_RECALL_STAGE)
+        .some((strategy) => strategy.id === MEMORY_RECALL_STRATEGY_ID)
+      if (!registered) {
+        disposeRecallStrategy = core.context.registerStrategy(createMemoryRecallStrategy({
+          registry,
+          config,
+          store,
+          ...(algorithmPorts !== undefined ? { ports: algorithmPorts } : {}),
+        }))
+        useRecallPipeline = true
+      }
+    } catch {
+      useRecallPipeline = false
+    }
+  }
   const lastRecalls = new Map<string, MemoryLastRecall>()
   const lastExtracts = new Map<string, MemoryLastExtract>()
   const rememberSession = <T>(map: Map<string, T>, sessionId: string, record: T): void => {
@@ -403,6 +427,43 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
       .find((event) => event.type === 'strategy-error' && typeof event.message === 'string' && event.message.startsWith('memory-failed:'))
     if (detail?.message !== undefined) return { ok: false, error: detail.message.slice('memory-failed:'.length) }
     return { ok: false, error: run.reason }
+  }
+
+  const recallWithPipeline = async (
+    input: RecallInput,
+    recallerId: string,
+    scopeKey: string,
+  ): Promise<readonly RecallHit[]> => {
+    const queryItem: ContextItem = {
+      id: `memory:query:${input.sessionId ?? 'global'}`,
+      source: 'memory',
+      kind: 'query',
+      content: input.query,
+      tokens: estimateTokens(input.query),
+      priority: 0,
+      scope: scopeKey,
+      recoverable: false,
+      metadata: {
+        query: input.query,
+        scopeKey,
+        recallerId,
+        limit: input.limit ?? config.recallLimit,
+        budgetTokens: input.budgetTokens ?? config.recallBudgetTokens,
+        ...(input.sessionId !== undefined ? { sessionId: input.sessionId } : {}),
+        ...(input.graph !== undefined ? { graph: input.graph } : {}),
+      },
+    }
+    let run: ContextRunResult
+    try {
+      run = await core.context.run({
+        stage: MEMORY_RECALL_STAGE,
+        item: queryItem,
+        ...(input.settings !== undefined ? { settings: input.settings } : {}),
+      })
+    } catch {
+      return []
+    }
+    return run.changed ? recallHitsOf(run.items) : []
   }
 
   const service: MemoryService = {
@@ -500,24 +561,30 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
     async recall(input: RecallInput): Promise<readonly RecallHit[]> {
       const recaller = registry.selectRecaller(input.recallerId ?? config.recallerId)
       if (recaller === undefined) return []
-      const settings: Record<string, unknown> = {
-        ...(config.recallerSettingsById[recaller.id] ?? {}),
-        ...(input.settings ?? {}),
+      const scopeKey = input.scopeKey ?? config.defaultScopeKey
+      let hits: readonly RecallHit[]
+      if (useRecallPipeline) {
+        hits = await recallWithPipeline(input, recaller.id, scopeKey)
+      } else {
+        const settings: Record<string, unknown> = {
+          ...(config.recallerSettingsById[recaller.id] ?? {}),
+          ...(input.settings ?? {}),
+        }
+        const outcome = await runMemoryRecaller(
+          recaller,
+          {
+            query: input.query,
+            scopeKey,
+            limit: input.limit ?? config.recallLimit,
+            budgetTokens: input.budgetTokens ?? config.recallBudgetTokens,
+            ...(Object.keys(settings).length > 0 ? { settings } : {}),
+            ...(input.graph !== undefined ? { graph: input.graph } : {}),
+          },
+          store,
+          algorithmPorts,
+        )
+        hits = outcome.ok ? outcome.result.hits : []
       }
-      const outcome = await runMemoryRecaller(
-        recaller,
-        {
-          query: input.query,
-          scopeKey: input.scopeKey ?? config.defaultScopeKey,
-          limit: input.limit ?? config.recallLimit,
-          budgetTokens: input.budgetTokens ?? config.recallBudgetTokens,
-          ...(Object.keys(settings).length > 0 ? { settings } : {}),
-          ...(input.graph !== undefined ? { graph: input.graph } : {}),
-        },
-        store,
-        algorithmPorts,
-      )
-      const hits = outcome.ok ? outcome.result.hits : []
       if (input.sessionId !== undefined && input.sessionId !== '') {
         rememberSession(lastRecalls, input.sessionId, {
           at: now(),
@@ -635,6 +702,8 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
       disposePhase = undefined
       disposeStrategy?.()
       disposeStrategy = undefined
+      disposeRecallStrategy?.()
+      disposeRecallStrategy = undefined
     },
   }
 
