@@ -28,12 +28,18 @@ export const DEFAULT_INJECTION_BUDGET_TOKENS = 4000
 
 export interface CoreConfig {
   readonly injectionBudgetTokens: number
+  readonly strategyPackages: readonly string[]
 }
 
 export function readCoreConfig(input: unknown): CoreConfig {
   const raw = readConfigObject(input)
+  const rawPackages = raw['strategyPackages']
+  const strategyPackages = Array.isArray(rawPackages)
+    ? rawPackages.filter((entry): entry is string => typeof entry === 'string' && entry.trim() !== '')
+    : []
   return {
     injectionBudgetTokens: Math.floor(positiveNumberOr(raw['injectionBudgetTokens'], DEFAULT_INJECTION_BUDGET_TOKENS)),
+    strategyPackages,
   }
 }
 

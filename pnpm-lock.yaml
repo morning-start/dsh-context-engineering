@@ -190,6 +190,9 @@ importers:
       '@morning-start/dsh-context-store':
         specifier: workspace:^
         version: link:../context-store
+      '@morning-start/dsh-context-strategy-loader':
+        specifier: workspace:^
+        version: link:../context-strategy-loader
     devDependencies:
       typescript:
         specifier: ^7.1.2
@@ -231,6 +234,29 @@ importers:
         version: 7.1.2
 
   packages/context-store:
+    dependencies:
+      '@morning-start/dsh-context-sdk':
+        specifier: workspace:^
+        version: link:../../sdk/context-sdk
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+
+  packages/context-strategy-example:
+    dependencies:
+      '@morning-start/dsh-context-sdk':
+        specifier: workspace:^
+        version: link:../../sdk/context-sdk
+    devDependencies:
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+
+  packages/context-strategy-loader:
     dependencies:
       '@morning-start/dsh-context-sdk':
         specifier: workspace:^

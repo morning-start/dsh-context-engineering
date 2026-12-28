@@ -193,6 +193,19 @@ test('the core plugin registers context_retrieve when a tools registry is availa
   assert.equal(registered[0].name, 'context_retrieve')
 })
 
+test('the core plugin loads configured strategy packages into its pipeline', async () => {
+  const services = new Map()
+  const ctx = {
+    provide: (name, value) => services.set(name, value),
+    get: (name) => services.get(name),
+  }
+  const example = new URL('../../context-strategy-example/dist/index.js', import.meta.url).href
+  await apply(ctx, { strategyPackages: [example] })
+  const core = services.get('contextCore')
+  assert.ok(core)
+  assert.ok(core.context.listStrategies('tool-output').some((strategy) => strategy.id === 'tool-output-secret-redaction'))
+})
+
 test('host model port follows the default selection and concatenates text deltas', async () => {
   const calls = []
   const services = new Map([

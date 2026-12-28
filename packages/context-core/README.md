@@ -13,4 +13,7 @@ Context Suite 的 row 1，提供 `contextCore` 服务：
 
 数据面插件（压缩、记忆）通过 `ctx.inject(['contextCore'], ...)` 或 `ctx.get('contextCore')` 拿到服务后 `registerPhase()`；不要自己再注册 `agent/pre-step` 写消息。
 
-配置：`injectionBudgetTokens`（默认 4000，正数；估算值，非真实 token）。
+配置：
+
+- `injectionBudgetTokens`（默认 4000，正数；估算值，非真实 token）；
+- `strategyPackages`（字符串数组，默认空）：显式加载的社区策略包 specifier，支持包名、绝对/相对路径和 URL；由 strategy loader 校验后注册进 `context` 管线。

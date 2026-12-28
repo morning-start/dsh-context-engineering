@@ -10,6 +10,7 @@
 import { createContextCore, CONTEXT_CORE_SERVICE, type CoreConfig, type ContextCore } from './service.js'
 import { createContextRetrieveTool } from './retrieve-tool.js'
 import { defaultContextStorePath, FileContextStore } from '@morning-start/dsh-context-store'
+import { registerContextStrategyPackages } from '@morning-start/dsh-context-strategy-loader'
 import {
   errorMessage,
   getService,
@@ -58,7 +59,7 @@ export function readUsageFromHost(ctx: DshPluginContext, payload: unknown): Usag
   }
 }
 
-export function apply(ctx: DshPluginContext, config?: unknown): void {
+export async function apply(ctx: DshPluginContext, config?: unknown): Promise<void> {
   const core: ContextCore = createContextCore({
     ...(config !== undefined ? { config } : {}),
     readUsage: (payload) => readUsageFromHost(ctx, payload),
@@ -102,6 +103,25 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
     } catch (error) {
       try {
         ctx.logger?.warn?.(`[dsh-context-core] could not register agent/pre-step: ${errorMessage(error)}`)
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+  if (core.config.strategyPackages.length > 0) {
+    try {
+      await registerContextStrategyPackages(core.context, core.config.strategyPackages, {
+        onFailure: (failure) => {
+          try {
+            ctx.logger?.warn?.(`[dsh-context-core] strategy package ${failure.specifier}: ${failure.reason}: ${failure.message}`)
+          } catch {
+            /* ignore */
+          }
+        },
+      })
+    } catch (error) {
+      try {
+        ctx.logger?.warn?.(`[dsh-context-core] could not load strategy packages: ${errorMessage(error)}`)
       } catch {
         /* ignore */
       }

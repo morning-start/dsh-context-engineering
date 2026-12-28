@@ -11,3 +11,13 @@ Context Suite 的统一上下文契约 SDK。它只导出类型、校验和运�
 - `ContextStrategy`：策略定义与 `plan` 入口。
 
 策略只提交 proposal；校验、预算裁决、single-writer 和 commit 都属于核心。
+
+## 发布
+
+本包从 M2a 起不再是 `private`，并声明 `publishConfig.access = "public"`。本机已验证：
+
+```text
+pnpm --filter @morning-start/dsh-context-sdk pack --pack-destination tmp
+```
+
+可以产出 `morning-start-dsh-context-sdk-0.1.0.tgz`；实际 npm publish 尚未执行。

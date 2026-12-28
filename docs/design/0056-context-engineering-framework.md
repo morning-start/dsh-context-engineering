@@ -195,7 +195,9 @@ DSH 是第一个 adapter；其他客户端通过 runtime 的 MCP server、CLI �
 - 有一个真实策略返回 proposal，核心完成预算裁决和 commit；
 - 该链路有 trace；旧测试不回归；不引入第二个 writer。
 
-### M2 · 公开 SDK 与社区策略包
+### M2 · 公开 SDK 与社区策略包（M2a 部分完成，2026-12-28）
+
+M2a 已完成 `context-sdk` 可发布化、`context-strategy-loader`、示例策略包和 core 的 `strategyPackages` 接线，实现记录见 [0058-m2-strategy-loader.md](0058-m2-strategy-loader.md)。设置页、通用策略列表/配置保存和外部包安装入口尚未完成。
 
 范围：
 
