@@ -1031,7 +1031,7 @@ const SUITE_DETAIL_HTML = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Context Suite 详情</title>
+<title>上下文工程 详情</title>
 <style>
   :root { color-scheme: light dark; }
   * { box-sizing: border-box; }
@@ -1107,8 +1107,8 @@ const SUITE_DETAIL_HTML = `<!doctype html>
 <main class="page">
   <header class="head">
     <div>
-      <div class="eyebrow">Context Suite · 独立详情</div>
-      <h1 id="title">Context Suite 详情</h1>
+      <div class="eyebrow">上下文工程 · 独立详情</div>
+      <h1 id="title">上下文工程 详情</h1>
       <div id="subtitle" class="subtitle"></div>
     </div>
     <div class="actions">
@@ -1214,7 +1214,7 @@ const SUITE_DETAIL_HTML = `<!doctype html>
       } else {
         payload = data.details ? data.details[capability] : null;
       }
-      document.title = 'Context Suite · ' + label();
+      document.title = '上下文工程 · ' + label();
       el('title').textContent = label();
       el('subtitle').textContent = view === 'session' ? '会话 ' + sessionId : '设置总览';
       renderPayload(payload);
