@@ -1,5 +1,6 @@
 import {
   applyInjections,
+  injectionCategoryOf,
   lastUserText,
   mergeInjections,
   type Injection,
@@ -28,6 +29,8 @@ export const DEFAULT_INJECTION_BUDGET_TOKENS = 4000
 
 export interface CoreConfig {
   readonly injectionBudgetTokens: number
+  /** Per-source injection quotas keyed by category (`memory`, `compression`, `tool-output`, ...). */
+  readonly injectionQuotas: Readonly<Record<string, number>>
   readonly strategyPackages: readonly string[]
   readonly strategySettingsById: Readonly<Record<string, Readonly<Record<string, unknown>>>>
 }
@@ -37,31 +40,52 @@ export interface ContextBudgetSnapshot {
   readonly usedTokens: number
   readonly remainingTokens: number
   readonly bySource: Readonly<Record<string, number>>
+  readonly byCategory: Readonly<Record<string, number>>
+  readonly quotas: Readonly<Record<string, number>>
 }
 
 export interface ContextBudgetLedger {
   readonly limitTokens: number
   readonly usedTokens: number
-  remainingTokens(): number
-  spend(source: string, tokens: number): boolean
+  /** Remaining global tokens, or the remaining tokens for one quota category when it is capped. */
+  remainingTokens(category?: string): number
+  spend(source: string, tokens: number, category?: string): boolean
   snapshot(): ContextBudgetSnapshot
 }
 
-export function createContextBudgetLedger(limitTokens: number): ContextBudgetLedger {
+export function createContextBudgetLedger(limitTokens: number, quotasInput?: Readonly<Record<string, number>>): ContextBudgetLedger {
   const limit = Math.max(0, Math.floor(Number.isFinite(limitTokens) ? limitTokens : 0))
   let used = 0
   const bySource: Record<string, number> = {}
+  const byCategory: Record<string, number> = {}
+  const quotas: Record<string, number> = {}
+  if (quotasInput !== undefined && quotasInput !== null && typeof quotasInput === 'object') {
+    for (const [category, value] of Object.entries(quotasInput)) {
+      if (category === '' || typeof value !== 'number' || !Number.isFinite(value) || value < 0) continue
+      quotas[category] = Math.floor(value)
+    }
+  }
   return {
     limitTokens: limit,
     get usedTokens() {
       return used
     },
-    remainingTokens: () => Math.max(0, limit - used),
-    spend(source: string, tokens: number): boolean {
+    remainingTokens: (category?: string) => {
+      const global = Math.max(0, limit - used)
+      if (category === undefined) return global
+      const quota = quotas[category]
+      return quota === undefined ? global : Math.min(global, Math.max(0, quota - (byCategory[category] ?? 0)))
+    },
+    spend(source: string, tokens: number, category?: string): boolean {
       const amount = Math.max(0, Math.ceil(Number.isFinite(tokens) ? tokens : 0))
       if (used + amount > limit) return false
+      if (category !== undefined) {
+        const quota = quotas[category]
+        if (quota !== undefined && (byCategory[category] ?? 0) + amount > quota) return false
+      }
       used += amount
       bySource[source] = (bySource[source] ?? 0) + amount
+      if (category !== undefined) byCategory[category] = (byCategory[category] ?? 0) + amount
       return true
     },
     snapshot: () => ({
@@ -69,6 +93,8 @@ export function createContextBudgetLedger(limitTokens: number): ContextBudgetLed
       usedTokens: used,
       remainingTokens: Math.max(0, limit - used),
       bySource: { ...bySource },
+      byCategory: { ...byCategory },
+      quotas: { ...quotas },
     }),
   }
 }
@@ -88,8 +114,17 @@ export function readCoreConfig(input: unknown): CoreConfig {
       }
     }
   }
+  const injectionQuotas: Record<string, number> = {}
+  const rawQuotas = raw['injectionQuotas']
+  if (rawQuotas !== null && typeof rawQuotas === 'object' && !Array.isArray(rawQuotas)) {
+    for (const [category, value] of Object.entries(rawQuotas)) {
+      if (category === '' || typeof value !== 'number' || !Number.isFinite(value) || value < 0) continue
+      injectionQuotas[category] = Math.floor(value)
+    }
+  }
   return {
     injectionBudgetTokens: Math.floor(positiveNumberOr(raw['injectionBudgetTokens'], DEFAULT_INJECTION_BUDGET_TOKENS)),
+    injectionQuotas,
     strategyPackages,
     strategySettingsById,
   }
@@ -210,7 +245,7 @@ export function createContextCore(options: CreateContextCoreOptions = {}): Conte
       const errors: PhaseRunError[] = []
       const raw: unknown[] = []
       let phasesRun = 0
-      const budget = createContextBudgetLedger(context.budgetTokens ?? config.injectionBudgetTokens)
+      const budget = createContextBudgetLedger(context.budgetTokens ?? config.injectionBudgetTokens, config.injectionQuotas)
       for (const phase of listPhases()) {
         phasesRun += 1
         try {
@@ -222,14 +257,19 @@ export function createContextCore(options: CreateContextCoreOptions = {}): Conte
           })
           if (result !== null && typeof result === 'object' && Array.isArray(result.injections)) {
             raw.push(...result.injections)
-            const phaseTokens = mergeInjections(result.injections, { budgetTokens: Number.MAX_SAFE_INTEGER }).tokensEstimate
-            budget.spend(phase.id, phaseTokens)
+            const phaseMerged = mergeInjections(result.injections, { budgetTokens: Number.MAX_SAFE_INTEGER })
+            for (const injection of phaseMerged.injections) {
+              budget.spend(phase.id, injection.tokens, injectionCategoryOf(injection.message.source.kind))
+            }
           }
         } catch (error) {
           errors.push({ phaseId: phase.id, message: errorMessage(error) })
         }
       }
-      const merged = mergeInjections(raw, { budgetTokens: context.budgetTokens ?? config.injectionBudgetTokens })
+      const merged = mergeInjections(raw, {
+        budgetTokens: context.budgetTokens ?? config.injectionBudgetTokens,
+        quotas: config.injectionQuotas,
+      })
       for (const issue of merged.errors) errors.push({ message: `${issue.path}: ${issue.message}` })
       return {
         phasesRun,

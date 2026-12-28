@@ -213,9 +213,9 @@ M2a 已完成 `context-sdk` 可发布化、`context-strategy-loader`、示例策
 
 **M1 + M2 是框架 v0 的最低门槛。**
 
-### M3 · 共享检索与记忆证据（M3a 部分完成，2026-12-28）
+### M3 · 共享检索与记忆证据（M3a–M3e 部分完成，2026-12-28）
 
-M3a 已让核心提供统一 `put`，并把记忆消息证据、压缩 bookmark 原文镜像进共享 Store；TVR 召回在 live session 缺失时可按 claim support 从 Store 取证据，见 [0063-m3a-shared-evidence.md](0063-m3a-shared-evidence.md)。M3b 让 `context_restore` 在兼容 bookmark store 缺失时从共享 Store 恢复，并补了 memory phase 跨会话 TVR 测试，见 [0064-m3b-restore-fallback.md](0064-m3b-restore-fallback.md)。M3c 让 Store 支持列表/过滤，补 `ContextPipeline.search` 与 `context_search` 工具，见 [0065-m3c-unified-search.md](0065-m3c-unified-search.md)。M3d 增加 pre-step 预算账本并让 memory recall 按剩余预算裁剪，见 [0066-m3d-budget-ledger.md](0066-m3d-budget-ledger.md)。完整跨来源预算和压缩/记忆迁入 pipeline 仍未完成。
+M3a 已让核心提供统一 `put`，并把记忆消息证据、压缩 bookmark 原文镜像进共享 Store；TVR 召回在 live session 缺失时可按 claim support 从 Store 取证据，见 [0063-m3a-shared-evidence.md](0063-m3a-shared-evidence.md)。M3b 让 `context_restore` 在兼容 bookmark store 缺失时从共享 Store 恢复，并补了 memory phase 跨会话 TVR 测试，见 [0064-m3b-restore-fallback.md](0064-m3b-restore-fallback.md)。M3c 让 Store 支持列表/过滤，补 `ContextPipeline.search` 与 `context_search` 工具，见 [0065-m3c-unified-search.md](0065-m3c-unified-search.md)。M3d 增加 pre-step 预算账本并让 memory recall 按剩余预算裁剪，见 [0066-m3d-budget-ledger.md](0066-m3d-budget-ledger.md)。M3e 增加注入来源配额（`injectionQuotas`），merge 与账本都按来源类别裁决并记账，memory recall 改为按 memory 类别剩余预算裁剪，见 [0067-m3e-injection-quotas.md](0067-m3e-injection-quotas.md)。跨 history/tool/RAG 的预算统一、压缩/记忆迁入 pipeline 仍未完成。
 
 范围：
 

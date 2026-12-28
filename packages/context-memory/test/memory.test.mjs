@@ -841,6 +841,23 @@ test('memory:recall TVR phase reads raw evidence from live session snapshot even
   }
 })
 
+test('memory:recall phase respects a core injection quota for the memory category', async () => {
+  const core = createContextCore({ config: { injectionBudgetTokens: 3000, injectionQuotas: { memory: 1 } } })
+  const service = createMemoryService({ core, config: { recallerId: 'lexical-recall', recallBudgetTokens: 3000 } })
+  try {
+    service.remember({ text: '修复构建失败', kind: 'fact', state: 'observed' })
+    const payload = {
+      agent: { id: 's1', session: {} },
+      messages: [{ role: 'user', content: [{ type: 'text', text: '修复构建失败' }], source: { kind: 'user' } }],
+    }
+    const decision = { kind: 'enter', messages: payload.messages }
+    const out = await core.applyPreStep(payload, decision)
+    assert.equal(out.messages.length, 1)
+  } finally {
+    service.dispose()
+  }
+})
+
 test('memory evidence is mirrored to the shared Store and TVR can read it across sessions', async () => {
   const core = createContextCore({ config: { injectionBudgetTokens: 3000 } })
   const service = createMemoryService({

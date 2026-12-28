@@ -160,9 +160,33 @@ export function makeInjection(input: InjectionContribution): Injection {
 export interface MergeInjectionsOptions {
   /** null / undefined = unlimited. */
   readonly budgetTokens?: number | null
+  /** Per-source token quotas keyed by injection category; absent = unlimited. */
+  readonly quotas?: Readonly<Record<string, number>>
 }
 
-export type MergeDropReason = 'duplicate-slot' | 'budget' | 'invalid'
+export type MergeDropReason = 'duplicate-slot' | 'budget' | 'quota' | 'invalid'
+
+/**
+ * The budget category of an injection, derived from `source.kind`:
+ * `dsh-context-memory` -> `memory`, `dsh-context-compression` -> `compression`,
+ * `dsh-context-tool-output` -> `tool-output`. Other kinds are used verbatim.
+ */
+export function injectionCategoryOf(sourceKind: unknown): string {
+  const kind = typeof sourceKind === 'string' ? sourceKind : ''
+  if (kind === '') return 'unknown'
+  const prefix = 'dsh-context-'
+  return kind.startsWith(prefix) && kind.length > prefix.length ? kind.slice(prefix.length) : kind
+}
+
+function normalizedQuotas(input: Readonly<Record<string, number>> | undefined): Record<string, number> {
+  const quotas: Record<string, number> = {}
+  if (input === undefined || input === null || typeof input !== 'object') return quotas
+  for (const [category, value] of Object.entries(input)) {
+    if (category === '' || typeof value !== 'number' || !Number.isFinite(value) || value < 0) continue
+    quotas[category] = Math.floor(value)
+  }
+  return quotas
+}
 
 export interface MergedInjections {
   readonly ok: boolean
@@ -204,6 +228,8 @@ export function mergeInjections(inputs: readonly unknown[], options: MergeInject
   const kept: Injection[] = []
   let total = 0
   const budget = typeof options.budgetTokens === 'number' && Number.isFinite(options.budgetTokens) && options.budgetTokens >= 0 ? options.budgetTokens : null
+  const quotas = normalizedQuotas(options.quotas)
+  const byCategory: Record<string, number> = {}
   for (const { injection } of normalized) {
     if (seen.has(injection.slot)) {
       dropped.push({ slot: injection.slot, reason: 'duplicate-slot' })
@@ -214,7 +240,14 @@ export function mergeInjections(inputs: readonly unknown[], options: MergeInject
       dropped.push({ slot: injection.slot, reason: 'budget' })
       continue
     }
+    const category = injectionCategoryOf(injection.message.source.kind)
+    const quota = quotas[category]
+    if (quota !== undefined && (byCategory[category] ?? 0) + injection.tokens > quota) {
+      dropped.push({ slot: injection.slot, reason: 'quota' })
+      continue
+    }
     total += injection.tokens
+    byCategory[category] = (byCategory[category] ?? 0) + injection.tokens
     kept.push(injection)
   }
   return { ok: errors.length === 0, injections: kept, dropped, tokensEstimate: total, errors }

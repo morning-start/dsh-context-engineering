@@ -577,7 +577,7 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
           const item = await core.context.retrieve(memoryEvidenceId(targetSession, seq))
           return item?.content
         }
-        const remaining = context.budget?.remainingTokens()
+        const remaining = context.budget?.remainingTokens('memory')
         const recallBudget = remaining !== undefined
           ? Math.min(config.recallBudgetTokens, remaining)
           : config.recallBudgetTokens

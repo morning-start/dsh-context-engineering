@@ -9,6 +9,7 @@ import {
   contextModeLaunch,
   detectCompetingPlugins,
   estimateTokens,
+  injectionCategoryOf,
   lastUserText,
   makeInjection,
   mergeInjections,
@@ -191,6 +192,70 @@ test('phase budget ledger accounts for earlier phases and exposes remaining toke
   assert.equal(report.budget.usedTokens, 30)
   assert.equal(report.budget.remainingTokens, 20)
   assert.equal(report.budget.bySource.high, 30)
+})
+
+test('mergeInjections enforces per-category quotas after priority ordering', () => {
+  assert.equal(injectionCategoryOf('dsh-context-memory'), 'memory')
+  assert.equal(injectionCategoryOf('dsh-context-tool-output'), 'tool-output')
+  assert.equal(injectionCategoryOf('custom'), 'custom')
+  assert.equal(injectionCategoryOf(''), 'unknown')
+  const merged = mergeInjections(
+    [
+      makeInjection({ slot: 'memory:high', kind: 'dsh-context-memory', text: 'a', tokens: 20, priority: 20 }),
+      makeInjection({ slot: 'memory:low', kind: 'dsh-context-memory', text: 'b', tokens: 15, priority: 10 }),
+      makeInjection({ slot: 'compression', kind: 'dsh-context-compression', text: 'c', tokens: 60, priority: 5 }),
+    ],
+    { budgetTokens: 100, quotas: { memory: 30 } },
+  )
+  assert.deepEqual(merged.injections.map((injection) => injection.slot), ['memory:high', 'compression'])
+  assert.ok(merged.dropped.some((entry) => entry.slot === 'memory:low' && entry.reason === 'quota'))
+  assert.equal(merged.tokensEstimate, 80)
+})
+
+test('phase ledger tracks quota categories and reports them to later phases', async () => {
+  const core = createContextCore({ config: { injectionBudgetTokens: 100, injectionQuotas: { memory: 30 } } })
+  assert.equal(core.config.injectionQuotas.memory, 30)
+  const seen = []
+  core.registerPhase({
+    id: 'memory:recall',
+    order: 10,
+    run: (context) => {
+      seen.push(context.budget?.remainingTokens('memory'))
+      return {
+        injections: [
+          makeInjection({ slot: 'memory:a', kind: 'dsh-context-memory', text: 'a', tokens: 20, priority: 20 }),
+          makeInjection({ slot: 'memory:b', kind: 'dsh-context-memory', text: 'b', tokens: 15, priority: 10 }),
+        ],
+      }
+    },
+  })
+  core.registerPhase({
+    id: 'test:other',
+    order: 20,
+    run: (context) => {
+      seen.push([context.budget?.remainingTokens('memory'), context.budget?.remainingTokens('other')])
+      return {
+        injections: [makeInjection({ slot: 'other', kind: 'dsh-context-test', text: 'c', tokens: 60, priority: 5 })],
+      }
+    },
+  })
+  const report = await core.runPhases({
+    sessionId: 's1',
+    session: null,
+    payload: null,
+    claimed: null,
+    decisionMessages: [],
+    query: '',
+    usage: null,
+  })
+  assert.deepEqual(seen, [30, [10, 80]])
+  assert.deepEqual(report.injections.map((injection) => injection.slot), ['memory:a', 'other'])
+  assert.ok(report.dropped.some((entry) => entry.slot === 'memory:b' && entry.reason === 'quota'))
+  assert.equal(report.budget.byCategory.memory, 20)
+  assert.equal(report.budget.byCategory.test, 60)
+  assert.equal(report.budget.quotas.memory, 30)
+  assert.equal(report.budget.usedTokens, 80)
+  assert.equal(report.budget.remainingTokens, 20)
 })
 
 test('the registered plugin provides contextCore and hooks agent/pre-step', async () => {
