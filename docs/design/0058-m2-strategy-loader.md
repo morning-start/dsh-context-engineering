@@ -98,4 +98,4 @@ export const contextStrategyPackage = {
 - 示例包仅用于验证 loader/contract，不在当前设置页中展示；
 - 没有自动发现/安装；`strategyPackages` 需要显式配置；
 - M2 5 项中的“算法列表并保存配置”尚未完成，留到 M2b；
-- Provider 开启状态的 E2E 仍受既有 `scope.ctx.tools` 注入错误阻塞。
+- Provider 开启状态的 E2E 当时受 `scope.ctx.tools` 注入错误阻塞；后续已在 [0059](0059-m2b-settings-and-provider.md) 修复并验证。

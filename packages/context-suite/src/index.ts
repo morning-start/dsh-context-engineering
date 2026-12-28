@@ -215,6 +215,13 @@ const SETTING_PATCHES: Readonly<Record<string, SuiteSettingPatch>> = Object.free
       section(config, 'hook')['enabled'] = value
     },
   },
+  'toolOutput.contextStore': {
+    rowId: 'dsh-context-tool-output',
+    rowName: '@morning-start/dsh-context-tool-output',
+    apply: (config, value) => {
+      section(config, 'contextStore')['enabled'] = value
+    },
+  },
 })
 
 /** Whitelisted numeric row settings; values are range-checked before editRow. */
@@ -373,6 +380,36 @@ const CONFIG_PATCHES: Readonly<Record<string, SuiteConfigPatch>> = Object.freeze
     integer: true,
     apply: (config, value) => {
       section(config, 'contextMode')['readDenyBytes'] = value
+    },
+  },
+  'toolOutput.contextStoreMinChars': {
+    rowId: 'dsh-context-tool-output',
+    rowName: '@morning-start/dsh-context-tool-output',
+    min: 1,
+    max: 1_000_000,
+    integer: true,
+    apply: (config, value) => {
+      section(config, 'contextStore')['minChars'] = value
+    },
+  },
+  'toolOutput.contextStorePreviewChars': {
+    rowId: 'dsh-context-tool-output',
+    rowName: '@morning-start/dsh-context-tool-output',
+    min: 0,
+    max: 100_000,
+    integer: true,
+    apply: (config, value) => {
+      section(config, 'contextStore')['previewChars'] = value
+    },
+  },
+  'toolOutput.contextStoreMaxInlineTokens': {
+    rowId: 'dsh-context-tool-output',
+    rowName: '@morning-start/dsh-context-tool-output',
+    min: 1,
+    max: 100_000,
+    integer: true,
+    apply: (config, value) => {
+      section(config, 'contextStore')['maxInlineTokens'] = value
     },
   },
   'provider.idleMs': {
@@ -1275,6 +1312,18 @@ function collectDetails(ctx: DshPluginContext): Record<string, unknown> {
       }
   return {
     phases: core !== undefined ? core.listPhases().map((phase) => ({ id: phase.id, order: phase.order })) : [],
+    strategies: core !== undefined && typeof core.context?.listStrategies === 'function'
+      ? core.context.listStrategies().map((strategy) => ({
+          id: strategy.id,
+          version: strategy.version,
+          stage: strategy.stage,
+          title: strategy.title,
+          description: strategy.description ?? '',
+          deterministic: strategy.deterministic,
+          usesModel: strategy.usesModel,
+          ...(strategy.order !== undefined ? { order: strategy.order } : {}),
+        }))
+      : [],
     compression: readStatus(CONTEXT_COMPRESSION_SERVICE),
     memory: readStatus(CONTEXT_MEMORY_SERVICE),
     provider,
@@ -1286,7 +1335,7 @@ function recordOf(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
 }
 
-export type SuiteFeatureId = 'compression.auto' | 'memory.recall' | 'memory.extract' | 'toolOutput.hook'
+export type SuiteFeatureId = 'compression.auto' | 'memory.recall' | 'memory.extract' | 'toolOutput.hook' | 'toolOutput.contextStore'
 
 export interface SuiteFeatureSnapshot {
   readonly id: SuiteFeatureId
@@ -1307,6 +1356,7 @@ export function deriveSuiteFeatures(details: Record<string, unknown>): readonly 
     { id: 'memory.recall', enabled: memoryConfig['recallEnabled'] === true, available: memory !== null && memory !== undefined },
     { id: 'memory.extract', enabled: memoryConfig['extractOnTurnEnd'] === true, available: memory !== null && memory !== undefined },
     { id: 'toolOutput.hook', enabled: recordOf(toolConfig['hook'])['enabled'] === true, available: toolOutput !== null && toolOutput !== undefined },
+    { id: 'toolOutput.contextStore', enabled: recordOf(toolConfig['contextStore'])['enabled'] === true, available: toolOutput !== null && toolOutput !== undefined },
   ]
 }
 

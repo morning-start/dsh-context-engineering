@@ -83,6 +83,7 @@ window.__ModuleLoader__.load({
       memoryRecall: '记忆召回',
       memoryExtract: '回合结束提取记忆',
       toolOutputHook: '工具输出处理 Hook',
+      toolOutputContextStore: '工具输出入 Context Store',
       enabled: '已启用',
       disabled: '已停用',
       saving: '保存中…',
@@ -167,7 +168,10 @@ window.__ModuleLoader__.load({
       testing: '测试中…',
 contextReplaceTriggerBytes: 'Context Mode 替换阈值 (bytes)',
 contextReadDenyBytes: 'Context Mode 整文件读取拦截阈值 (bytes)',
-contextErrorPreviewChars: 'Context Mode 错误预览 (chars)',
+      contextErrorPreviewChars: 'Context Mode 错误预览 (chars)',
+      contextStoreMinChars: 'Context Store 最小字符数',
+      contextStorePreviewChars: 'Context Store 指针预览 (chars)',
+      contextStoreMaxInlineTokens: 'Context Store 指针预算 (tokens)',
       selectionSubtitle: '选择算法与工具 · 切换即自动保存，全局生效',
       settingsSubtitle: '全局配置 · 算法与工具选择在左侧「上下文工程」',
       restoreDefaults: '恢复默认设置',
@@ -292,6 +296,7 @@ contextErrorPreviewChars: 'Context Mode 错误预览 (chars)',
       memoryRecall: 'Memory recall',
       memoryExtract: 'Extract claims at turn end',
       toolOutputHook: 'Tool-output Hook',
+      toolOutputContextStore: 'Tool output into Context Store',
       enabled: 'Enabled',
       disabled: 'Disabled',
       saving: 'Saving…',
@@ -376,7 +381,10 @@ contextErrorPreviewChars: 'Context Mode 错误预览 (chars)',
       testing: 'Testing…',
 contextReplaceTriggerBytes: 'Context Mode replace threshold (bytes)',
 contextReadDenyBytes: 'Context Mode whole-file read deny threshold (bytes)',
-contextErrorPreviewChars: 'Context Mode error preview (chars)',
+      contextErrorPreviewChars: 'Context Mode error preview (chars)',
+      contextStoreMinChars: 'Context Store minimum chars',
+      contextStorePreviewChars: 'Context Store pointer preview (chars)',
+      contextStoreMaxInlineTokens: 'Context Store pointer budget (tokens)',
       selectionSubtitle: 'Choose algorithms and tools · auto-saved, applies globally',
       settingsSubtitle: 'Global configuration · choose algorithms and tools in Context Engineering on the left',
       restoreDefaults: 'Restore default settings',
@@ -1363,6 +1371,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
             { id: 'memory.recall', enabled: !!(memoryConfig && memoryConfig.recallEnabled === true), available: memory !== null },
             { id: 'memory.extract', enabled: !!(memoryConfig && memoryConfig.extractOnTurnEnd === true), available: memory !== null },
             { id: 'toolOutput.hook', enabled: !!(toolConfig && toolConfig.hook && toolConfig.hook.enabled === true), available: toolOutput !== null },
+            { id: 'toolOutput.contextStore', enabled: !!(toolConfig && toolConfig.contextStore && toolConfig.contextStore.enabled === true), available: toolOutput !== null },
           ]
       const featureEnabled = (id, fallback) => {
         const found = features.find((entry) => entry && entry.id === id)
@@ -1372,6 +1381,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
       const memoryRecallOn = featureEnabled('memory.recall', !!(memoryConfig && memoryConfig.recallEnabled === true))
       const memoryExtractOn = featureEnabled('memory.extract', !!(memoryConfig && memoryConfig.extractOnTurnEnd === true))
       const hookEnabledOn = featureEnabled('toolOutput.hook', !!(toolConfig && toolConfig.hook && toolConfig.hook.enabled === true))
+      const storeEnabledOn = featureEnabled('toolOutput.contextStore', !!(toolConfig && toolConfig.contextStore && toolConfig.contextStore.enabled === true))
 
       const setSetting = (setting, current) => {
         const value = current ? 'false' : 'true'
@@ -1384,6 +1394,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
       const compressionPolicy = compression && asRecord(compression.policy)
       const toolTruncate = toolConfig && asRecord(toolConfig.truncate)
       const toolContextMode = toolConfig && asRecord(toolConfig.contextMode)
+      const toolContextStore = toolConfig && asRecord(toolConfig.contextStore)
       const header = h(SurfaceHeader, {
         t,
         title: t('title'),
@@ -1706,6 +1717,14 @@ tags: ['综合召回', '链接传播', '可选向量'],
             onToggle: () => setSetting('toolOutput.hook', hookEnabledOn),
             t,
           }),
+          h(SettingRow, {
+            label: t('toolOutputContextStore'),
+            value: storeEnabledOn,
+            busy: busy === 'setting:toolOutput.contextStore',
+            disabled: busy !== null || toolOutput === null,
+            onToggle: () => setSetting('toolOutput.contextStore', storeEnabledOn),
+            t,
+          }),
           toolOutput === null
             ? h('div', { style: styles.muted }, t('notAvailable'))
             : h(React.Fragment, null,
@@ -1756,6 +1775,42 @@ tags: ['综合召回', '链接传播', '可选向量'],
                   busy: busy === 'config:toolOutput.contextErrorPreviewChars',
                   disabled: busy !== null,
                   onSave: (value) => saveConfig('toolOutput.contextErrorPreviewChars', value),
+                  t,
+                }),
+                h(NumberSetting, {
+                  label: t('contextStoreMinChars'),
+                  value: Number(toolContextStore && toolContextStore.minChars !== undefined ? toolContextStore.minChars : 4096),
+                  min: 1,
+                  max: 1000000,
+                  step: 1024,
+                  integer: true,
+                  busy: busy === 'config:toolOutput.contextStoreMinChars',
+                  disabled: busy !== null,
+                  onSave: (value) => saveConfig('toolOutput.contextStoreMinChars', value),
+                  t,
+                }),
+                h(NumberSetting, {
+                  label: t('contextStorePreviewChars'),
+                  value: Number(toolContextStore && toolContextStore.previewChars !== undefined ? toolContextStore.previewChars : 500),
+                  min: 0,
+                  max: 100000,
+                  step: 50,
+                  integer: true,
+                  busy: busy === 'config:toolOutput.contextStorePreviewChars',
+                  disabled: busy !== null,
+                  onSave: (value) => saveConfig('toolOutput.contextStorePreviewChars', value),
+                  t,
+                }),
+                h(NumberSetting, {
+                  label: t('contextStoreMaxInlineTokens'),
+                  value: Number(toolContextStore && toolContextStore.maxInlineTokens !== undefined ? toolContextStore.maxInlineTokens : 1200),
+                  min: 1,
+                  max: 100000,
+                  step: 100,
+                  integer: true,
+                  busy: busy === 'config:toolOutput.contextStoreMaxInlineTokens',
+                  disabled: busy !== null,
+                  onSave: (value) => saveConfig('toolOutput.contextStoreMaxInlineTokens', value),
                   t,
                 }),
                 h(NumberSetting, {

@@ -150,8 +150,8 @@ test('overview and session endpoints expose the unified read model', async () =>
   const overview = await call('GET', `${SUITE_API_PATH}/overview`)
   assert.equal(overview.res.statusCode, 200)
   assert.equal(overview.payload.ok, true)
-  assert.equal(overview.payload.features.length, 4)
-  assert.deepEqual(overview.payload.features.map((feature) => feature.id), ['compression.auto', 'memory.recall', 'memory.extract', 'toolOutput.hook'])
+  assert.equal(overview.payload.features.length, 5)
+  assert.deepEqual(overview.payload.features.map((feature) => feature.id), ['compression.auto', 'memory.recall', 'memory.extract', 'toolOutput.hook', 'toolOutput.contextStore'])
   assert.ok(overview.payload.features.every((feature) => typeof feature.enabled === 'boolean' && typeof feature.available === 'boolean'))
   assert.ok(overview.payload.generatedAt)
 
@@ -476,6 +476,20 @@ test('settings write and conflict disable update row config/disabled through the
   const unknownAlgorithm = await call('POST', `${SUITE_API_PATH}/algorithm-setting?kind=compression&id=not-real&field=keepRecent&value=1`)
   assert.equal(unknownAlgorithm.statusCode, 404)
   assert.equal(JSON.parse(unknownAlgorithm.body).error.code, 'suite/unknown-algorithm')
+
+  const contextStore = await call('POST', `${SUITE_API_PATH}/settings?setting=toolOutput.contextStore&value=true`)
+  assert.equal(contextStore.statusCode, 200)
+  assert.deepEqual(updates.at(-1), {
+    entryId: 'dsh-context-tool-output',
+    config: { contextStore: { enabled: true } },
+  })
+
+  const contextStoreMinChars = await call('POST', `${SUITE_API_PATH}/config?setting=toolOutput.contextStoreMinChars&value=2048`)
+  assert.equal(contextStoreMinChars.statusCode, 200)
+  assert.deepEqual(updates.at(-1), {
+    entryId: 'dsh-context-tool-output',
+    config: { contextStore: { minChars: 2048 } },
+  })
 })
 
 test('overview exposes algorithm descriptions and a provider catalog for sidebar selection', async () => {
@@ -486,6 +500,15 @@ test('overview exposes algorithm descriptions and a provider catalog for sidebar
   applyProvider(host.ctx, { autoStart: false, providers: ['codegraph'] })
   applyToolOutput(host.ctx, {})
   applySuite(host.ctx)
+  host.services.get('contextCore').context.registerStrategy({
+    id: 'suite-test-strategy',
+    version: 1,
+    stage: 'tool-output',
+    title: 'Suite test strategy',
+    deterministic: true,
+    usesModel: false,
+    plan: () => ({ ops: [] }),
+  })
   const handler = createSuiteStatusHandler(host.services.get(CONTEXT_SUITE_SERVICE), host.ctx)
   const res = { statusCode: 0, headers: {}, body: '', setHeader(name, value) { this.headers[name] = value }, end(body) { this.body = body } }
   await handler({ method: 'GET', url: `${SUITE_API_PATH}/overview` }, res)
@@ -493,6 +516,7 @@ test('overview exposes algorithm descriptions and a provider catalog for sidebar
 
   assert.equal(res.statusCode, 200)
   assert.ok(payload.details.compression.algorithms.length > 0)
+  assert.ok(payload.details.strategies.some((strategy) => strategy.id === 'suite-test-strategy' && strategy.stage === 'tool-output'))
   assert.ok(payload.details.compression.algorithms.every((algorithm) => typeof algorithm.description === 'string'))
   assert.ok(payload.details.compression.algorithms.some((algorithm) => algorithm.description.length > 0))
   assert.ok(payload.details.memory.algorithms.recallers.length > 0)

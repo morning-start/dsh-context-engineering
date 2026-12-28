@@ -4,7 +4,7 @@ DeepSeek Harness（DSH）的上下文工程套件。
 
 目标形态：**一个上下文工程框架：宿主无关的核心服务、可插拔策略/后端、一个可安装的 DSH adapter；当前仓库的 DSH bundle 是第一个发行入口。**
 
-当前阶段（2026-12-28）：**M1 已完成，M2a 已完成**——6 个 row 已接线；新增 `context-sdk` / `context-store`，工具输出可通过 opt-in `contextStore` 配置进入 Store → 策略 → Proposal → 预算/commit 链路，并可用 `context_retrieve` 取回原文；M2a 新增可发布 `context-sdk`、策略包加载器、示例策略包与 `strategyPackages` 配置。框架目标与后续计划见 [0056](docs/design/0056-context-engineering-framework.md)，M1 记录见 [0057](docs/design/0057-m1-context-pipeline.md)，M2a 记录见 [0058](docs/design/0058-m2-strategy-loader.md)。
+当前阶段（2026-12-28）：**M1、M2a 已完成，M2b 完成**——6 个 row 已接线；新增 `context-sdk` / `context-store`，工具输出可通过 opt-in `contextStore` 配置进入 Store → 策略 → Proposal → 预算/commit 链路，并可用 `context_retrieve` 取回原文；M2a 新增可发布 `context-sdk`、策略包加载器、示例策略包与 `strategyPackages` 配置；M2b 增加设置页 `contextStore` 控件、`details.strategies` 清单，并修复 provider 的 `tools` inject。框架目标与后续计划见 [0056](docs/design/0056-context-engineering-framework.md)，M1 记录见 [0057](docs/design/0057-m1-context-pipeline.md)，M2a 记录见 [0058](docs/design/0058-m2-strategy-loader.md)，M2b 记录见 [0059](docs/design/0059-m2b-settings-and-provider.md)。
 
 ## 设计原则
 
@@ -35,12 +35,12 @@ DeepSeek Harness（DSH）的上下文工程套件。
 | `@morning-start/dsh-context-provider-sdk` | `sdk/provider-sdk` | Provider manifest / scope×transport 规则 | 已完成（`private`，暂不单独发版） |
 | `@morning-start/dsh-context-tool-output-sdk` | `sdk/tool-output-sdk` | 工具输出拦截器单结果契约 + 校验 + 失败隔离运行包装 | 已完成（`private`，暂不单独发版） |
 
-详细决策见 [docs/design/0001-architecture.md](docs/design/0001-architecture.md)；框架目标、契约与迁移计划见 [docs/design/0056-context-engineering-framework.md](docs/design/0056-context-engineering-framework.md)；M1 实现记录见 [docs/design/0057-m1-context-pipeline.md](docs/design/0057-m1-context-pipeline.md)；M2a 实现记录见 [docs/design/0058-m2-strategy-loader.md](docs/design/0058-m2-strategy-loader.md)；SDK 边界见 [docs/design/0003-sdk-boundaries.md](docs/design/0003-sdk-boundaries.md)；三处 UI 管理设计见 [docs/design/0002-ui-management.md](docs/design/0002-ui-management.md)；UI 卡片化方向见 [docs/design/0004-ui-card-redesign-notes.md](docs/design/0004-ui-card-redesign-notes.md)；**最新 UI 职责划分（左侧选择 / 设置配置 / 会话运行详情）见 [docs/design/0005-ui-ia-role-split.md](docs/design/0005-ui-ia-role-split.md)**；视觉完成度见 [docs/design/0006-ui-visual-finish.md](docs/design/0006-ui-visual-finish.md)；**生命周期与推荐默认见 [docs/design/0007-algorithm-lifecycle.md](docs/design/0007-algorithm-lifecycle.md)**；样例迁移进度见 [docs/migration-status.md](docs/migration-status.md)。
+详细决策见 [docs/design/0001-architecture.md](docs/design/0001-architecture.md)；框架目标、契约与迁移计划见 [docs/design/0056-context-engineering-framework.md](docs/design/0056-context-engineering-framework.md)；M1 实现记录见 [docs/design/0057-m1-context-pipeline.md](docs/design/0057-m1-context-pipeline.md)；M2a 实现记录见 [docs/design/0058-m2-strategy-loader.md](docs/design/0058-m2-strategy-loader.md)；M2b 实现记录见 [docs/design/0059-m2b-settings-and-provider.md](docs/design/0059-m2b-settings-and-provider.md)；SDK 边界见 [docs/design/0003-sdk-boundaries.md](docs/design/0003-sdk-boundaries.md)；三处 UI 管理设计见 [docs/design/0002-ui-management.md](docs/design/0002-ui-management.md)；UI 卡片化方向见 [docs/design/0004-ui-card-redesign-notes.md](docs/design/0004-ui-card-redesign-notes.md)；**最新 UI 职责划分（左侧选择 / 设置配置 / 会话运行详情）见 [docs/design/0005-ui-ia-role-split.md](docs/design/0005-ui-ia-role-split.md)**；视觉完成度见 [docs/design/0006-ui-visual-finish.md](docs/design/0006-ui-visual-finish.md)；**生命周期与推荐默认见 [docs/design/0007-algorithm-lifecycle.md](docs/design/0007-algorithm-lifecycle.md)**；样例迁移进度见 [docs/migration-status.md](docs/migration-status.md)。
 
 ## 框架方向（2026-12-28）
 
 - 目标：核心提供服务、内置一批策略、社区按同一契约接入；重量级能力只做 adapter。
-- 当前状态：M1 已完成“工具输出 → Store → 策略 → Proposal → 预算/commit → 文本/指针 → `context_retrieve`”切片；M2a 已完成公开 `context-sdk`、策略包加载器与示例包；下一步 M2b 做设置页/通用策略列表与 Provider E2E。
+- 当前状态：M1 已完成“工具输出 → Store → 策略 → Proposal → 预算/commit → 文本/指针 → `context_retrieve`”切片；M2a 已完成公开 `context-sdk`、策略包加载器与示例包；M2b 已完成设置页 `contextStore` 控件、策略清单 API 和 Provider 注入修复；下一步 M2c 做通用策略 UI/按策略配置保存。
 - 不是重写现有算法：压缩、记忆、Provider、工具输出和 UI 都作为迁移资产保留。
 
 ## 命令

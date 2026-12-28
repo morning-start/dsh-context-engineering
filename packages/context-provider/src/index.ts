@@ -48,7 +48,10 @@ export * from './tool-visibility.js'
 export type { ProviderDirectSpec, ProviderPack } from '@morning-start/dsh-context-provider-sdk'
 
 export const name = 'dsh-context-provider'
-export const inject: readonly string[] = []
+// The provider summary reads the tools service and scopes per-agent tool
+// restrictions. Declaring it here lets Cordis resolve those accesses; without
+// it newer host builds reject `scope.ctx.tools` at runtime.
+export const inject: readonly string[] = ['tools']
 
 const DEFAULT_START_TIMEOUT_MS = 15_000
 
