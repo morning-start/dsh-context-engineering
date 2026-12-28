@@ -22,6 +22,9 @@ test('example package exposes a manifest and a strategy that redacts without dir
   assert.equal(op.item.content, 'token=[REDACTED] and secret=[REDACTED]')
   assert.deepEqual(op.item.derivedFrom, [input.id])
   assert.equal(op.item.id, `${input.id}:redacted`)
+  // context-store runs at order 10; redaction must happen before it so the
+  // pointer preview is produced from redacted content.
+  assert.ok(toolOutputSecretRedaction.order < 10)
 
   const custom = await toolOutputSecretRedaction.plan({
     stage: 'tool-output',

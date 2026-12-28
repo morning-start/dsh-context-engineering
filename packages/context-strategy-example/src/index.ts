@@ -11,7 +11,10 @@ export const toolOutputSecretRedaction: ContextStrategy = defineContextStrategy(
   description: 'Replace SECRET_* tokens in tool output with [REDACTED] while keeping the original in the Store.',
   deterministic: true,
   usesModel: false,
-  order: 20,
+  // Run before context-store (order 10) so the original tool output is
+  // redacted before the pointer preview is produced; the original stays
+  // recoverable in the Store.
+  order: 5,
   settings: {
     fields: {
       replacement: { type: 'string', description: 'Replacement token for SECRET_* values.', default: '[REDACTED]' },

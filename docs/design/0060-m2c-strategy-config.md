@@ -58,5 +58,5 @@ stage settings < strategySettingsById[strategy.id]
 ## 5. 未验证/未完成
 
 - 未在真实浏览器点击设置页新控件；
-- 额外尝试的 headless 策略 redaction smoke 没有从 pointer 预览确认 `***`，因此没有把该次 headless 作为策略生效证据；
+- 当时额外尝试的 headless 策略 redaction smoke 没有从 pointer 预览确认 `***`；后续 [0062](0062-m2-polish-strategy-order.md) 修正了示例策略顺序并确认 `***` 预览；
 - 未执行真实 npm publish；M2 的“可发布 SDK / 策略包外部安装”仍需发布和安装验证。
