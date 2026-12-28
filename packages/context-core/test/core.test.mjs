@@ -258,6 +258,36 @@ test('phase ledger tracks quota categories and reports them to later phases', as
   assert.equal(report.budget.remainingTokens, 20)
 })
 
+test('lastBudget exposes the latest pre-step budget snapshot per session', async () => {
+  const core = createContextCore({ config: { injectionBudgetTokens: 50, injectionQuotas: { memory: 30 } } })
+  core.registerPhase({
+    id: 'memory:recall',
+    order: 10,
+    run: () => ({
+      injections: [makeInjection({ slot: 'memory:recall', kind: 'dsh-context-memory', text: 'x', tokens: 10, priority: 20 })],
+    }),
+  })
+  const report = await core.runPhases({
+    sessionId: 's1',
+    session: null,
+    payload: null,
+    claimed: null,
+    decisionMessages: [],
+    query: '',
+    usage: null,
+  })
+  const last = core.lastBudget('s1')
+  assert.equal(last?.budget.limitTokens, 50)
+  assert.equal(last?.budget.usedTokens, 10)
+  assert.equal(last?.budget.remainingTokens, 40)
+  assert.equal(last?.budget.byCategory.memory, 10)
+  assert.equal(last?.budget.quotas.memory, 30)
+  assert.equal(typeof last?.at, 'number')
+  assert.equal(report.budget.usedTokens, 10)
+  assert.equal(core.lastBudget('other'), null)
+  assert.equal(core.lastBudget(''), null)
+})
+
 test('the registered plugin provides contextCore and hooks agent/pre-step', async () => {
   const listeners = new Map()
   const services = new Map()

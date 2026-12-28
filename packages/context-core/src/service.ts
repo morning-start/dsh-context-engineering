@@ -181,6 +181,8 @@ export interface ContextCore {
   applyPreStep(payload: unknown, decision: unknown): Promise<unknown>
   /** Last real usage observed for a session, when a pre-step carried one. */
   lastUsage(sessionId: string): { readonly at: number; readonly usage: UsageSnapshot } | null
+  /** Last pre-step budget snapshot observed for a session (M6a observation). */
+  lastBudget(sessionId: string): { readonly at: number; readonly budget: ContextBudgetSnapshot } | null
 }
 
 export interface CreateContextCoreOptions {
@@ -211,6 +213,8 @@ export function createContextCore(options: CreateContextCoreOptions = {}): Conte
   })
   const phases: { phase: PreStepPhase; sequence: number }[] = []
   const usageBySession = new Map<string, { readonly at: number; readonly usage: UsageSnapshot }>()
+  const budgetBySession = new Map<string, { readonly at: number; readonly budget: ContextBudgetSnapshot }>()
+  const now = options.now ?? (() => Date.now())
   let sequence = 0
 
   const listPhases = (): readonly PreStepPhase[] =>
@@ -271,19 +275,32 @@ export function createContextCore(options: CreateContextCoreOptions = {}): Conte
         quotas: config.injectionQuotas,
       })
       for (const issue of merged.errors) errors.push({ message: `${issue.path}: ${issue.message}` })
+      const snapshot = budget.snapshot()
+      if (context.sessionId !== '') {
+        budgetBySession.set(context.sessionId, { at: now(), budget: snapshot })
+        if (budgetBySession.size > 100) {
+          const oldest = budgetBySession.keys().next().value
+          if (oldest !== undefined) budgetBySession.delete(oldest)
+        }
+      }
       return {
         phasesRun,
         injections: merged.injections,
         dropped: merged.dropped,
         errors,
         tokensEstimate: merged.tokensEstimate,
-        budget: budget.snapshot(),
+        budget: snapshot,
       }
     },
 
     lastUsage(sessionId: string): { readonly at: number; readonly usage: UsageSnapshot } | null {
       if (sessionId === '') return null
       return usageBySession.get(sessionId) ?? null
+    },
+
+    lastBudget(sessionId: string): { readonly at: number; readonly budget: ContextBudgetSnapshot } | null {
+      if (sessionId === '') return null
+      return budgetBySession.get(sessionId) ?? null
     },
 
     async applyPreStep(payload: unknown, decision: unknown): Promise<unknown> {
@@ -300,7 +317,7 @@ export function createContextCore(options: CreateContextCoreOptions = {}): Conte
           usage = null
         }
         if (usage !== null) {
-          usageBySession.set(sessionId, { at: Date.now(), usage })
+          usageBySession.set(sessionId, { at: now(), usage })
           if (usageBySession.size > 100) {
             const oldest = usageBySession.keys().next().value
             if (oldest !== undefined) usageBySession.delete(oldest)

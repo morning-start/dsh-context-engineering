@@ -1312,6 +1312,24 @@ function createSuiteDetailPageHandler(): (req: HttpRequestLike, res: HttpRespons
   }
 }
 
+/** Recent strategy-pipeline traces, global (a trace carries no session id). */
+function recentTracesOf(core: ContextCore | undefined): readonly Record<string, unknown>[] {
+  if (core === undefined || typeof core.context?.traces !== 'function') return []
+  return core.context.traces({ limit: 10 }).map((trace) => ({
+    at: trace.at,
+    stage: trace.stage,
+    decision: trace.decision,
+    inputTokens: trace.inputTokens,
+    outputTokens: trace.outputTokens,
+    budgetTokens: trace.budgetTokens,
+    strategyIds: [...trace.strategyIds],
+    errors: trace.events
+      .filter((event) => event.type === 'strategy-error' || event.type === 'budget-reject')
+      .map((event) => (typeof event.message === 'string' && event.message !== '' ? event.message : event.type))
+      .slice(0, 5),
+  }))
+}
+
 /** Optional per-service detail. A missing row contributes null, never an error. */
 function collectDetails(ctx: DshPluginContext): Record<string, unknown> {
   const core = getService<ContextCore>(ctx, CONTEXT_CORE_SERVICE)
@@ -1337,6 +1355,13 @@ function collectDetails(ctx: DshPluginContext): Record<string, unknown> {
   return {
     phases: core !== undefined ? core.listPhases().map((phase) => ({ id: phase.id, order: phase.order })) : [],
     strategyPackages: core !== undefined ? [...core.config.strategyPackages] : [],
+    budgetConfig: core !== undefined
+      ? {
+          injectionBudgetTokens: core.config.injectionBudgetTokens,
+          injectionQuotas: { ...core.config.injectionQuotas },
+        }
+      : null,
+    traces: recentTracesOf(core),
     strategies: core !== undefined && typeof core.context?.listStrategies === 'function'
       ? core.context.listStrategies().map((strategy) => ({
           id: strategy.id,
@@ -1419,6 +1444,7 @@ export function buildSuiteSessionSnapshot(ctx: DshPluginContext, sessionId: stri
   const details = collectDetails(ctx)
   const core = getService<ContextCore>(ctx, CONTEXT_CORE_SERVICE)
   const usageRecord = core !== undefined && typeof core.lastUsage === 'function' ? core.lastUsage(sessionId) : null
+  const budgetRecord = core !== undefined && typeof core.lastBudget === 'function' ? core.lastBudget(sessionId) : null
   const compression = recordOf(details['compression'])
   const memory = recordOf(details['memory'])
   const provider = recordOf(details['provider'])
@@ -1481,6 +1507,12 @@ export function buildSuiteSessionSnapshot(ctx: DshPluginContext, sessionId: stri
     usage: usageRecord !== null && usageRecord !== undefined ? usageRecord.usage : null,
     usageAt: usageRecord !== null && usageRecord !== undefined ? usageRecord.at : null,
     usageUnavailable: usageRecord === null || usageRecord === undefined,
+    budget: budgetRecord !== null && budgetRecord !== undefined ? budgetRecord.budget : null,
+    budgetAt: budgetRecord !== null && budgetRecord !== undefined ? budgetRecord.at : null,
+    pipeline: {
+      global: true,
+      traces: recentTracesOf(core),
+    },
     compression: {
       available: details['compression'] !== null && details['compression'] !== undefined,
       algorithmId: typeof compression['algorithmId'] === 'string'
