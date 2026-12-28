@@ -197,7 +197,7 @@ DSH 是第一个 adapter；其他客户端通过 runtime 的 MCP server、CLI �
 
 ### M2 · 公开 SDK 与社区策略包（M2a/M2b/M2c 已完成代码，2026-12-28）
 
-M2a 已完成 `context-sdk` 可发布化、`context-strategy-loader`、示例策略包和 core 的 `strategyPackages` 接线，见 [0058-m2-strategy-loader.md](0058-m2-strategy-loader.md)。M2b 补了 `contextStore` 设置页、`details.strategies` 清单和 provider 的 `tools` inject，见 [0059-m2b-settings-and-provider.md](0059-m2b-settings-and-provider.md)。M2c 补了按策略保存 settings、设置页策略字段与 `strategyPackages` 配置入口，见 [0060-m2c-strategy-config.md](0060-m2c-strategy-config.md)。真实 npm publish/安装验证仍未完成。
+M2a 已完成 `context-sdk` 可发布化、`context-strategy-loader`、示例策略包和 core 的 `strategyPackages` 接线，见 [0058-m2-strategy-loader.md](0058-m2-strategy-loader.md)。M2b 补了 `contextStore` 设置页、`details.strategies` 清单和 provider 的 `tools` inject，见 [0059-m2b-settings-and-provider.md](0059-m2b-settings-and-provider.md)。M2c 补了按策略保存 settings、设置页策略字段与 `strategyPackages` 配置入口，见 [0060-m2c-strategy-config.md](0060-m2c-strategy-config.md)。M2d 用 tarball 完成了 SDK 外部安装验证，见 [0061-m2d-external-install.md](0061-m2d-external-install.md)；真实 npm publish 因仓库没有 GitHub remote/Trusted Publisher 目标而暂停。
 
 范围：
 

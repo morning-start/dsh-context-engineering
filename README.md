@@ -4,7 +4,7 @@ DeepSeek Harness（DSH）的上下文工程套件。
 
 目标形态：**一个上下文工程框架：宿主无关的核心服务、可插拔策略/后端、一个可安装的 DSH adapter；当前仓库的 DSH bundle 是第一个发行入口。**
 
-当前阶段（2026-12-28）：**M1、M2a、M2b、M2c 已完成**——6 个 row 已接线；新增 `context-sdk` / `context-store`，工具输出可通过 opt-in `contextStore` 配置进入 Store → 策略 → Proposal → 预算/commit 链路，并可用 `context_retrieve` 取回原文；M2a 新增可发布 `context-sdk`、策略包加载器、示例策略包与 `strategyPackages` 配置；M2b 增加设置页 `contextStore` 控件、`details.strategies` 清单，并修复 provider 的 `tools` inject；M2c 增加按策略 settings、设置页策略字段与 `strategyPackages` 配置入口。框架目标与后续计划见 [0056](docs/design/0056-context-engineering-framework.md)，M1 记录见 [0057](docs/design/0057-m1-context-pipeline.md)，M2a 记录见 [0058](docs/design/0058-m2-strategy-loader.md)，M2b 记录见 [0059](docs/design/0059-m2b-settings-and-provider.md)，M2c 记录见 [0060](docs/design/0060-m2c-strategy-config.md)。
+当前阶段（2026-12-28）：**M1、M2a、M2b、M2c 已完成；M2d 外部安装已验证，真实 npm 发布阻塞**——6 个 row 已接线；新增 `context-sdk` / `context-store`，工具输出可通过 opt-in `contextStore` 配置进入 Store → 策略 → Proposal → 预算/commit 链路，并可用 `context_retrieve` 取回原文；M2a 新增可发布 `context-sdk`、策略包加载器、示例策略包与 `strategyPackages` 配置；M2b 增加设置页 `contextStore` 控件、`details.strategies` 清单，并修复 provider 的 `tools` inject；M2c 增加按策略 settings、设置页策略字段与 `strategyPackages` 配置入口；M2d 用 tarball 安装 SDK 并跑通仓库外策略包，npm 发布因没有 GitHub remote/Trusted Publisher 目标而暂停。框架目标与后续计划见 [0056](docs/design/0056-context-engineering-framework.md)，M1 记录见 [0057](docs/design/0057-m1-context-pipeline.md)，M2a 记录见 [0058](docs/design/0058-m2-strategy-loader.md)，M2b 记录见 [0059](docs/design/0059-m2b-settings-and-provider.md)，M2c 记录见 [0060](docs/design/0060-m2c-strategy-config.md)，M2d 记录见 [0061](docs/design/0061-m2d-external-install.md)。
 
 ## 设计原则
 
@@ -30,7 +30,7 @@ DeepSeek Harness（DSH）的上下文工程套件。
 | `@morning-start/dsh-context-provider` | `packages/context-provider` | Provider 注册表 + 懒启动/空闲回收生命周期 | 已接线：MCP via `mcpClientHost`、skills（SKILL.md 目录/已存在技能名）via `skills`、内置 manifest 清单（opt-in）、首个 enter 模型步骤懒启动、拒绝步骤不启动、定时回收；direct runtime 核心已迁（validate/override/node entry/python launch/probe；driver 可用 config.direct override command/args；内置 4 个 stdio provider 的 direct 描述；context-mode 实现可在 Provider 详情选择：默认 context-mode@2.2.24（MCP）；Windows x64 / Linux x64 可选 context-moon 0.1.0（原生二进制，直接注册 9 个 ctx_* 工具））；tools.deny 对 ready provider/实例合并应用 tools.restrict（按生命周期更新；session-scoped provider 现按 session 独立实例 + 唯一 serverName，agent/disposed 释放，cwd 变化时重建实例，skills 使用 agent-scoped registry；project/global shared provider 也按 agent scoped skills 注册/释放；project-scoped provider 按归一化 projectRoot 独立实例 + 唯一 serverName；新增 per-agent tools.restrict：经 @deepseek-ai/dsh-scope createScope 隐藏其他 session 的 MCP 工具，并按 agent cwd/projectRoot 隐藏其他 project 的 MCP 工具，同时应用自身 manifest tools.deny）；bootstrap 核心已迁（codegraph/serena/cocoindex-code/sidegraph 固定命令单飞、needs-install、gated 启动；Provider 详情显示 bootstrap 状态/log，支持失败态重试与运行中取消（setup/install）；bootstrap ready TTL（10m）与 CodeGraph sync 刷新；bootstrap 根解析到最近 .git / Serena project.yml；needs-install 提供固定命令一键安装按钮（codegraph/graphify/uv），安装成功后给当前进程 PATH 前插 ~/.local/bin 与 ~/.cargo/bin；可持久化「总是自动安装」consent 并在后续 pre-step 自动装）；Provider 详情页已提供直连运行时设置（auto/node/python、解释器、Node 入口，保存前 probe，保存前后停止活动实例、下次 pre-step 重启），catalog 暴露 direct/directOverride |
 | `@morning-start/dsh-context-tool-output` | `packages/context-tool-output` | 工具输出拦截器管线 + 截断 + M1 Context Store 接入 | 已接线：`tools/post-execute` 钩子、截断 + 非文本块保留、Context Mode `ctx_index`/`ctx_search` 外置（可选）、Context Mode `tools/pre-execute` 整文件大读取拦截（readDenyBytes，默认 16 KiB，ranged/ctx_execute 建议）；Context Mode 会话 hooks：UserPromptSubmit prompt journal、SessionStart 首次 notice、compaction/end 后 SessionStart compact / ctx_resume fallback 并注入（hook runner 每次读取 provider 当前选择（context-mode 默认 / context-moon 可选））；`tools/result` observer 记录 results/errorResults（只读统计，不改结果）；运行时管线复用 tool-output SDK 契约；M1 新增 opt-in `contextStore`（默认关）：大输出入 Store 并替换为 `context_retrieve` 指针，旧截断/Context Mode 继续兜底 |
 | `@morning-start/dsh-context-compression-sdk` | `sdk/compression-sdk` | 压缩算法契约（含 `lifecycle`）+ `defineCompressionAlgorithm` + 校验 | 已完成（`private`，暂不单独发版） |
-| `@morning-start/dsh-context-sdk` | `sdk/context-sdk` | 统一 `ContextItem / Proposal / Budget / Trace / Store / Strategy` 契约 | M1 新增；M2a 改为可发布公开包（已 pack 验证，尚未 npm publish） |
+| `@morning-start/dsh-context-sdk` | `sdk/context-sdk` | 统一 `ContextItem / Proposal / Budget / Trace / Store / Strategy` 契约 | M1 新增；M2a 改为可发布公开包；M2d 已用 tarball 做外部安装验证；npm publish 因无 GitHub remote/Trusted Publisher 暂停 |
 | `@morning-start/dsh-context-memory-sdk` | `sdk/memory-sdk` | Claim / store 端口 / 提取器 / 召回器契约（含 `lifecycle`） | 已完成（`private`，暂不单独发版） |
 | `@morning-start/dsh-context-provider-sdk` | `sdk/provider-sdk` | Provider manifest / scope×transport 规则 | 已完成（`private`，暂不单独发版） |
 | `@morning-start/dsh-context-tool-output-sdk` | `sdk/tool-output-sdk` | 工具输出拦截器单结果契约 + 校验 + 失败隔离运行包装 | 已完成（`private`，暂不单独发版） |
@@ -40,7 +40,7 @@ DeepSeek Harness（DSH）的上下文工程套件。
 ## 框架方向（2026-12-28）
 
 - 目标：核心提供服务、内置一批策略、社区按同一契约接入；重量级能力只做 adapter。
-- 当前状态：M1 已完成“工具输出 → Store → 策略 → Proposal → 预算/commit → 文本/指针 → `context_retrieve`”切片；M2a 已完成公开 `context-sdk`、策略包加载器与示例包；M2b 已完成设置页 `contextStore` 控件、策略清单 API 和 Provider 注入修复；M2c 已完成按策略 settings、设置页策略字段和 `strategyPackages` 配置入口；下一步做真实 npm 发布/外部安装验证。
+- 当前状态：M1 已完成“工具输出 → Store → 策略 → Proposal → 预算/commit → 文本/指针 → `context_retrieve`”切片；M2a 已完成公开 `context-sdk`、策略包加载器与示例包；M2b 已完成设置页 `contextStore` 控件、策略清单 API 和 Provider 注入修复；M2c 已完成按策略 settings、设置页策略字段和 `strategyPackages` 配置入口；M2d 已完成 tarball 外部安装验证，真实 npm 发布等待 GitHub remote/Trusted Publisher。
 - 不是重写现有算法：压缩、记忆、Provider、工具输出和 UI 都作为迁移资产保留。
 
 ## 命令
@@ -91,4 +91,4 @@ dsh_project_check packages/context-suite
 
 ## 发布
 
-发布流程暂未配置；等 monorepo 的包图、版本策略和发布目标稳定后再补根级 workflow。当前开发期只装沙盒。**SDK 与内部实现包暂不单独发版**（`private: true`）；对外可发布目标只有 `@morning-start/dsh-context-suite`，且发布前需要先确定如何携带内部的私有依赖。
+发布流程暂未配置；仓库当前没有 GitHub remote，也没有 `.github/workflows`，因此首次发布无法配置 Trusted Publisher。`@morning-start/dsh-context-sdk` 已通过 tarball 外部安装验证，但尚未 npm publish；内部实现包仍为 `private: true`。bundle 的对外发布还需要先确定如何携带内部的私有依赖。

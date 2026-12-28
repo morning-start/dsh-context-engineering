@@ -1,7 +1,7 @@
 # 0060 · M2c：通用策略设置与示例参数
 
 - 日期：2026-12-28
-- 状态：M2c 已完成；真实 npm publish/安装仍未做
+- 状态：M2c 已完成；外部 tarball 安装见 [0061](0061-m2d-external-install.md)，真实 npm publish 阻塞
 - 范围：策略 settings schema 的配置保存与运行期合并、设置页策略列表/字段、`strategyPackages` 配置入口；不做策略选择页改造。
 
 ## 1. Core：按策略 settings
