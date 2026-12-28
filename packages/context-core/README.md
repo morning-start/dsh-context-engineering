@@ -8,6 +8,8 @@ Context Suite 的 row 1，提供 `contextCore` 服务：
 - single-writer 仲裁：`WriterRegistry`（每个会话一个压缩 writer、一个 memory writer）
 - 冲突插件清单：`detectCompetingPlugins`（`dsh-headroom`、`dsh-active-compression`、旧 `dsh-context-forge` / `dsh-context-enhance` 等）
 - 统一 `agent/pre-step` 管线：`registerPhase({ id, order, run })`，phase 返回 `{ injections }`，由 core 统一排序、预算、去重、插入。
+- Context 策略管线：`core.context.registerStrategy()` / `run()`；策略返回 `ContextProposal`，core 负责原文入 Store、proposal 校验、预算、commit 和 trace。
+- `context_retrieve` 工具：按稳定 id 读取 Store 中的原文；读取时校验当前 session scope。
 
 数据面插件（压缩、记忆）通过 `ctx.inject(['contextCore'], ...)` 或 `ctx.get('contextCore')` 拿到服务后 `registerPhase()`；不要自己再注册 `agent/pre-step` 写消息。
 

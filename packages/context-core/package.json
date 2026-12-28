@@ -24,6 +24,10 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --test test/*.test.mjs"
   },
+  "dependencies": {
+    "@morning-start/dsh-context-sdk": "workspace:^",
+    "@morning-start/dsh-context-store": "workspace:^"
+  },
   "devDependencies": {
     "typescript": "^7.1.2"
   }

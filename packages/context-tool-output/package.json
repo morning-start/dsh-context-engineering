@@ -26,6 +26,7 @@
   },
   "dependencies": {
     "@morning-start/dsh-context-core": "workspace:^",
+    "@morning-start/dsh-context-sdk": "workspace:^",
     "@morning-start/dsh-context-tool-output-sdk": "workspace:^"
   },
   "devDependencies": {

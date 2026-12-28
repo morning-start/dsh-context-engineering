@@ -17,6 +17,11 @@ import { createReadDenyHook, createToolPostExecuteHook, textContentOf } from './
 import { runContextModeHook } from './context-mode-hooks.js'
 import { createContextModeSessionHooks } from './session-hooks.js'
 import { createToolOutputService, CONTEXT_TOOL_OUTPUT_SERVICE } from './service.js'
+import {
+  createToolOutputContextStrategy,
+  TOOL_OUTPUT_CONTEXT_STAGE,
+  TOOL_OUTPUT_CONTEXT_STRATEGY_ID,
+} from './context-strategy.js'
 
 export * from './context-mode.js'
 export * from './context-mode-hooks.js'
@@ -25,9 +30,10 @@ export * from './hook.js'
 export * from './truncate.js'
 export * from './pipeline.js'
 export * from './service.js'
+export * from './context-strategy.js'
 
 export const name = 'dsh-context-tool-output'
-export const inject: readonly string[] = []
+export const inject: readonly string[] = ['contextCore']
 
 function warn(ctx: DshPluginContext, message: string): void {
   try {
@@ -39,8 +45,28 @@ function warn(ctx: DshPluginContext, message: string): void {
 
 export function apply(ctx: DshPluginContext, config?: unknown): void {
   try {
-    const service = createToolOutputService(config !== undefined ? { config } : {})
+    const core = getService<ContextCore>(ctx, 'contextCore')
+    const service = createToolOutputService({
+      ...(config !== undefined ? { config } : {}),
+      ...(core?.context !== undefined ? { contextPipeline: core.context } : {}),
+    })
     provideService(ctx, CONTEXT_TOOL_OUTPUT_SERVICE, service)
+    if (core !== undefined && service.config.contextStore.enabled) {
+      const registerStrategy = (): (() => void) => {
+        if (core.context.listStrategies(TOOL_OUTPUT_CONTEXT_STAGE).some((strategy) => strategy.id === TOOL_OUTPUT_CONTEXT_STRATEGY_ID)) {
+          return () => undefined
+        }
+        return core.context.registerStrategy(createToolOutputContextStrategy({
+          minChars: service.config.contextStore.minChars,
+          previewChars: service.config.contextStore.previewChars,
+        }))
+      }
+      if (typeof ctx.effect === 'function') {
+        ctx.effect(registerStrategy, 'context-tool-output: context store strategy')
+      } else {
+        registerStrategy()
+      }
+    }
     const contextMode = service.config.contextMode
     if (contextMode.enabled) {
       let contextModeTools: ToolExecutorLike | undefined
@@ -127,7 +153,6 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
           registerSessionEvents()
         }
       }
-      const core = getService<ContextCore>(ctx, 'contextCore')
       if (core !== undefined && typeof core.registerPhase === 'function') {
         const registerSessionPhase = (): (() => void) => core.registerPhase({
           id: 'context-tool-output:context-mode-session',

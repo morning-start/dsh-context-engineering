@@ -8,6 +8,8 @@
  * Other rows depend on the `contextCore` service this module provides.
  */
 import { createContextCore, CONTEXT_CORE_SERVICE, type CoreConfig, type ContextCore } from './service.js'
+import { createContextRetrieveTool } from './retrieve-tool.js'
+import { defaultContextStorePath, FileContextStore } from '@morning-start/dsh-context-store'
 import {
   errorMessage,
   getService,
@@ -22,6 +24,8 @@ export * from './model.js'
 export * from './writers.js'
 export * from './conflicts.js'
 export * from './context-mode.js'
+export * from './context-pipeline.js'
+export * from './retrieve-tool.js'
 export * from './types.js'
 export * from './service.js'
 
@@ -30,6 +34,10 @@ export const inject: readonly string[] = []
 
 interface TokenMeterLike {
   contextPressure?(session: unknown): unknown
+}
+
+interface ToolRegistryLike {
+  register?(tool: unknown): unknown
 }
 
 /** Read real usage from the host token meter; null when unavailable (never guess). */
@@ -54,8 +62,36 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
   const core: ContextCore = createContextCore({
     ...(config !== undefined ? { config } : {}),
     readUsage: (payload) => readUsageFromHost(ctx, payload),
+    store: new FileContextStore({ root: defaultContextStorePath() }),
   })
   provideService(ctx, CONTEXT_CORE_SERVICE, core)
+  const tools = getService<ToolRegistryLike>(ctx, 'tools')
+  const mountRetrieve = (target: DshPluginContext): void => {
+    const registry = getService<ToolRegistryLike>(target, 'tools') ?? tools
+    if (registry === undefined || typeof registry.register !== 'function') return
+    try {
+      registry.register(createContextRetrieveTool(core.context))
+    } catch (error) {
+      try {
+        ctx.logger?.warn?.(`[dsh-context-core] could not register context_retrieve: ${errorMessage(error)}`)
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+  if (typeof ctx.inject === 'function') {
+    try {
+      ctx.inject(['tools'], (target) => mountRetrieve(target))
+    } catch (error) {
+      try {
+        ctx.logger?.warn?.(`[dsh-context-core] could not wait for tools service: ${errorMessage(error)}`)
+      } catch {
+        /* ignore */
+      }
+    }
+  } else {
+    mountRetrieve(ctx)
+  }
   if (typeof ctx.on === 'function') {
     try {
       ctx.on('agent/pre-step', async (payload: unknown, next: unknown) => {

@@ -181,6 +181,18 @@ test('the registered plugin provides contextCore and hooks agent/pre-step', asyn
   assert.equal(out.messages[1].source.kind, 'dsh-context-test')
 })
 
+test('the core plugin registers context_retrieve when a tools registry is available', () => {
+  const services = new Map()
+  const registered = []
+  services.set('tools', { register: (tool) => { registered.push(tool); return () => undefined } })
+  const ctx = {
+    provide: (name, value) => services.set(name, value),
+    get: (name) => services.get(name),
+  }
+  apply(ctx, {})
+  assert.equal(registered[0].name, 'context_retrieve')
+})
+
 test('host model port follows the default selection and concatenates text deltas', async () => {
   const calls = []
   const services = new Map([

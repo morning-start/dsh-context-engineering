@@ -7,6 +7,9 @@ import {
   type MergeDropReason,
 } from './injection.js'
 import { WriterRegistry } from './writers.js'
+import type { ContextStorePort } from '@morning-start/dsh-context-sdk'
+import { InMemoryContextStore } from '@morning-start/dsh-context-store'
+import { createContextPipeline, type ContextPipeline } from './context-pipeline.js'
 import {
   agentSessionOf,
   errorMessage,
@@ -75,6 +78,7 @@ export interface ContextCore {
   readonly version: string
   readonly config: CoreConfig
   readonly writers: WriterRegistry
+  readonly context: ContextPipeline
   registerPhase(phase: PreStepPhase): () => void
   listPhases(): readonly PreStepPhase[]
   runPhases(context: Omit<PreStepRunContext, 'core' | 'budgetTokens'> & { readonly budgetTokens?: number }): Promise<PhaseReport>
@@ -87,6 +91,9 @@ export interface ContextCore {
 export interface CreateContextCoreOptions {
   readonly config?: unknown
   readonly readUsage?: (payload: unknown) => UsageSnapshot | null
+  readonly store?: ContextStorePort
+  readonly pipeline?: ContextPipeline
+  readonly now?: () => number
 }
 
 function isDecisionEnter(value: unknown): value is PreStepDecision & { messages: readonly unknown[] } {
@@ -102,6 +109,10 @@ function arrayOrNull(value: unknown): readonly unknown[] | null {
 export function createContextCore(options: CreateContextCoreOptions = {}): ContextCore {
   const config = readCoreConfig(options.config)
   const writers = new WriterRegistry()
+  const context = options.pipeline ?? createContextPipeline({
+    store: options.store ?? new InMemoryContextStore(),
+    ...(options.now !== undefined ? { now: options.now } : {}),
+  })
   const phases: { phase: PreStepPhase; sequence: number }[] = []
   const usageBySession = new Map<string, { readonly at: number; readonly usage: UsageSnapshot }>()
   let sequence = 0
@@ -116,6 +127,7 @@ export function createContextCore(options: CreateContextCoreOptions = {}): Conte
     version: CORE_VERSION,
     config,
     writers,
+    context,
 
     registerPhase(phase: PreStepPhase): () => void {
       if (typeof phase?.id !== 'string' || phase.id.trim() === '') throw new Error('phase id must be a non-empty string')

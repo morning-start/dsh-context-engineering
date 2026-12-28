@@ -183,6 +183,13 @@ importers:
         version: 7.1.2
 
   packages/context-core:
+    dependencies:
+      '@morning-start/dsh-context-sdk':
+        specifier: workspace:^
+        version: link:../../sdk/context-sdk
+      '@morning-start/dsh-context-store':
+        specifier: workspace:^
+        version: link:../context-store
     devDependencies:
       typescript:
         specifier: ^7.1.2
@@ -223,6 +230,19 @@ importers:
         specifier: ^7.1.2
         version: 7.1.2
 
+  packages/context-store:
+    dependencies:
+      '@morning-start/dsh-context-sdk':
+        specifier: workspace:^
+        version: link:../../sdk/context-sdk
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+
   packages/context-suite:
     dependencies:
       '@morning-start/dsh-context-compression':
@@ -253,6 +273,9 @@ importers:
       '@morning-start/dsh-context-core':
         specifier: workspace:^
         version: link:../context-core
+      '@morning-start/dsh-context-sdk':
+        specifier: workspace:^
+        version: link:../../sdk/context-sdk
       '@morning-start/dsh-context-tool-output-sdk':
         specifier: workspace:^
         version: link:../../sdk/tool-output-sdk
@@ -265,6 +288,12 @@ importers:
         version: 7.1.2
 
   sdk/compression-sdk:
+    devDependencies:
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+
+  sdk/context-sdk:
     devDependencies:
       typescript:
         specifier: ^7.1.2

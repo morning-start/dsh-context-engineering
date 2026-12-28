@@ -1,7 +1,7 @@
 # 0001 · Context Suite 架构基线
 
 - 日期：2026-12-26
-- 状态：已接受
+- 状态：已接受；目标范围与非目标已部分被 [0056](0056-context-engineering-framework.md) 修订
 - 范围：`dsh-context-suite` 仓库；替代“两个独立项目各自安装”的长期形态，但保留既有包名与边界。
 
 ## 决策
@@ -68,8 +68,15 @@ SDK 不依赖 engine，也不互相硬依赖。
 - 第一阶段不实现 Rust / MoonBit；
 - 不把 Provider 生命周期搬进压缩/记忆引擎；
 - 不引入第二个 claim store 或一般 memory provider；
-- 不复制 Headroom 的 proxy / Persistent Memory；
+- 不复制 Headroom 的 proxy / Persistent Memory；**0056 修订**：不复制其实现，但允许将其作为可选 backend/transport 接入；
 - 不发布“每模块一个 SDK”。
+
+## 后续修订（2026-12-28）
+
+- [0056](0056-context-engineering-framework.md) 将目标从“DSH 上下文插件套件”扩展为“上下文工程框架 + DSH 适配器”：核心与 DSH 解耦，新增共享 Context Store、统一预算和公开 `context-sdk`。
+- 本文的“一个安装入口”仍是当前发行形态；框架核心不再依赖 DSH，DSH bundle 是第一个 adapter，不是核心本体。
+- 本文“不把 Provider 生命周期搬进压缩/记忆引擎”“不发布每模块一个 SDK”等边界继续有效；与 0056 冲突的范围以 0056 为准。
+- `context-core`、压缩/记忆/Provider/工具输出的现有实现是迁移资产，不要求在架构调整时重写算法。
 
 ## v0 实现状态（2026-12-26）
 
