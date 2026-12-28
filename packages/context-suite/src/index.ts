@@ -502,6 +502,16 @@ const STRING_PATCHES: Readonly<Record<string, SuiteStringPatch>> = Object.freeze
       section(config, 'truncate')['mode'] = value
     },
   },
+  'core.strategyPackages': {
+    rowId: 'dsh-context-core',
+    rowName: '@morning-start/dsh-context-core',
+    apply: (config, value) => {
+      config['strategyPackages'] = value
+        .split(/[\n,]/)
+        .map((entry) => entry.trim())
+        .filter((entry) => entry !== '')
+    },
+  },
 })
 
 function findRowEntry(loader: LoaderLike, rowId: string, rowName: string): LoaderEntryLike | undefined {
@@ -518,12 +528,12 @@ function loaderUnavailable(res: HttpResponseLike): void {
   sendJson(res, 503, { ok: false, error: { code: 'suite/loader-unavailable', message: 'host loader is unavailable' } })
 }
 
-type AlgorithmSettingKind = 'compression' | 'recaller' | 'extractor'
+type AlgorithmSettingKind = 'compression' | 'recaller' | 'extractor' | 'strategy'
 
 interface AlgorithmSettingTarget {
   readonly rowId: string
   readonly rowName: string
-  readonly configKey: 'algorithmSettingsById' | 'recallerSettingsById' | 'extractorSettingsById'
+  readonly configKey: 'algorithmSettingsById' | 'recallerSettingsById' | 'extractorSettingsById' | 'strategySettingsById'
 }
 
 const ALGORITHM_SETTING_TARGETS: Readonly<Record<AlgorithmSettingKind, AlgorithmSettingTarget>> = Object.freeze({
@@ -542,9 +552,18 @@ const ALGORITHM_SETTING_TARGETS: Readonly<Record<AlgorithmSettingKind, Algorithm
     rowName: '@morning-start/dsh-context-memory',
     configKey: 'extractorSettingsById',
   },
+  strategy: {
+    rowId: 'dsh-context-core',
+    rowName: '@morning-start/dsh-context-core',
+    configKey: 'strategySettingsById',
+  },
 })
 
 function algorithmDescriptorOf(details: Record<string, unknown>, kind: AlgorithmSettingKind, id: string): Record<string, unknown> | undefined {
+  if (kind === 'strategy') {
+    const strategies = details['strategies']
+    return Array.isArray(strategies) ? strategies.map(recordOf).find((entry) => entry['id'] === id) : undefined
+  }
   const compression = recordOf(details['compression'])
   const memory = recordOf(details['memory'])
   const memoryAlgorithms = recordOf(memory['algorithms'])
@@ -644,7 +663,12 @@ async function handleWriteRequest(
       const rawText = url.searchParams.get('value')
       const value = rawText !== null ? rawText.trim() : ''
       const kebab = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
-      if (setting === 'memory.scopeKey') {
+      if (setting === 'core.strategyPackages') {
+        if (value.length > 4000) {
+          sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: 'value must be at most 4000 characters' } })
+          return
+        }
+      } else if (setting === 'memory.scopeKey') {
         if (value === '' || value.length > 160 || /\s/.test(value)) {
           sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: 'value must be a non-empty scope key without spaces' } })
           return
@@ -1312,6 +1336,7 @@ function collectDetails(ctx: DshPluginContext): Record<string, unknown> {
       }
   return {
     phases: core !== undefined ? core.listPhases().map((phase) => ({ id: phase.id, order: phase.order })) : [],
+    strategyPackages: core !== undefined ? [...core.config.strategyPackages] : [],
     strategies: core !== undefined && typeof core.context?.listStrategies === 'function'
       ? core.context.listStrategies().map((strategy) => ({
           id: strategy.id,
@@ -1322,6 +1347,8 @@ function collectDetails(ctx: DshPluginContext): Record<string, unknown> {
           deterministic: strategy.deterministic,
           usesModel: strategy.usesModel,
           ...(strategy.order !== undefined ? { order: strategy.order } : {}),
+          settings: strategy.settings ?? { fields: {} },
+          settingsValues: core.config.strategySettingsById?.[strategy.id] ?? {},
         }))
       : [],
     compression: readStatus(CONTEXT_COMPRESSION_SERVICE),

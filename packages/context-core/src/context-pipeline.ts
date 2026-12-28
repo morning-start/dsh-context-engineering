@@ -24,6 +24,7 @@ export interface ContextPipelineOptions {
   readonly store: ContextStorePort
   readonly now?: () => number
   readonly maxTraces?: number
+  readonly strategySettingsById?: Readonly<Record<string, Readonly<Record<string, unknown>>>>
 }
 
 export interface ContextPipeline {
@@ -119,6 +120,7 @@ export function createContextPipeline(options: ContextPipelineOptions): ContextP
     ? Math.floor(options.maxTraces)
     : 200
   const registered: RegisteredStrategy[] = []
+  const strategySettingsById = options.strategySettingsById ?? {}
   const traces: ContextTrace[] = []
   let strategySequence = 0
   let traceSequence = 0
@@ -227,7 +229,13 @@ export function createContextPipeline(options: ContextPipelineOptions): ContextP
           {
             stage,
             item: items[0] as ContextItem,
-            ...(input.settings !== undefined ? { settings: input.settings } : {}),
+            ...(() => {
+              const settings = {
+                ...(input.settings ?? {}),
+                ...(strategySettingsById[strategy.id] ?? {}),
+              }
+              return Object.keys(settings).length > 0 ? { settings } : {}
+            })(),
             budget,
           },
           { now, store: options.store },

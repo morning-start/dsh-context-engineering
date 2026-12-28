@@ -129,3 +129,33 @@ test('context-core exposes the pipeline and accepts an injected store', async ()
   assert.equal(result.trace.at, 7)
   assert.equal((await core.context.retrieve(original.id)).content, original.content)
 })
+
+test('strategy-specific settings override stage settings for that strategy only', async () => {
+  const store = new InMemoryContextStore()
+  const pipeline = createContextPipeline({
+    store,
+    strategySettingsById: {
+      'label-strategy': { label: 'specific' },
+    },
+  })
+  pipeline.registerStrategy({
+    id: 'label-strategy',
+    version: 1,
+    stage: 'tool-output',
+    title: 'Label',
+    deterministic: true,
+    usesModel: false,
+    plan(input) {
+      const item = { ...input.item, id: `${input.item.id}:label`, content: String(input.settings?.label ?? 'none'), tokens: 1 }
+      return { ops: [{ type: 'replace', itemId: input.item.id, item }] }
+    },
+  })
+  const result = await pipeline.run({
+    stage: 'tool-output',
+    item: original,
+    settings: { label: 'stage' },
+    budget: { limitTokens: 100 },
+  })
+  assert.equal(result.changed, true)
+  assert.equal(result.items[0].content, 'specific')
+})

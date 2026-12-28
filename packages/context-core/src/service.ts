@@ -29,6 +29,7 @@ export const DEFAULT_INJECTION_BUDGET_TOKENS = 4000
 export interface CoreConfig {
   readonly injectionBudgetTokens: number
   readonly strategyPackages: readonly string[]
+  readonly strategySettingsById: Readonly<Record<string, Readonly<Record<string, unknown>>>>
 }
 
 export function readCoreConfig(input: unknown): CoreConfig {
@@ -37,9 +38,19 @@ export function readCoreConfig(input: unknown): CoreConfig {
   const strategyPackages = Array.isArray(rawPackages)
     ? rawPackages.filter((entry): entry is string => typeof entry === 'string' && entry.trim() !== '')
     : []
+  const rawStrategySettings = raw['strategySettingsById']
+  const strategySettingsById: Record<string, Readonly<Record<string, unknown>>> = {}
+  if (rawStrategySettings !== null && typeof rawStrategySettings === 'object' && !Array.isArray(rawStrategySettings)) {
+    for (const [id, value] of Object.entries(rawStrategySettings)) {
+      if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+        strategySettingsById[id] = { ...(value as Record<string, unknown>) }
+      }
+    }
+  }
   return {
     injectionBudgetTokens: Math.floor(positiveNumberOr(raw['injectionBudgetTokens'], DEFAULT_INJECTION_BUDGET_TOKENS)),
     strategyPackages,
+    strategySettingsById,
   }
 }
 
@@ -118,6 +129,7 @@ export function createContextCore(options: CreateContextCoreOptions = {}): Conte
   const context = options.pipeline ?? createContextPipeline({
     store: options.store ?? new InMemoryContextStore(),
     ...(options.now !== undefined ? { now: options.now } : {}),
+    strategySettingsById: config.strategySettingsById,
   })
   const phases: { phase: PreStepPhase; sequence: number }[] = []
   const usageBySession = new Map<string, { readonly at: number; readonly usage: UsageSnapshot }>()

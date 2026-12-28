@@ -12,9 +12,17 @@ export const toolOutputSecretRedaction: ContextStrategy = defineContextStrategy(
   deterministic: true,
   usesModel: false,
   order: 20,
+  settings: {
+    fields: {
+      replacement: { type: 'string', description: 'Replacement token for SECRET_* values.', default: '[REDACTED]' },
+    },
+  },
   plan(input) {
     if (input.item.kind !== 'tool-output' && input.item.kind !== 'pointer') return { ops: [] }
-    const content = input.item.content.replace(SECRET, '[REDACTED]')
+    const replacement = typeof input.settings?.['replacement'] === 'string' && input.settings['replacement'] !== ''
+      ? input.settings['replacement']
+      : '[REDACTED]'
+    const content = input.item.content.replace(SECRET, replacement)
     if (content === input.item.content) return { ops: [] }
     const item: ContextItem = {
       ...input.item,

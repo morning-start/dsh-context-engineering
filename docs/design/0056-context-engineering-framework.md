@@ -195,9 +195,9 @@ DSH 是第一个 adapter；其他客户端通过 runtime 的 MCP server、CLI �
 - 有一个真实策略返回 proposal，核心完成预算裁决和 commit；
 - 该链路有 trace；旧测试不回归；不引入第二个 writer。
 
-### M2 · 公开 SDK 与社区策略包（M2a/M2b 部分完成，2026-12-28）
+### M2 · 公开 SDK 与社区策略包（M2a/M2b/M2c 已完成代码，2026-12-28）
 
-M2a 已完成 `context-sdk` 可发布化、`context-strategy-loader`、示例策略包和 core 的 `strategyPackages` 接线，见 [0058-m2-strategy-loader.md](0058-m2-strategy-loader.md)。M2b 补了 `contextStore` 设置页、`details.strategies` 只读列表和 provider 的 `tools` inject，见 [0059-m2b-settings-and-provider.md](0059-m2b-settings-and-provider.md)。通用策略 UI/配置保存、策略包安装入口和实际 npm publish 仍未完成。
+M2a 已完成 `context-sdk` 可发布化、`context-strategy-loader`、示例策略包和 core 的 `strategyPackages` 接线，见 [0058-m2-strategy-loader.md](0058-m2-strategy-loader.md)。M2b 补了 `contextStore` 设置页、`details.strategies` 清单和 provider 的 `tools` inject，见 [0059-m2b-settings-and-provider.md](0059-m2b-settings-and-provider.md)。M2c 补了按策略保存 settings、设置页策略字段与 `strategyPackages` 配置入口，见 [0060-m2c-strategy-config.md](0060-m2c-strategy-config.md)。真实 npm publish/安装验证仍未完成。
 
 范围：
 

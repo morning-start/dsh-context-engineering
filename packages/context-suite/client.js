@@ -84,6 +84,10 @@ window.__ModuleLoader__.load({
       memoryExtract: '回合结束提取记忆',
       toolOutputHook: '工具输出处理 Hook',
       toolOutputContextStore: '工具输出入 Context Store',
+      frameworkStrategies: '框架策略',
+      frameworkStrategiesHint: '已加载的社区策略，按 stage 自动运行；参数保存到 context-core。',
+      strategyPackages: '策略包路径（逗号/换行分隔）',
+      strategyNoSettings: '这个策略没有可调参数。',
       enabled: '已启用',
       disabled: '已停用',
       saving: '保存中…',
@@ -297,6 +301,10 @@ contextReadDenyBytes: 'Context Mode 整文件读取拦截阈值 (bytes)',
       memoryExtract: 'Extract claims at turn end',
       toolOutputHook: 'Tool-output Hook',
       toolOutputContextStore: 'Tool output into Context Store',
+      frameworkStrategies: 'Framework strategies',
+      frameworkStrategiesHint: 'Loaded community strategies run by stage; settings are stored in context-core.',
+      strategyPackages: 'Strategy package paths (comma/newline separated)',
+      strategyNoSettings: 'This strategy has no configurable settings.',
       enabled: 'Enabled',
       disabled: 'Disabled',
       saving: 'Saving…',
@@ -975,13 +983,13 @@ tags: ['综合召回', '链接传播', '可选向量'],
       )
     }
 
-    function TextSetting({ label, value, maxLength, busy, disabled, onSave, t, allowEmpty = false }) {
+    function TextSetting({ label, value, maxLength, busy, disabled, onSave, t, allowEmpty = false, allowWhitespace = false }) {
       const [draft, setDraft] = useState(value ?? '')
       useEffect(() => {
         setDraft(value ?? '')
       }, [value])
       const trimmed = draft.trim()
-      const valid = (allowEmpty || trimmed !== '') && !/\s/.test(trimmed) && trimmed.length <= maxLength
+      const valid = (allowEmpty || trimmed !== '') && (allowWhitespace || !/\s/.test(trimmed)) && trimmed.length <= maxLength
       return h('div', { style: styles.settingRow },
         h('div', { style: { minWidth: '96px', flex: '1 1 96px' } },
           h('div', null, label),
@@ -1390,11 +1398,83 @@ tags: ['综合召回', '链接传播', '可选向量'],
       const saveConfig = (setting, value) => {
         void mutate(`config:${setting}`, `/context-suite/api/config?setting=${encodeURIComponent(setting)}&value=${encodeURIComponent(String(value))}`)
       }
+      const saveStrategySetting = (strategyId, field, value) => {
+        void mutate(`strategy:${strategyId}:${field}`, `/context-suite/api/algorithm-setting?kind=strategy&id=${encodeURIComponent(strategyId)}&field=${encodeURIComponent(field)}&value=${encodeURIComponent(String(value))}`)
+      }
 
       const compressionPolicy = compression && asRecord(compression.policy)
       const toolTruncate = toolConfig && asRecord(toolConfig.truncate)
       const toolContextMode = toolConfig && asRecord(toolConfig.contextMode)
       const toolContextStore = toolConfig && asRecord(toolConfig.contextStore)
+      const strategies = Array.isArray(details.strategies)
+        ? details.strategies.map(asRecord).filter((entry) => entry !== null && typeof entry.id === 'string')
+        : []
+      const strategyPackages = Array.isArray(details.strategyPackages)
+        ? details.strategyPackages.filter((entry) => typeof entry === 'string')
+        : []
+      const strategySettingRows = (strategy) => {
+        const settings = asRecord(strategy.settings) || {}
+        const fields = asRecord(settings.fields) || {}
+        const values = asRecord(strategy.settingsValues) || {}
+        const entries = Object.keys(fields)
+          .map((field) => [field, asRecord(fields[field])])
+          .filter((entry) => entry[1] !== null)
+        if (entries.length === 0) return h('div', { style: styles.muted }, t('strategyNoSettings'))
+        return entries.map(([field, schema]) => {
+          const key = `strategy:${strategy.id}:${field}`
+          const label = typeof schema.description === 'string' && schema.description !== '' ? schema.description : field
+          const rawValue = values[field] !== undefined ? values[field] : schema.default
+          if (schema.type === 'number') {
+            return h(NumberSetting, {
+              key: field,
+              label,
+              value: Number(rawValue !== undefined ? rawValue : 0),
+              min: typeof schema.min === 'number' ? schema.min : -1000000,
+              max: typeof schema.max === 'number' ? schema.max : 1000000,
+              step: 1,
+              integer: Number.isInteger(Number(schema.min)) && Number.isInteger(Number(schema.max)),
+              busy: busy === key,
+              disabled: busy !== null,
+              onSave: (value) => saveStrategySetting(strategy.id, field, value),
+              t,
+            })
+          }
+          if (schema.type === 'boolean') {
+            const checked = rawValue === true
+            return h(SettingRow, {
+              key: field,
+              label,
+              value: checked,
+              busy: busy === key,
+              disabled: busy !== null,
+              onToggle: () => saveStrategySetting(strategy.id, field, !checked),
+              t,
+            })
+          }
+          if (Array.isArray(schema.enum)) {
+            return h(SelectSetting, {
+              key: field,
+              label,
+              value: rawValue !== undefined ? String(rawValue) : '',
+              options: schema.enum.map((option) => ({ value: String(option), label: String(option) })),
+              busy: busy === key,
+              disabled: busy !== null,
+              onSave: (value) => saveStrategySetting(strategy.id, field, value),
+              t,
+            })
+          }
+          return h(TextSetting, {
+            key: field,
+            label,
+            value: rawValue !== undefined ? String(rawValue) : '',
+            maxLength: 160,
+            busy: busy === key,
+            disabled: busy !== null,
+            onSave: (value) => saveStrategySetting(strategy.id, field, value),
+            t,
+          })
+        })
+      }
       const header = h(SurfaceHeader, {
         t,
         title: t('title'),
@@ -1837,7 +1917,32 @@ tags: ['综合召回', '链接传播', '可选向量'],
                   onSave: (value) => saveConfig('toolOutput.maxLines', value),
                   t,
                 }),
-              ),
+          ),
+        ),
+
+        h(SettingsSection, { title: t('frameworkStrategies'), hint: t('frameworkStrategiesHint') },
+          h(TextSetting, {
+            label: t('strategyPackages'),
+            value: strategyPackages.join(', '),
+            maxLength: 4000,
+            allowEmpty: true,
+            allowWhitespace: true,
+            busy: busy === 'config:core.strategyPackages',
+            disabled: busy !== null,
+            onSave: (value) => saveConfig('core.strategyPackages', value),
+            t,
+          }),
+          strategies.length === 0
+            ? h('div', { style: styles.muted }, t('noAlgorithms'))
+            : strategies.map((strategy) => h('div', {
+                key: strategy.id,
+                style: { display: 'flex', flexDirection: 'column', gap: '4px', padding: '8px 0', borderBottom: '1px solid rgba(127,127,127,0.15)' },
+                'data-suite-strategy': strategy.id,
+              },
+              h('div', { style: { fontWeight: 600 } }, strategy.title || strategy.id),
+              h('div', { style: { ...styles.muted, fontSize: '12px' } }, `${strategy.id} · ${strategy.stage}`),
+              strategySettingRows(strategy),
+            )),
         ),
 
         h('div', { style: styles.muted }, t('settingsOnlyHint')),

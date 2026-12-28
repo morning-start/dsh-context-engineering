@@ -227,6 +227,16 @@ test('settings write and conflict disable update row config/disabled through the
   const host = createHost()
   applyCore(host.ctx)
   applySuite(host.ctx)
+  host.services.get('contextCore').context.registerStrategy({
+    id: 'suite-test-strategy',
+    version: 1,
+    stage: 'tool-output',
+    title: 'Suite test strategy',
+    deterministic: true,
+    usesModel: false,
+    settings: { fields: { replacement: { type: 'string', default: '[REDACTED]' } } },
+    plan: () => ({ ops: [] }),
+  })
   const updates = []
   const managerCalls = []
   host.services.set('loader', {
@@ -249,6 +259,10 @@ test('settings write and conflict disable update row config/disabled through the
       },
       {
         options: { id: 'dsh-context-compression', name: '@morning-start/dsh-context-compression', config: {} },
+        fiber: {},
+      },
+      {
+        options: { id: 'dsh-context-core', name: '@morning-start/dsh-context-core', config: {} },
         fiber: {},
       },
       { options: { id: 'old-headroom', name: '@acme/dsh-headroom' }, fiber: {} },
@@ -489,6 +503,20 @@ test('settings write and conflict disable update row config/disabled through the
   assert.deepEqual(updates.at(-1), {
     entryId: 'dsh-context-tool-output',
     config: { contextStore: { minChars: 2048 } },
+  })
+
+  const strategySetting = await call('POST', `${SUITE_API_PATH}/algorithm-setting?kind=strategy&id=suite-test-strategy&field=replacement&value=***`)
+  assert.equal(strategySetting.statusCode, 200)
+  assert.deepEqual(updates.at(-1), {
+    entryId: 'dsh-context-core',
+    config: { strategySettingsById: { 'suite-test-strategy': { replacement: '***' } } },
+  })
+
+  const strategyPackages = await call('POST', `${SUITE_API_PATH}/config?setting=core.strategyPackages&value=${encodeURIComponent('pkg-a, pkg-b')}`)
+  assert.equal(strategyPackages.statusCode, 200)
+  assert.deepEqual(updates.at(-1), {
+    entryId: 'dsh-context-core',
+    config: { strategyPackages: ['pkg-a', 'pkg-b'] },
   })
 })
 

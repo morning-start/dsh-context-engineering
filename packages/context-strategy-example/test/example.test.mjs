@@ -22,4 +22,12 @@ test('example package exposes a manifest and a strategy that redacts without dir
   assert.equal(op.item.content, 'token=[REDACTED] and secret=[REDACTED]')
   assert.deepEqual(op.item.derivedFrom, [input.id])
   assert.equal(op.item.id, `${input.id}:redacted`)
+
+  const custom = await toolOutputSecretRedaction.plan({
+    stage: 'tool-output',
+    item: input,
+    settings: { replacement: '***' },
+    budget: { limitTokens: 100 },
+  }, {})
+  assert.equal(custom.ops[0].item.content, 'token=*** and secret=***')
 })

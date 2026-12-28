@@ -1,7 +1,7 @@
 # 0059 · M2b：设置页、策略列表与 Provider 注入
 
 - 日期：2026-12-28
-- 状态：M2b 已完成；M2c 未开始
+- 状态：M2b 已完成；M2c 另见 [0060](0060-m2c-strategy-config.md)
 - 范围：补齐 `contextStore` 的 suite 设置页控件与 API、把已注册框架策略暴露到 suite overview、修复 `context-provider` 的 `tools` inject；不做通用策略 UI/按策略配置保存/实际 npm publish。
 - 结论：用户现在可以在设置页打开工具输出入 Context Store，并调整阈值；overview 能读到已注册策略清单；provider 开启状态下的 headless 入口恢复通过。
 
