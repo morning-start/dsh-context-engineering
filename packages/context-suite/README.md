@@ -17,7 +17,7 @@ bundle 的 `cordis.patch.yml` 挂载 6 个 Host row（按顺序）：
 
 - **左侧边栏 `上下文工程`（`main` + `sidebar.panellist`）= 选择**：压缩 / 记忆召回 / 记忆提取算法单选卡片（内置算法带中文标题/特性标签、等宽 id、`推荐` / `稳定` / `实验` / `弃用` 生命周期徽标；选中为蓝边），推荐→稳定→实验排序，弃用收进兼容折叠组；下方是内置 Provider（上下文工具）多选卡片（checkbox）。两类卡片统一分区：**上半区负责选择、下半区是简介 + 「点开查看详情 ›」**；进入详情后展示具体细节，算法详情含「这个算法的设置」（按 SDK schema 生成字段、逐字段保存、恢复此算法默认值；按算法 id 存在 `algorithmSettingsById` / `recallerSettingsById` / `extractorSettingsById`）与「相关配置（全局）」（压缩/召回策略、提取开关与默认范围）；Provider 详情显示状态、范围、版本、运行方式与全局 idleMs。逐算法参数写接口为 `/algorithm-setting`（只存 override，值回默认时删除，reset 清空该算法 entry）；选择仍**切换即自动保存**（无「保存选择」按钮），「恢复默认设置」在页头右上角、紧邻刷新，写入期间控件禁用、失败回滚。不显示运行指标。视觉细节见 `docs/design/0006-ui-visual-finish.md`，生命周期与推荐默认见 `docs/design/0007-algorithm-lifecycle.md`，自动保存见 `docs/design/0008-auto-save-selection.md`，卡片分区与详情页见 `docs/design/0009-card-select-detail.md`，逐算法设置见 `docs/design/0010-per-algorithm-settings.md`。
 - **设置 → `上下文工程`（`settings.section`）= 配置**：自动压缩、记忆召回、回合结束提取、工具输出 Hook 四个开关；压缩阈值/目标比例/冷却、记忆范围/条数/优先级/预算、工具输出截断模式/上限/Context Mode 阈值、Provider 空闲回收；有冲突时提供「禁用该插件」。不放算法选择、工具开关和运行详情。
-- **会话顶部 `Context` tab（`conversation.view`）= 运行详情**：本会话 usage、最近压缩 runs、记忆 scope/claims/最近召回与提取、Provider 归属、工具输出统计、复制诊断；详情可跳独立只读页。
+- **会话顶部 `Context` tab（`conversation.view`）= 运行详情**：本会话 usage、注入预算（上限/已用/剩余/来源/配额/时间）、最近压缩 runs、记忆 scope/claims/最近召回与提取、Provider 归属、工具输出统计、最近策略管线 trace（全局）、复制诊断；详情可跳独立只读页。
 
 数据与写路径：
 

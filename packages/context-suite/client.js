@@ -66,6 +66,17 @@ window.__ModuleLoader__.load({
       tabLabel: 'Context',
       usage: '上下文用量',
       usageUnavailable: '暂无会话用量数据',
+      budget: '注入预算',
+      introBudget: '最近一次 pre-step 注入预算：全局上限、已用、剩余与来源配额。',
+      budgetLimit: '预算上限',
+      budgetUsed: '已用',
+      budgetRemaining: '剩余',
+      budgetSources: '按来源',
+      budgetQuotas: '来源配额',
+      budgetAt: '预算时间',
+      pipeline: '策略管线',
+      introPipeline: '最近策略运行记录（全局最近 10 条）。',
+      noTraces: '暂无策略运行记录',
       scope: '范围',
       lastRecall: '最近召回',
       lastExtract: '最近提取',
@@ -284,6 +295,17 @@ contextReadDenyBytes: 'Context Mode 整文件读取拦截阈值 (bytes)',
       tabLabel: 'Context',
       usage: 'Context usage',
       usageUnavailable: 'No session usage data',
+      budget: 'Injection budget',
+      introBudget: 'Latest pre-step injection budget: global limit, used, remaining and per-source quotas.',
+      budgetLimit: 'Budget limit',
+      budgetUsed: 'Used',
+      budgetRemaining: 'Remaining',
+      budgetSources: 'By source',
+      budgetQuotas: 'Source quotas',
+      budgetAt: 'Budget time',
+      pipeline: 'Strategy pipeline',
+      introPipeline: 'Recent strategy runs (latest 10, global).',
+      noTraces: 'No strategy runs yet',
       scope: 'Scope',
       lastRecall: 'Last recall',
       lastExtract: 'Last extract',
@@ -1128,6 +1150,14 @@ tags: ['综合召回', '链接传播', '可选向量'],
       const lastRecall = asRecord(memory.lastRecall)
       const lastExtract = asRecord(memory.lastExtract)
       const usageText = usage ? `${usage.promptTokens ?? '—'} / ${usage.windowTokens ?? '—'}` : t('usageUnavailable')
+      const budget = data.budget !== null && typeof data.budget === 'object' ? asRecord(data.budget) : null
+      const budgetAt = typeof data.budgetAt === 'number' ? data.budgetAt : null
+      const budgetSources = (budget && asRecord(budget.bySource)) || {}
+      const budgetQuotas = (budget && asRecord(budget.quotas)) || {}
+      const budgetSourceLines = Object.keys(budgetSources).map((key) => `${key}: ${budgetSources[key]}`)
+      const budgetQuotaLines = Object.keys(budgetQuotas).map((key) => `${key}: ${budgetQuotas[key]}`)
+      const pipeline = asRecord(data.pipeline) || {}
+      const traces = Array.isArray(pipeline.traces) ? pipeline.traces : []
       const models = [
         {
           id: 'usage',
@@ -1141,6 +1171,31 @@ tags: ['综合召回', '链接传播', '可选向量'],
             h(KV, { label: t('updated') }, usage && typeof data.usageAt === 'number' ? clockOf(data.usageAt) : t('none')),
           )),
           raw: data.usage ?? undefined,
+        },
+        {
+          id: 'budget',
+          title: t('budget'),
+          intro: t('introBudget'),
+          tone: budget ? 'ok' : 'none',
+          status: budget ? `${budget.usedTokens ?? '—'} / ${budget.limitTokens ?? '—'}` : t('noActivity'),
+          summary: budget
+            ? [
+                `${t('budgetUsed')}: ${budget.usedTokens ?? '—'} / ${budget.limitTokens ?? '—'}`,
+                `${t('budgetRemaining')}: ${budget.remainingTokens ?? '—'}`,
+                budgetAt !== null ? `${t('budgetAt')}: ${clockOf(budgetAt)}` : null,
+              ].filter(Boolean)
+            : [],
+          detail: budget
+            ? h('table', { style: styles.table }, h('tbody', null,
+                h(KV, { label: t('budgetLimit') }, String(budget.limitTokens ?? '—')),
+                h(KV, { label: t('budgetUsed') }, String(budget.usedTokens ?? '—')),
+                h(KV, { label: t('budgetRemaining') }, String(budget.remainingTokens ?? '—')),
+                h(KV, { label: t('budgetAt') }, budgetAt !== null ? clockOf(budgetAt) : t('none')),
+                h(KV, { label: t('budgetSources') }, budgetSourceLines.length > 0 ? budgetSourceLines.join(', ') : t('none')),
+                h(KV, { label: t('budgetQuotas') }, budgetQuotaLines.length > 0 ? budgetQuotaLines.join(', ') : t('none')),
+              ))
+            : h('div', { style: styles.muted }, t('noActivity')),
+          raw: data.budget ?? undefined,
         },
         {
           id: 'compression',
@@ -1234,6 +1289,34 @@ tags: ['综合召回', '链接传播', '可选向量'],
               ))
             : h('div', { style: styles.muted }, t('notAvailable')),
           raw: toolOutput,
+        },
+        {
+          id: 'pipeline',
+          title: t('pipeline'),
+          intro: t('introPipeline'),
+          tone: traces.length > 0 ? 'ok' : 'none',
+          status: traces.length > 0 ? `${traces.length} · ${t('globalScope')}` : t('noTraces'),
+          summary: traces.length > 0
+            ? traces.slice(0, 3).map((trace) => {
+                const row = asRecord(trace)
+                const strategies = Array.isArray(row.strategyIds) ? row.strategyIds : []
+                return `${row.stage ?? '—'} · ${row.decision ?? '—'} · ${strategies.join(', ')}`
+              })
+            : [],
+          detail: traces.length > 0
+            ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px' } },
+                h('div', { style: styles.muted }, t('introPipeline')),
+                traces.map((trace, index) => {
+                  const row = asRecord(trace)
+                  const strategies = Array.isArray(row.strategyIds) ? row.strategyIds : []
+                  const errors = Array.isArray(row.errors) ? row.errors : []
+                  return h('div', { key: `${row.at}-${index}`, style: styles.mono },
+                    `${clockOf(row.at)} · ${row.stage ?? '—'} · ${row.decision ?? '—'} · ${row.inputTokens ?? 0}→${row.outputTokens ?? 0} tokens · ${strategies.join(', ')}${errors.length > 0 ? ` · ${errors.join(' | ')}` : ''}`,
+                  )
+                }),
+              )
+            : h('div', { style: styles.muted }, t('noTraces')),
+          raw: data.pipeline ?? undefined,
         },
       ]
       return models

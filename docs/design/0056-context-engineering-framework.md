@@ -248,9 +248,9 @@ M4a 把 session 压缩的摘要生成迁入 core 的 `compression` stage 策略�
 - Headroom、Context Mode、向量库、embedding/rerank、RAG、外部记忆等服务通过 adapter 接入；
 - Headroom 优先作为工具输出/结构化内容压缩后端验证，而不是先迁 Persistent Memory。
 
-### M6 · 观测、缓存与反馈（M6a 部分完成，2026-12-28）
+### M6 · 观测、缓存与反馈（M6a、M6b 部分完成，2026-12-28）
 
-M6a 增加 `core.lastBudget(sessionId)`，并在 suite 的 overview/session read model 中暴露 `budgetConfig`、最近策略 trace 摘要与会话预算快照，见 [0072-m6a-observability.md](0072-m6a-observability.md)。UI 渲染、token 节省/成本统计、稳定前缀与反馈闭环尚未完成。
+M6a 增加 `core.lastBudget(sessionId)`，并在 suite 的 overview/session read model 中暴露 `budgetConfig`、最近策略 trace 摘要与会话预算快照，见 [0072-m6a-observability.md](0072-m6a-observability.md)。M6b 在会话 `Context` tab 增加 `budget` 与 `pipeline` 两张卡（zh/en 文案），见 [0073-m6b-ui-observability.md](0073-m6b-ui-observability.md)；真实浏览器验收、token 节省/成本统计、稳定前缀与反馈闭环尚未完成。
 
 范围：
 
