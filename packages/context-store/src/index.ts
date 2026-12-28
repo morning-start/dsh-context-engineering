@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto'
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import {
   validateContextItem,
   type ContextItem,
   type ContextStorePort,
+  type ContextStoreQuery,
 } from '@morning-start/dsh-context-sdk'
 
 export interface FileContextStoreOptions {
@@ -38,6 +39,21 @@ function checkedItem(item: ContextItem): ContextItem {
   })
 }
 
+function matchesQuery(item: ContextItem, query: ContextStoreQuery | undefined): boolean {
+  if (query === undefined) return true
+  if (query.idPrefix !== undefined && !item.id.startsWith(query.idPrefix)) return false
+  if (query.source !== undefined && item.source !== query.source) return false
+  if (query.kind !== undefined && item.kind !== query.kind) return false
+  if (query.scope !== undefined && item.scope !== query.scope) return false
+  return true
+}
+
+function limitOf(query: ContextStoreQuery | undefined, items: readonly ContextItem[]): readonly ContextItem[] {
+  const limit = query?.limit
+  if (limit === undefined || !Number.isFinite(limit) || limit <= 0) return items
+  return items.slice(0, Math.floor(limit))
+}
+
 /** In-memory store for tests and custom hosts. */
 export class InMemoryContextStore implements ContextStorePort {
   private readonly items = new Map<string, ContextItem>()
@@ -50,6 +66,13 @@ export class InMemoryContextStore implements ContextStorePort {
   get(id: string): ContextItem | undefined {
     const item = this.items.get(id)
     return item === undefined ? undefined : checkedItem(item)
+  }
+
+  list(query?: ContextStoreQuery): readonly ContextItem[] {
+    const items = [...this.items.values()]
+      .filter((item) => matchesQuery(item, query))
+      .sort((left, right) => left.id.localeCompare(right.id))
+    return limitOf(query, items).map((item) => checkedItem(item))
   }
 
   size(): number {
@@ -94,5 +117,28 @@ export class FileContextStore implements ContextStorePort {
     } catch {
       return undefined
     }
+  }
+
+  list(query?: ContextStoreQuery): readonly ContextItem[] {
+    let names: readonly string[]
+    try {
+      names = readdirSync(this.root).filter((name) => name.endsWith('.json'))
+    } catch {
+      return []
+    }
+    const items: ContextItem[] = []
+    for (const name of names) {
+      try {
+        const parsed: unknown = JSON.parse(readFileSync(join(this.root, name), 'utf8'))
+        const check = validateContextItem(parsed)
+        if (!check.ok) continue
+        const item = checkedItem(parsed as ContextItem)
+        if (matchesQuery(item, query)) items.push(item)
+      } catch {
+        /* ignore unreadable/corrupt entries in a listing */
+      }
+    }
+    items.sort((left, right) => left.id.localeCompare(right.id))
+    return limitOf(query, items)
   }
 }

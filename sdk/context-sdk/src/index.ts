@@ -139,6 +139,16 @@ export interface ContextRunResult {
 export interface ContextStorePort {
   put(item: ContextItem): void | Promise<void>
   get(id: string): ContextItem | undefined | Promise<ContextItem | undefined>
+  /** Optional listing capability used by the unified retrieval interface. */
+  list?(query?: ContextStoreQuery): readonly ContextItem[] | Promise<readonly ContextItem[]>
+}
+
+export interface ContextStoreQuery {
+  readonly idPrefix?: string
+  readonly source?: string
+  readonly kind?: string
+  readonly scope?: string
+  readonly limit?: number
 }
 
 export interface ContextStrategyInput {

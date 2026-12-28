@@ -34,7 +34,18 @@ export interface ContextPipeline {
   /** Write a non-pipeline context item into the shared Store. */
   put(item: ContextItem): Promise<void>
   retrieve(id: string): Promise<ContextItem | undefined>
+  /** Unified Store search by metadata and case-insensitive text. */
+  search(query?: ContextSearchQuery): Promise<readonly ContextItem[]>
   traces(options?: { readonly stage?: string; readonly limit?: number }): readonly ContextTrace[]
+}
+
+export interface ContextSearchQuery {
+  readonly text?: string
+  readonly idPrefix?: string
+  readonly source?: string
+  readonly kind?: string
+  readonly scope?: string
+  readonly limit?: number
 }
 
 interface RegisteredStrategy {
@@ -167,6 +178,27 @@ export function createContextPipeline(options: ContextPipelineOptions): ContextP
 
     async put(item: ContextItem): Promise<void> {
       await options.store.put(item)
+    },
+
+    async search(query: ContextSearchQuery = {}): Promise<readonly ContextItem[]> {
+      if (typeof options.store.list !== 'function') return []
+      const requestedLimit = query.limit !== undefined && Number.isFinite(query.limit) && query.limit > 0
+        ? Math.floor(query.limit)
+        : 20
+      const text = typeof query.text === 'string' ? query.text.trim().toLowerCase() : ''
+      const listed = await options.store.list({
+        ...(query.idPrefix !== undefined ? { idPrefix: query.idPrefix } : {}),
+        ...(query.source !== undefined ? { source: query.source } : {}),
+        ...(query.kind !== undefined ? { kind: query.kind } : {}),
+        ...(query.scope !== undefined ? { scope: query.scope } : {}),
+        // Text filtering happens after listing; do not ask the store for a
+        // truncated page before applying it.
+        ...(text === '' ? { limit: requestedLimit } : {}),
+      })
+      if (text === '') return listed.slice(0, requestedLimit)
+      return listed
+        .filter((item) => item.content.toLowerCase().includes(text))
+        .slice(0, requestedLimit)
     },
 
     traces(traceOptions = {}): readonly ContextTrace[] {

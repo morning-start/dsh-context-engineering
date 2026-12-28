@@ -215,7 +215,7 @@ M2a 已完成 `context-sdk` 可发布化、`context-strategy-loader`、示例策
 
 ### M3 · 共享检索与记忆证据（M3a 部分完成，2026-12-28）
 
-M3a 已让核心提供统一 `put`，并把记忆消息证据、压缩 bookmark 原文镜像进共享 Store；TVR 召回在 live session 缺失时可按 claim support 从 Store 取证据，见 [0063-m3a-shared-evidence.md](0063-m3a-shared-evidence.md)。M3b 让 `context_restore` 在兼容 bookmark store 缺失时从共享 Store 恢复，并补了 memory phase 跨会话 TVR 测试，见 [0064-m3b-restore-fallback.md](0064-m3b-restore-fallback.md)。统一检索接口/工具、跨来源预算和压缩/记忆迁入 pipeline 仍未完成。
+M3a 已让核心提供统一 `put`，并把记忆消息证据、压缩 bookmark 原文镜像进共享 Store；TVR 召回在 live session 缺失时可按 claim support 从 Store 取证据，见 [0063-m3a-shared-evidence.md](0063-m3a-shared-evidence.md)。M3b 让 `context_restore` 在兼容 bookmark store 缺失时从共享 Store 恢复，并补了 memory phase 跨会话 TVR 测试，见 [0064-m3b-restore-fallback.md](0064-m3b-restore-fallback.md)。M3c 让 Store 支持列表/过滤，补 `ContextPipeline.search` 与 `context_search` 工具，见 [0065-m3c-unified-search.md](0065-m3c-unified-search.md)。跨来源预算和压缩/记忆迁入 pipeline 仍未完成。
 
 范围：
 

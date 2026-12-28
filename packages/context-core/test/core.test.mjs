@@ -191,6 +191,7 @@ test('the core plugin registers context_retrieve when a tools registry is availa
   }
   apply(ctx, {})
   assert.equal(registered[0].name, 'context_retrieve')
+  assert.equal(registered[1].name, 'context_search')
 })
 
 test('the core plugin loads configured strategy packages into its pipeline', async () => {

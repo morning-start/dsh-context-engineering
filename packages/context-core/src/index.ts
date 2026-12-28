@@ -8,7 +8,7 @@
  * Other rows depend on the `contextCore` service this module provides.
  */
 import { createContextCore, CONTEXT_CORE_SERVICE, type CoreConfig, type ContextCore } from './service.js'
-import { createContextRetrieveTool } from './retrieve-tool.js'
+import { createContextRetrieveTool, createContextSearchTool } from './retrieve-tool.js'
 import { defaultContextStorePath, FileContextStore } from '@morning-start/dsh-context-store'
 import { registerContextStrategyPackages } from '@morning-start/dsh-context-strategy-loader'
 import {
@@ -72,9 +72,10 @@ export async function apply(ctx: DshPluginContext, config?: unknown): Promise<vo
     if (registry === undefined || typeof registry.register !== 'function') return
     try {
       registry.register(createContextRetrieveTool(core.context))
+      registry.register(createContextSearchTool(core.context))
     } catch (error) {
       try {
-        ctx.logger?.warn?.(`[dsh-context-core] could not register context_retrieve: ${errorMessage(error)}`)
+        ctx.logger?.warn?.(`[dsh-context-core] could not register context retrieval tools: ${errorMessage(error)}`)
       } catch {
         /* ignore */
       }

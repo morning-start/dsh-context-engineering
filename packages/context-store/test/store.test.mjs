@@ -37,6 +37,8 @@ test('file store round-trips across instances and isolates ids with path segment
     const reopened = new FileContextStore({ root })
     assert.deepEqual(reopened.get(hostile.id), hostile)
     assert.deepEqual(reopened.get(original.id), original)
+    assert.deepEqual(reopened.list().map((item) => item.id), [hostile.id, original.id].sort((a, b) => a.localeCompare(b)))
+    assert.deepEqual(reopened.list({ idPrefix: 'tool:session-1' }).map((item) => item.id), [original.id])
     assert.equal(readdirSync(root).filter((name) => name.endsWith('.json')).length, 2)
   } finally {
     rmSync(root, { recursive: true, force: true })
@@ -47,4 +49,17 @@ test('invalid items are rejected and missing ids return undefined', () => {
   const store = new InMemoryContextStore()
   assert.throws(() => store.put({ ...original, id: '' }), /item\.id/)
   assert.equal(store.get(''), undefined)
+})
+
+test('store listing filters by metadata and limit', () => {
+  for (const store of [new InMemoryContextStore()]) {
+    store.put(original)
+    store.put({ ...original, id: 'tool:session-1:call-2', kind: 'pointer', scope: 'session-2', source: 'other' })
+    store.put({ ...original, id: 'global:1', scope: '*', content: 'global' })
+    assert.deepEqual(store.list().map((item) => item.id), ['global:1', 'tool:session-1:call-1', 'tool:session-1:call-2'])
+    assert.deepEqual(store.list({ kind: 'tool-output' }).map((item) => item.id), ['global:1', 'tool:session-1:call-1'])
+    assert.deepEqual(store.list({ scope: '*' }).map((item) => item.id), ['global:1'])
+    assert.deepEqual(store.list({ idPrefix: 'tool:session-1' }).map((item) => item.id), ['tool:session-1:call-1', 'tool:session-1:call-2'])
+    assert.deepEqual(store.list({ limit: 1 }).map((item) => item.id), ['global:1'])
+  }
 })
