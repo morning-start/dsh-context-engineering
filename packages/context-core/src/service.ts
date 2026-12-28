@@ -32,6 +32,47 @@ export interface CoreConfig {
   readonly strategySettingsById: Readonly<Record<string, Readonly<Record<string, unknown>>>>
 }
 
+export interface ContextBudgetSnapshot {
+  readonly limitTokens: number
+  readonly usedTokens: number
+  readonly remainingTokens: number
+  readonly bySource: Readonly<Record<string, number>>
+}
+
+export interface ContextBudgetLedger {
+  readonly limitTokens: number
+  readonly usedTokens: number
+  remainingTokens(): number
+  spend(source: string, tokens: number): boolean
+  snapshot(): ContextBudgetSnapshot
+}
+
+export function createContextBudgetLedger(limitTokens: number): ContextBudgetLedger {
+  const limit = Math.max(0, Math.floor(Number.isFinite(limitTokens) ? limitTokens : 0))
+  let used = 0
+  const bySource: Record<string, number> = {}
+  return {
+    limitTokens: limit,
+    get usedTokens() {
+      return used
+    },
+    remainingTokens: () => Math.max(0, limit - used),
+    spend(source: string, tokens: number): boolean {
+      const amount = Math.max(0, Math.ceil(Number.isFinite(tokens) ? tokens : 0))
+      if (used + amount > limit) return false
+      used += amount
+      bySource[source] = (bySource[source] ?? 0) + amount
+      return true
+    },
+    snapshot: () => ({
+      limitTokens: limit,
+      usedTokens: used,
+      remainingTokens: Math.max(0, limit - used),
+      bySource: { ...bySource },
+    }),
+  }
+}
+
 export function readCoreConfig(input: unknown): CoreConfig {
   const raw = readConfigObject(input)
   const rawPackages = raw['strategyPackages']
@@ -65,6 +106,7 @@ export interface PreStepRunContext {
   readonly query: string
   readonly usage: UsageSnapshot | null
   readonly budgetTokens: number
+  readonly budget?: ContextBudgetLedger
 }
 
 export interface PhaseResult {
@@ -89,6 +131,7 @@ export interface PhaseReport {
   readonly dropped: readonly { readonly slot: string; readonly reason: MergeDropReason }[]
   readonly errors: readonly PhaseRunError[]
   readonly tokensEstimate: number
+  readonly budget: ContextBudgetSnapshot
 }
 
 export interface ContextCore {
@@ -167,16 +210,26 @@ export function createContextCore(options: CreateContextCoreOptions = {}): Conte
       const errors: PhaseRunError[] = []
       const raw: unknown[] = []
       let phasesRun = 0
+      const budget = createContextBudgetLedger(context.budgetTokens ?? config.injectionBudgetTokens)
       for (const phase of listPhases()) {
         phasesRun += 1
         try {
-          const result = await phase.run({ ...context, core, budgetTokens: context.budgetTokens ?? config.injectionBudgetTokens })
-          if (result !== null && typeof result === 'object' && Array.isArray(result.injections)) raw.push(...result.injections)
+          const result = await phase.run({
+            ...context,
+            core,
+            budgetTokens: context.budgetTokens ?? config.injectionBudgetTokens,
+            budget,
+          })
+          if (result !== null && typeof result === 'object' && Array.isArray(result.injections)) {
+            raw.push(...result.injections)
+            const phaseTokens = mergeInjections(result.injections, { budgetTokens: Number.MAX_SAFE_INTEGER }).tokensEstimate
+            budget.spend(phase.id, phaseTokens)
+          }
         } catch (error) {
           errors.push({ phaseId: phase.id, message: errorMessage(error) })
         }
       }
-      const merged = mergeInjections(raw, { budgetTokens: config.injectionBudgetTokens })
+      const merged = mergeInjections(raw, { budgetTokens: context.budgetTokens ?? config.injectionBudgetTokens })
       for (const issue of merged.errors) errors.push({ message: `${issue.path}: ${issue.message}` })
       return {
         phasesRun,
@@ -184,6 +237,7 @@ export function createContextCore(options: CreateContextCoreOptions = {}): Conte
         dropped: merged.dropped,
         errors,
         tokensEstimate: merged.tokensEstimate,
+        budget: budget.snapshot(),
       }
     },
 

@@ -255,6 +255,7 @@ export interface MemoryService {
     sessionId?: string,
     evidenceBySeq?: ReadonlyMap<number, string>,
     evidenceResolver?: (episode: string | undefined, seq: number) => Promise<string | undefined> | string | undefined,
+    budgetTokens?: number,
   ): Promise<Injection | null>
   /** Last recall/extract observed for a session; null fields mean no recorded activity. */
   sessionActivity(sessionId: string): MemorySessionActivity
@@ -461,13 +462,18 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
       sessionId?: string,
       evidenceBySeq?: ReadonlyMap<number, string>,
       evidenceResolver?: (episode: string | undefined, seq: number) => Promise<string | undefined> | string | undefined,
+      budgetTokens?: number,
     ): Promise<Injection | null> {
       if (!config.recallEnabled || query.trim() === '') return null
       const scope = scopeKey ?? config.defaultScopeKey
+      const effectiveBudget = budgetTokens !== undefined && Number.isFinite(budgetTokens) && budgetTokens >= 0
+        ? Math.floor(budgetTokens)
+        : config.recallBudgetTokens
+      if (effectiveBudget <= 0) return null
       const hits = await service.recall({
         query,
         scopeKey: scope,
-        budgetTokens: config.recallBudgetTokens,
+        budgetTokens: effectiveBudget,
         ...(sessionId !== undefined ? { sessionId } : {}),
       })
       if (hits.length === 0) return null
@@ -490,7 +496,7 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
       for (const hit of hits) {
         const line = renderClaimLine(hit.claim)
         const cost = estimateTokens(line)
-        if (used + cost > config.recallBudgetTokens) break
+        if (used + cost > effectiveBudget) break
         used += cost
         lines.push(line)
         claimIds.push(hit.claim.id)
@@ -512,7 +518,7 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
               ? `  ↳ 原文证据 seq=${seq}${support?.episode ? ` · episode=${support.episode}` : ''}: ${clipEvidence(raw, verifyMaxChars)}`
               : `  ↳ 需要核对原文：未能在当前会话取回 cite seq=${seq} 的原文`
             const evidenceCost = estimateTokens(evidenceLine)
-            if (used + evidenceCost <= config.recallBudgetTokens) {
+            if (used + evidenceCost <= effectiveBudget) {
               used += evidenceCost
               lines.push(evidenceLine)
               evidenceSeqs.push(seq)
@@ -571,12 +577,17 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
           const item = await core.context.retrieve(memoryEvidenceId(targetSession, seq))
           return item?.content
         }
+        const remaining = context.budget?.remainingTokens()
+        const recallBudget = remaining !== undefined
+          ? Math.min(config.recallBudgetTokens, remaining)
+          : config.recallBudgetTokens
         const injection = await service.recallInjection(
           context.query,
           config.defaultScopeKey,
           context.sessionId,
           evidenceBySeq,
           evidenceResolver,
+          recallBudget,
         )
         return injection === null ? {} : { injections: [injection] }
       },

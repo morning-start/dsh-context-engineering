@@ -159,6 +159,40 @@ test('core phases: ordering, isolation, budget, unified applyPreStep', async () 
   assert.equal(await core.applyPreStep(payload, unchanged), unchanged)
 })
 
+test('phase budget ledger accounts for earlier phases and exposes remaining tokens', async () => {
+  const core = createContextCore({ config: { injectionBudgetTokens: 50 } })
+  const seen = []
+  core.registerPhase({
+    id: 'high',
+    order: 10,
+    run: () => ({
+      injections: [makeInjection({ slot: 'high', kind: 'test', text: 'x', tokens: 30, priority: 10 })],
+    }),
+  })
+  core.registerPhase({
+    id: 'low',
+    order: 20,
+    run: (context) => {
+      seen.push(context.budget?.remainingTokens())
+      return {}
+    },
+  })
+  const report = await core.runPhases({
+    sessionId: 's1',
+    session: null,
+    payload: null,
+    claimed: null,
+    decisionMessages: [],
+    query: '',
+    usage: null,
+  })
+  assert.deepEqual(seen, [20])
+  assert.equal(report.budget.limitTokens, 50)
+  assert.equal(report.budget.usedTokens, 30)
+  assert.equal(report.budget.remainingTokens, 20)
+  assert.equal(report.budget.bySource.high, 30)
+})
+
 test('the registered plugin provides contextCore and hooks agent/pre-step', async () => {
   const listeners = new Map()
   const services = new Map()
