@@ -1,5 +1,7 @@
 # 0054 · context-mode Provider 切换到 context-moon（Windows x64）
 
+> 更新（2026-12-28）：context-moon 已停止 npm 发布，改为 GitHub Releases 原生二进制；suite 现在默认仍用上游 context-mode，可在 context-mode 配置里可选切换到 context-moon（Windows x64 / Linux x64，直接注册工具），见 [0055](0055-direct-tool-provider.md)。本文的 npm / 每会话 MCP 描述保留为历史记录。
+
 - 日期：2026-12-27
 - 触发：确认当前项目的 `context-mode` 能否改用 [morning-start/context-moon](https://github.com/morning-start/context-moon) 的实现。
 - 结论：可以。`context-moon@0.1.0` 是 Context Mode 的 drop-in replacement，保留 `context-mode` 调用名、MCP server 名、9 个 `ctx_*` 工具和 `~/.context-mode` 数据格式。npm 发布的 0.1.0 来自仓库提交 `4b085f7`；仓库 master 的 `d8b087d` 之后只追加了发布文档。采用 npm 发布物作为安装源，不直接把 GitHub URL 填进 npx。

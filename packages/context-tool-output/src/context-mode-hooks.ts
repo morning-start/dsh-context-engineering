@@ -1,11 +1,17 @@
 import { spawn } from 'node:child_process'
-import { contextModeDistribution } from '@morning-start/dsh-context-core'
+import {
+  contextModeDistribution,
+  contextModeLaunch,
+  type ContextModeImplementation,
+} from '@morning-start/dsh-context-core'
 
-const contextMode = contextModeDistribution(process.platform, process.arch)
+export function contextModeHookArgs(implementation: ContextModeImplementation = 'context-mode'): readonly string[] {
+  const distribution = contextModeDistribution(process.platform, process.arch, implementation)
+  return contextModeLaunch(distribution, 'hook', process.env).args
+}
 
-/** Pinned command for one hook call; matches the provider distribution. */
-export const CONTEXT_MODE_HOOK_ARGS = ['--yes', contextMode.packageSpec, 'hook', '--agent', 'claude-code'] as const
-const WINDOWS_HOOK_COMMAND = `npx.cmd --yes ${contextMode.packageSpec} hook --agent claude-code`
+/** Default (upstream) hook arguments; matches the default provider selection. */
+export const CONTEXT_MODE_HOOK_ARGS: readonly string[] = contextModeHookArgs()
 const FOREIGN_PREFIX = /mcp__plugin_context-mode_context-mode__|mcp__context-mode__|mcp_context-mode_/g
 
 export function rewriteToolPrefix(text: string, serverName: string): string {
@@ -35,12 +41,14 @@ export interface ContextModeHookInput {
   readonly event: string
   readonly fields?: Readonly<Record<string, unknown>>
   readonly serverName: string
+  /** Selected context-mode provider implementation; defaults to upstream. */
+  readonly implementation?: ContextModeImplementation
   readonly signal?: AbortSignal
   readonly timeoutMs?: number
 }
 
 /**
- * Run one upstream Context Mode hook. Failures are advisory and yield '' so a
+ * Run one Context Mode-compatible hook. Failures are advisory and yield '' so a
  * model turn is never blocked by the hook process.
  */
 export function runContextModeHook(input: ContextModeHookInput): Promise<string> {
@@ -56,9 +64,16 @@ export function runContextModeHook(input: ContextModeHookInput): Promise<string>
     let child
     try {
       const stdio: ['pipe', 'pipe', 'ignore'] = ['pipe', 'pipe', 'ignore']
-      child = process.platform === 'win32'
-        ? spawn(WINDOWS_HOOK_COMMAND, { cwd: input.cwd, stdio, windowsHide: true, shell: true })
-        : spawn('npx', [...CONTEXT_MODE_HOOK_ARGS], { cwd: input.cwd, stdio, windowsHide: true })
+      const distribution = contextModeDistribution(process.platform, process.arch, input.implementation ?? 'context-mode')
+      const hookLaunch = contextModeLaunch(distribution, 'hook', process.env)
+      const useShell = process.platform === 'win32'
+        && (distribution.launch === 'node' || /\.(cmd|bat)$/i.test(hookLaunch.command))
+      child = spawn(hookLaunch.command, [...hookLaunch.args], {
+        cwd: input.cwd,
+        stdio,
+        windowsHide: true,
+        shell: useShell,
+      })
     } catch { resolve(''); return }
 
     let stdout = ''

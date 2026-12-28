@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { apply as applyCore } from '@morning-start/dsh-context-core'
+import { apply as applyCore, contextModeImplementationSupported } from '@morning-start/dsh-context-core'
 import { apply as applyCompression } from '@morning-start/dsh-context-compression'
 import { apply as applyMemory } from '@morning-start/dsh-context-memory'
 import { apply as applyProvider } from '@morning-start/dsh-context-provider'
@@ -515,6 +515,13 @@ test('overview exposes algorithm descriptions and a provider catalog for sidebar
   assert.ok(Array.isArray(catalog))
   const codegraph = catalog.find((entry) => entry.id === 'codegraph')
   const context7 = catalog.find((entry) => entry.id === 'context7')
+  const contextMode = catalog.find((entry) => entry.id === 'context-mode')
+  assert.equal(contextMode.implementation, 'context-mode')
+  assert.equal(contextMode.scope, 'session')
+  assert.equal(contextMode.hasMcp, true)
+  if (contextModeImplementationSupported(process.platform, process.arch)) {
+    assert.ok(contextMode.implementationOptions.includes('context-moon'))
+  }
   assert.equal(codegraph.enabled, true)
   assert.equal(codegraph.canToggle, true)
   assert.equal(typeof codegraph.description, 'string')
@@ -573,4 +580,52 @@ test('provider toggle edits the provider row whitelist and rejects unknown ids',
   const invalid = await call('POST', `${SUITE_API_PATH}/providers/toggle?id=context7&enabled=yes`)
   assert.equal(invalid.res.statusCode, 400)
   assert.equal(invalid.payload.error.code, 'suite/invalid-value')
+})
+
+test('provider implementation endpoint selects context-moon only where supported', async () => {
+  const host = createHost()
+  applyCore(host.ctx)
+  applySuite(host.ctx)
+  const updates = []
+  const providerRow = {
+    options: {
+      id: 'dsh-context-provider',
+      name: '@morning-start/dsh-context-provider',
+      config: { providers: ['context-mode'] },
+    },
+    fiber: {},
+  }
+  host.services.set('loader', { entries: () => [providerRow] })
+  host.services.set('configEditor', {
+    editRow: async (entry, change) => {
+      const config = change(entry.options.config ?? {}, {})
+      updates.push({ entryId: entry.options.id, config })
+      entry.options.config = config
+      return config
+    },
+  })
+  const handler = createSuiteStatusHandler(host.services.get(CONTEXT_SUITE_SERVICE), host.ctx)
+  const call = async (method, url) => {
+    const res = { statusCode: 0, headers: {}, body: '', setHeader(name, value) { this.headers[name] = value }, end(body) { this.body = body } }
+    await handler({ method, url }, res)
+    return { res, payload: JSON.parse(res.body) }
+  }
+
+  const selected = await call('POST', `${SUITE_API_PATH}/providers/implementation?providerId=context-mode&value=context-moon`)
+  if (contextModeImplementationSupported(process.platform, process.arch)) {
+    assert.equal(selected.res.statusCode, 200)
+    assert.equal(selected.payload.implementation, 'context-moon')
+    assert.equal(updates.at(-1).config.contextModeImplementation, 'context-moon')
+    const restored = await call('POST', `${SUITE_API_PATH}/providers/implementation?providerId=context-mode&value=context-mode`)
+    assert.equal(restored.res.statusCode, 200)
+    assert.equal(updates.at(-1).config.contextModeImplementation, undefined)
+  } else {
+    assert.equal(selected.res.statusCode, 400)
+    assert.equal(selected.payload.error.code, 'suite/implementation-unavailable')
+  }
+
+  const invalidProvider = await call('POST', `${SUITE_API_PATH}/providers/implementation?providerId=context7&value=context-moon`)
+  assert.equal(invalidProvider.res.statusCode, 400)
+  const invalidValue = await call('POST', `${SUITE_API_PATH}/providers/implementation?providerId=context-mode&value=other`)
+  assert.equal(invalidValue.res.statusCode, 400)
 })

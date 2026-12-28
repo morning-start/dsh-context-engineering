@@ -103,8 +103,39 @@ export interface ProviderManifest {
   readonly permissions?: readonly string[]
 }
 
+/**
+ * A model-facing tool contributed directly by a provider, without mounting an
+ * MCP server. Direct tools are registered on the host tools registry while the
+ * provider is active and removed when it stops.
+ */
+export interface ProviderDirectTool {
+  readonly name: string
+  readonly description: string
+  readonly parameters: unknown
+  readonly output?: unknown
+  readonly isConcurrencySafe?: () => boolean
+  execute(args: unknown, exec: unknown): Promise<unknown> | unknown
+}
+
+export interface ProviderDirectToolsContext {
+  readonly ctx: unknown
+  readonly manifest: ProviderManifest
+  readonly scope: ProviderScope
+  readonly sessionId?: string
+  readonly projectRoot?: string
+}
+
+export type ProviderDirectTools =
+  | readonly ProviderDirectTool[]
+  | ((context: ProviderDirectToolsContext) => readonly ProviderDirectTool[])
+
 export interface ProviderPack {
   readonly manifest: ProviderManifest
+  /**
+   * Host tools contributed by this pack. Only global providers may declare
+   * them: a global provider starts once, so each tool is registered once.
+   */
+  readonly directTools?: ProviderDirectTools
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -218,10 +249,59 @@ export function validateProviderPack(input: unknown): ValidationResult {
   if (!isObject(input)) return { ok: false, errors: [{ path: '', code: 'provider/invalid', message: 'provider pack must be an object' }] }
   if (!isObject(input['manifest'])) return { ok: false, errors: [{ path: 'manifest', code: 'provider/invalid', message: 'provider pack needs a manifest object' }] }
   const check = validateProviderManifest(input['manifest'])
+  const errors = check.errors.map((issue) => ({ ...issue, path: issue.path === '' ? 'manifest' : `manifest.${issue.path}` }))
+  const manifest = input['manifest']
+  const directTools = input['directTools']
+  const hasDirectTools = directTools !== undefined
+  if (hasDirectTools) {
+    const scope = manifest['scope']
+    if (scope !== 'global') {
+      errors.push({ path: 'directTools', code: 'provider/invalid', message: 'directTools requires manifest.scope "global"' })
+    }
+    if (typeof directTools !== 'function') {
+      if (!Array.isArray(directTools)) {
+        errors.push({ path: 'directTools', code: 'provider/invalid', message: 'directTools must be an array or a factory function' })
+      } else {
+        if (directTools.length === 0) {
+          errors.push({ path: 'directTools', code: 'provider/invalid', message: 'directTools must contain at least one tool' })
+        }
+        const names = new Set<string>()
+        directTools.forEach((tool, index) => {
+          const path = `directTools[${index}]`
+          if (!isObject(tool)) {
+            errors.push({ path, code: 'provider/invalid', message: 'direct tool must be an object' })
+            return
+          }
+          if (typeof tool['name'] !== 'string' || tool['name'].trim() === '') {
+            errors.push({ path: `${path}.name`, code: 'provider/invalid', message: 'direct tool name must be a non-empty string' })
+          } else if (names.has(tool['name'])) {
+            errors.push({ path: `${path}.name`, code: 'provider/invalid', message: `duplicate direct tool name "${tool['name']}"` })
+          } else {
+            names.add(tool['name'])
+          }
+          if (typeof tool['description'] !== 'string' || tool['description'].trim() === '') {
+            errors.push({ path: `${path}.description`, code: 'provider/invalid', message: 'direct tool description must be a non-empty string' })
+          }
+          if (!isObject(tool['parameters'])) {
+            errors.push({ path: `${path}.parameters`, code: 'provider/invalid', message: 'direct tool parameters must be a JSON schema object' })
+          }
+          if (typeof tool['execute'] !== 'function') {
+            errors.push({ path: `${path}.execute`, code: 'provider/invalid', message: 'direct tool execute must be a function' })
+          }
+          if (tool['isConcurrencySafe'] !== undefined && typeof tool['isConcurrencySafe'] !== 'function') {
+            errors.push({ path: `${path}.isConcurrencySafe`, code: 'provider/invalid', message: 'direct tool isConcurrencySafe must be a function when present' })
+          }
+        })
+      }
+    }
+  }
+  const warnings = (check.warnings ?? []).filter((warning) =>
+    !(hasDirectTools && warning.includes('neither a usable mcp nor skills')),
+  )
   return {
-    ok: check.ok,
-    errors: check.errors.map((issue) => ({ ...issue, path: issue.path === '' ? 'manifest' : `manifest.${issue.path}` })),
-    ...(check.warnings !== undefined ? { warnings: check.warnings } : {}),
+    ok: errors.length === 0,
+    errors,
+    ...(warnings.length > 0 ? { warnings } : {}),
   }
 }
 
@@ -232,5 +312,10 @@ export function defineProviderPack(pack: ProviderPack): ProviderPack {
     const first = check.errors[0]
     throw new ContractError(first?.code ?? 'provider/invalid', `provider pack invalid: ${first?.path ?? '<root>'} — ${first?.message ?? 'invalid'}`, first?.path ?? '')
   }
-  return Object.freeze({ manifest: defineProviderManifest(pack.manifest) })
+  const manifest = defineProviderManifest(pack.manifest)
+  if (pack.directTools === undefined) return Object.freeze({ manifest })
+  const directTools = typeof pack.directTools === 'function'
+    ? pack.directTools
+    : Object.freeze([...pack.directTools])
+  return Object.freeze({ manifest, directTools })
 }

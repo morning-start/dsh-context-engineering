@@ -124,6 +124,13 @@ window.__ModuleLoader__.load({
       directRuntimeExecutable: '解释器可执行文件',
       directRuntimeEntry: '入口脚本（Node，可留空）',
       directRuntimeSave: '保存直连运行时',
+      implementationTitle: '实现方式',
+      implementationHint: '默认使用上游 Context Mode 的 MCP 服务；Context Moon 使用原生二进制并直接注册 9 个 ctx_* 工具，只支持 Windows x64 / Linux x64。',
+      implementation: '实现',
+      implementationContextMode: 'Context Mode（上游 MCP，默认）',
+      implementationContextMoon: 'Context Moon（原生直注册工具）',
+      implementationSave: '保存实现方式',
+      implementationUnavailable: '当前平台不支持 Context Moon',
       bootstrapTitle: '项目初始化',
       bootstrapRoot: '项目根',
       bootstrapCommand: '命令',
@@ -326,6 +333,13 @@ contextErrorPreviewChars: 'Context Mode 错误预览 (chars)',
       directRuntimeExecutable: 'Interpreter executable',
       directRuntimeEntry: 'Entry script (Node, optional)',
       directRuntimeSave: 'Save direct runtime',
+      implementationTitle: 'Implementation',
+      implementationHint: 'Default uses the upstream Context Mode MCP server; Context Moon uses the native binary and registers all 9 ctx_* tools directly. Context Moon supports Windows x64 / Linux x64 only.',
+      implementation: 'Implementation',
+      implementationContextMode: 'Context Mode (upstream MCP, default)',
+      implementationContextMoon: 'Context Moon (native direct tools)',
+      implementationSave: 'Save implementation',
+      implementationUnavailable: 'Context Moon is not available on this platform',
       bootstrapTitle: 'Project bootstrap',
       bootstrapRoot: 'Project root',
       bootstrapCommand: 'Command',
@@ -2465,14 +2479,22 @@ tags: ['综合召回', '链接传播', '可选向量'],
         : []
       const directSpec = entry.direct !== null && typeof entry.direct === 'object' ? entry.direct : null
       const directOverride = entry.directOverride !== null && typeof entry.directOverride === 'object' ? entry.directOverride : {}
+      const implementation = typeof entry.implementation === 'string' ? entry.implementation : 'context-mode'
+      const implementationOptions = Array.isArray(entry.implementationOptions)
+        ? entry.implementationOptions.filter((value) => value === 'context-mode' || value === 'context-moon')
+        : []
       const [directRuntime, setDirectRuntime] = useState(directSpec !== null && directOverride.runtime === directSpec.runtime ? directSpec.runtime : 'auto')
       const [directExecutable, setDirectExecutable] = useState(typeof directOverride.executable === 'string' ? directOverride.executable : '')
       const [directEntry, setDirectEntry] = useState(typeof directOverride.entry === 'string' ? directOverride.entry : '')
+      const [implementationDraft, setImplementationDraft] = useState(implementation)
       useEffect(() => {
         setDirectRuntime(directSpec !== null && directOverride.runtime === directSpec.runtime ? directSpec.runtime : 'auto')
         setDirectExecutable(typeof directOverride.executable === 'string' ? directOverride.executable : '')
         setDirectEntry(typeof directOverride.entry === 'string' ? directOverride.entry : '')
       }, [entry.id])
+      useEffect(() => {
+        setImplementationDraft(implementation)
+      }, [entry.id, implementation])
 
       const saveDetail = async (key, path) => {
         if (busyKey !== null) return
@@ -2502,6 +2524,22 @@ tags: ['综合召回', '链接传播', '可选向量'],
             entry: directRuntime === 'node' ? directEntry.trim() : '',
           })
           await post(`/context-suite/api/providers/direct?${params.toString()}`)
+          await load()
+          if (alive.current) setNotice(t('saved'))
+        } catch (failure) {
+          if (alive.current) setError(errorText(failure))
+        } finally {
+          if (alive.current) setBusyKey(null)
+        }
+      }
+      const saveImplementation = async () => {
+        if (busyKey !== null) return
+        setBusyKey('implementation')
+        setError(null)
+        setNotice(null)
+        try {
+          const params = new URLSearchParams({ providerId: entry.id, value: implementationDraft })
+          await post(`/context-suite/api/providers/implementation?${params.toString()}`)
           await load()
           if (alive.current) setNotice(t('saved'))
         } catch (failure) {
@@ -2566,6 +2604,42 @@ tags: ['综合召回', '链接传播', '可选向量'],
             h('p', { className: 'cs-detail-section-hint' }, t('detailProviderConfigHint')),
           ),
           h('div', { className: 'cs-detail-fields' },
+            implementationOptions.length > 0
+              ? h('div', {
+                  style: { display: 'flex', flexDirection: 'column', gap: '8px', paddingBottom: '8px', borderBottom: '1px solid rgba(127,127,127,.2)' },
+                  'data-suite-context-implementation': 'true',
+                },
+                  h('div', { style: { fontWeight: 600 } }, t('implementationTitle')),
+                  h('div', { style: styles.muted }, t('implementationHint')),
+                  h('label', { style: { display: 'flex', flexDirection: 'column', gap: '4px' } }, t('implementation'),
+                    h('select', {
+                      style: styles.input,
+                      value: implementationDraft,
+                      disabled: busyKey !== null,
+                      'aria-label': t('implementation'),
+                      'data-suite-context-implementation-select': 'true',
+                      onChange: (event) => setImplementationDraft(event.target.value),
+                    },
+                      h('option', { value: 'context-mode' }, t('implementationContextMode')),
+                      implementationOptions.includes('context-moon')
+                        ? h('option', { value: 'context-moon' }, t('implementationContextMoon'))
+                        : null,
+                    ),
+                  ),
+                  implementationOptions.includes('context-moon')
+                    ? null
+                    : h('div', { style: styles.muted }, t('implementationUnavailable')),
+                  h('div', null,
+                    h('button', {
+                      type: 'button',
+                      className: 'cs-btn',
+                      'data-suite-context-implementation-save': 'true',
+                      disabled: busyKey !== null,
+                      onClick: () => { void saveImplementation() },
+                    }, busyKey === 'implementation' ? t('saving') : t('implementationSave')),
+                  ),
+                )
+              : null,
             h(NumberSetting, {
               label: t('idleMs'),
               value: idleMs,

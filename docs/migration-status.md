@@ -332,3 +332,10 @@
 - 兼容性实测：直接运行 npm `context-moon@0.1.0` 的 CLI，`--version` 返回 `context-moon 0.1.0`；MCP `initialize` 的 `serverInfo.name=context-mode`、`version=0.1.0`，`tools/list` 含 9 个 `ctx_*` 工具，`ctx_index`→`ctx_search` 可检索；`hook --agent claude-code` 的 `SessionStart` 输出 `hookSpecificOutput.additionalContext`，`UserPromptSubmit` 退出 0。
 - 验证：build / typecheck / **166 tests** 通过；core 13 pass（分发选择）、provider 28 pass（内置 context-mode manifest 与当前平台分发一致）、tool-output 15 pass（hook args 与分发一致）。
 - 边界：context-moon 0.1.0 只发布 win32/x64；尚未改成其共享 daemon RPC provider，仍走每会话 stdio MCP 薄桥与 npx wrapper；未安装其 `hosts/dsh` 伴生插件（会与 provider 工具重复）；未做真实 DSH Agent 完整回合 E2E。
+
+## Provider 直接工具与 context-mode 实现选择（2026-12-28）
+
+- [0055](design/0055-direct-tool-provider.md)：Provider SDK 增加 `directTools`（global-only，数组或工厂）；driver 通过宿主 `tools.register()` 直接注册/注销，并与 skills/MCP 共用失败回滚。`context-mode` Provider 增加 `contextModeImplementation` 配置，**默认 `context-mode`（上游 MCP）**；Windows x64 / Linux x64 可切换 `context-moon`（`scope: "global"`，原生二进制，直接注册 9 个 `mcp__context-mode__ctx_*` 工具）。Provider 详情页提供实现方式选择，catalog 暴露当前实现与可选实现；`context-tool-output` hook runner 每次读取 Provider 当前选择。
+- 核对 lighten：`dsh-context-lighten` 没有 direct model-tool provider；其 `providers` 只注册 MCP + skills，`toolPipeline` 是 pre/post/session 适配，`defineHostTool` 是机器依赖安装检查。直接注册 `ctx_*` 的现成实现是 context-moon 的 `hosts/dsh` 伴生插件。
+- 验证：build / typecheck / **170 tests** 通过；provider 30 pass（direct tools 注册/注销、deny、实现选择配置）、suite 11 pass（实现保存接口）、core 13 pass（默认上游/可选 moon 分发）、provider-sdk 5 pass（directTools 校验）。
+- 边界：尚未做真实 DSH Agent 回合 E2E（Provider 注册后由模型调用）；macOS/arm64 不支持 context-moon 原生包；当前仍是 CLI 桥而非 daemon RPC。

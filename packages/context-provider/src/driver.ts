@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
 import { getService, type DshPluginContext } from '@morning-start/dsh-context-core'
-import type { ProviderPack } from '@morning-start/dsh-context-provider-sdk'
+import type { ProviderDirectTool, ProviderPack } from '@morning-start/dsh-context-provider-sdk'
 import { buildDirectLaunch } from './direct.js'
 import type { ProviderDriver, ProviderRuntimeContext, ProviderStartResult } from './lifecycle.js'
 
@@ -47,6 +47,10 @@ interface SkillsServiceLike {
   list?(): Promise<readonly SkillSummaryLike[]> | readonly SkillSummaryLike[]
 }
 
+interface ToolsRegistryLike {
+  register?(tool: unknown): unknown
+}
+
 export interface ProviderDriverOptions {
   readonly ctx: DshPluginContext
   readonly debug?: boolean
@@ -63,6 +67,8 @@ interface McpHandle {
 interface ProviderHandle {
   readonly kind: 'provider'
   readonly mcp?: McpHandle
+  readonly directToolDisposers: readonly (() => void)[]
+  readonly directToolNames: readonly string[]
   readonly skillDisposers: readonly (() => void)[]
   readonly skillNames: readonly string[]
 }
@@ -331,8 +337,9 @@ export function createProviderDriver(options: ProviderDriverOptions): ProviderDr
     async start(pack: ProviderPack, context: ProviderRuntimeContext): Promise<ProviderStartResult> {
       const manifest = pack.manifest
       const hasSkills = Array.isArray(manifest.skills) && manifest.skills.length > 0
-      if (manifest.mcp === undefined && !hasSkills) {
-        return { ok: false, reason: 'provider-has-no-runtime', message: 'provider declares neither mcp nor skills' }
+      const hasDirectTools = pack.directTools !== undefined
+      if (manifest.mcp === undefined && !hasSkills && !hasDirectTools) {
+        return { ok: false, reason: 'provider-has-no-runtime', message: 'provider declares neither mcp, skills nor direct tools' }
       }
 
       const disposers: (() => void)[] = []
@@ -350,10 +357,61 @@ export function createProviderDriver(options: ProviderDriverOptions): ProviderDr
         }
       }
 
+      const toolDisposers: (() => void)[] = []
+      const toolNames: string[] = []
+      if (pack.directTools !== undefined) {
+        let definitions: readonly ProviderDirectTool[]
+        try {
+          const configured = pack.directTools
+          definitions = typeof configured === 'function'
+            ? configured({
+                ctx: options.ctx,
+                manifest,
+                scope: context.scope,
+                ...(context.sessionId !== undefined ? { sessionId: context.sessionId } : {}),
+                ...(context.projectRoot !== undefined ? { projectRoot: context.projectRoot } : {}),
+              })
+            : configured
+          if (!Array.isArray(definitions)) throw new Error('directTools must be an array or return an array')
+        } catch (error) {
+          disposeAll(disposers)
+          return { ok: false, reason: 'direct-tool-failed', message: errorMessage(error) }
+        }
+        if (definitions.length > 0) {
+          const registry = getService<ToolsRegistryLike>(options.ctx, 'tools')
+          if (registry === undefined || typeof registry.register !== 'function') {
+            disposeAll(disposers)
+            return { ok: false, reason: 'tools-service-unavailable', message: 'the host does not expose the tools registry' }
+          }
+          const denied = new Set(manifest.tools?.deny ?? [])
+          for (const tool of definitions) {
+            if (denied.has(tool.name)) continue
+            let dispose: unknown
+            try {
+              dispose = registry.register(tool)
+            } catch (error) {
+              disposeAll(toolDisposers)
+              disposeAll(disposers)
+              return { ok: false, reason: 'tool-register-failed', message: errorMessage(error) }
+            }
+            if (typeof dispose === 'function') toolDisposers.push(dispose as () => void)
+            toolNames.push(tool.name)
+            if (options.debug === true) {
+              try {
+                console.error(`[dsh-context-provider] registered direct tool ${tool.name} for scope=${context.scope}`)
+              } catch {
+                /* ignore */
+              }
+            }
+          }
+        }
+      }
+
       let mcpHandle: McpHandle | undefined
       if (manifest.mcp !== undefined) {
         const mounted = await startMcp(pack, options, context)
         if (!mounted.ok) {
+          disposeAll(toolDisposers)
           disposeAll(disposers)
           return mounted
         }
@@ -363,6 +421,8 @@ export function createProviderDriver(options: ProviderDriverOptions): ProviderDr
       const handle: ProviderHandle = {
         kind: 'provider',
         ...(mcpHandle !== undefined ? { mcp: mcpHandle } : {}),
+        directToolDisposers: toolDisposers,
+        directToolNames: toolNames,
         skillDisposers: disposers,
         skillNames,
       }
@@ -378,6 +438,19 @@ export function createProviderDriver(options: ProviderDriverOptions): ProviderDr
         return
       }
       if (handle['kind'] !== 'provider') return
+      const directToolDisposers = handle['directToolDisposers']
+      if (Array.isArray(directToolDisposers)) {
+        for (let index = directToolDisposers.length - 1; index >= 0; index -= 1) {
+          const dispose = directToolDisposers[index]
+          if (typeof dispose === 'function') {
+            try {
+              dispose()
+            } catch {
+              /* keep releasing the remaining direct tool registrations */
+            }
+          }
+        }
+      }
       const disposers = handle['skillDisposers']
       if (Array.isArray(disposers)) {
         for (let index = disposers.length - 1; index >= 0; index -= 1) {

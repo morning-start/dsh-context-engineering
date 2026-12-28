@@ -44,3 +44,28 @@ test('pack helpers and ContractError', () => {
   assert.ok(Object.isFrozen(defineProviderPack({ manifest: stdio }).manifest))
   assert.throws(() => defineProviderManifest({ id: 'Bad', title: '', scope: 'nope' }), ContractError)
 })
+
+test('provider packs can declare global direct tools', () => {
+  const tool = {
+    name: 'mcp__direct-probe__echo',
+    description: 'Echo a value',
+    parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
+    execute: async () => ({ text: 'ok' }),
+  }
+  const pack = defineProviderPack({
+    manifest: { id: 'direct-probe', title: 'Direct probe', scope: 'global' },
+    directTools: [tool],
+  })
+  assert.equal(pack.directTools.length, 1)
+  assert.ok(Object.isFrozen(pack.directTools))
+  assert.equal(validateProviderPack({ manifest: { id: 'direct-probe', title: 'Direct probe', scope: 'global' }, directTools: [tool] }).ok, true)
+  const wrongScope = validateProviderPack({ manifest: { id: 'direct-probe', title: 'Direct probe', scope: 'session' }, directTools: [tool] })
+  assert.equal(wrongScope.ok, false)
+  assert.ok(wrongScope.errors.some((error) => error.path === 'directTools'))
+  const duplicate = validateProviderPack({
+    manifest: { id: 'direct-probe', title: 'Direct probe', scope: 'global' },
+    directTools: [tool, tool],
+  })
+  assert.equal(duplicate.ok, false)
+  assert.ok(duplicate.errors.some((error) => error.message.includes('duplicate direct tool name')))
+})

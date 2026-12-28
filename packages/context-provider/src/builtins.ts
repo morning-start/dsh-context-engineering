@@ -1,5 +1,16 @@
-import { contextModeDistribution } from '@morning-start/dsh-context-core'
-import { defineProviderPack, type ProviderPack } from '@morning-start/dsh-context-provider-sdk'
+import {
+  contextModeDistribution,
+  contextModeImplementationSupported,
+  contextModeLaunch,
+  type ContextModeImplementation,
+  type ContextModeUpstreamDistribution,
+} from '@morning-start/dsh-context-core'
+import {
+  defineProviderPack,
+  type ProviderDirectToolsContext,
+  type ProviderPack,
+} from '@morning-start/dsh-context-provider-sdk'
+import { createContextMoonDirectTools } from './context-moon-tools.js'
 
 /**
  * Optional built-in provider catalog, carried over from the former
@@ -12,32 +23,51 @@ function pack(input: Parameters<typeof defineProviderPack>[0]['manifest']): Prov
   return defineProviderPack({ manifest: input })
 }
 
-const contextMode = contextModeDistribution(process.platform, process.arch)
+const contextModeUpstream = contextModeDistribution(process.platform, process.arch, 'context-mode') as ContextModeUpstreamDistribution
+const contextModeMcp = contextModeLaunch(contextModeUpstream, 'server', process.env)
+
+const contextModeUpstreamPack: ProviderPack = pack({
+  id: 'context-mode',
+  title: contextModeUpstream.title,
+  description: 'Keep large tool output out of the context window; run or index data locally, then search a SQLite FTS5 index.',
+  version: contextModeUpstream.version,
+  upstreamVersion: contextModeUpstream.version,
+  scope: 'session',
+  direct: {
+    runtime: 'node',
+    package: contextModeUpstream.packageName,
+    version: contextModeUpstream.version,
+    minVersion: contextModeUpstream.minNodeVersion,
+    entry: contextModeUpstream.entry,
+    args: ['server', '--agent', 'claude-code'],
+  },
+  tools: { deny: ['ctx_upgrade', 'ctx_doctor'] },
+  mcp: {
+    transport: 'stdio',
+    command: contextModeMcp.command,
+    args: [...contextModeMcp.args],
+    toolLoading: 'eager',
+  },
+})
+
+const contextMoonPack: ProviderPack | undefined = (() => {
+  const distribution = contextModeDistribution(process.platform, process.arch, 'context-moon')
+  if (distribution.implementation !== 'context-moon') return undefined
+  return defineProviderPack({
+    manifest: {
+      id: 'context-mode',
+      title: distribution.title,
+      description: 'Keep large tool output out of the context window; run or index data locally, then search a SQLite FTS5 index.',
+      version: distribution.version,
+      upstreamVersion: distribution.version,
+      scope: 'global',
+    },
+    directTools: (context: ProviderDirectToolsContext) => createContextMoonDirectTools(context.ctx, distribution),
+  })
+})()
 
 export const BUILTIN_PROVIDER_PACKS: readonly ProviderPack[] = Object.freeze([
-  pack({
-    id: 'context-mode',
-    title: contextMode.title,
-    description: 'Keep large tool output out of the context window; run or index data locally, then search a SQLite FTS5 index.',
-    version: contextMode.version,
-    upstreamVersion: contextMode.version,
-    scope: 'session',
-    direct: {
-      runtime: 'node',
-      package: contextMode.packageName,
-      version: contextMode.version,
-      minVersion: contextMode.minNodeVersion,
-      entry: contextMode.entry,
-      args: ['server', '--agent', 'claude-code'],
-    },
-    tools: { deny: ['ctx_upgrade', 'ctx_doctor'] },
-    mcp: {
-      transport: 'stdio',
-      command: 'npx',
-      args: ['--yes', contextMode.packageSpec, 'server', '--agent', 'claude-code'],
-      toolLoading: 'eager',
-    },
-  }),
+  contextModeUpstreamPack,
   pack({
     id: 'codegraph',
     title: 'CodeGraph',
@@ -152,6 +182,22 @@ const BY_ID = new Map(BUILTIN_PROVIDER_PACKS.map((entry) => [entry.manifest.id, 
 
 export const BUILTIN_PROVIDER_IDS: readonly string[] = Object.freeze([...BY_ID.keys()])
 
-export function findBuiltinProviderPack(id: string): ProviderPack | undefined {
+export function contextModeProviderPack(implementation: ContextModeImplementation = 'context-mode'): ProviderPack {
+  return implementation === 'context-moon' && contextMoonPack !== undefined
+    ? contextMoonPack
+    : contextModeUpstreamPack
+}
+
+export function contextModeImplementationOptions(): readonly ContextModeImplementation[] {
+  return contextModeImplementationSupported(process.platform, process.arch)
+    ? ['context-mode', 'context-moon']
+    : ['context-mode']
+}
+
+export function findBuiltinProviderPack(
+  id: string,
+  contextModeImplementation: ContextModeImplementation = 'context-mode',
+): ProviderPack | undefined {
+  if (id === 'context-mode') return contextModeProviderPack(contextModeImplementation)
   return BY_ID.get(id)
 }

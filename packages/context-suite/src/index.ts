@@ -9,6 +9,7 @@
 import {
   detectCompetingPlugins,
   getService,
+  normalizeContextModeImplementation,
   provideService,
   CONTEXT_CORE_SERVICE,
   type CompetingPluginHit,
@@ -22,6 +23,8 @@ import {
   BUILTIN_PROVIDER_IDS,
   BUILTIN_PROVIDER_PACKS,
   CONTEXT_PROVIDER_SERVICE,
+  contextModeImplementationOptions,
+  contextModeProviderPack,
   normalizeDirectOverride,
   probeDirectRuntime,
   type ProviderPack,
@@ -894,7 +897,14 @@ export function buildProviderCatalog(providerStatus: unknown): readonly Record<s
   }
   const catalog: Record<string, unknown>[] = []
   const seen = new Set<string>()
-  for (const pack of BUILTIN_PROVIDER_PACKS) {
+  const contextModeImplementation = normalizeContextModeImplementation(status['contextModeImplementation'])
+  const implementationOptions = Array.isArray(status['contextModeImplementationOptions'])
+    ? status['contextModeImplementationOptions'].filter((value): value is string => value === 'context-mode' || value === 'context-moon')
+    : [...contextModeImplementationOptions()]
+  for (const basePack of BUILTIN_PROVIDER_PACKS) {
+    const pack = basePack.manifest.id === 'context-mode'
+      ? contextModeProviderPack(contextModeImplementation)
+      : basePack
     const manifest = pack.manifest
     const current = byId.get(manifest.id)
     seen.add(manifest.id)
@@ -912,6 +922,9 @@ export function buildProviderCatalog(providerStatus: unknown): readonly Record<s
       canToggle: true,
       direct: manifest.direct ?? null,
       directOverride: overrideOf(manifest.id),
+      ...(manifest.id === 'context-mode'
+        ? { implementation: contextModeImplementation, implementationOptions }
+        : {}),
     })
   }
   for (const [id, current] of byId) {
@@ -1241,6 +1254,9 @@ function createSuiteDetailPageHandler(): (req: HttpRequestLike, res: HttpRespons
 /** Optional per-service detail. A missing row contributes null, never an error. */
 function collectDetails(ctx: DshPluginContext): Record<string, unknown> {
   const core = getService<ContextCore>(ctx, CONTEXT_CORE_SERVICE)
+  const loader = getService<LoaderLike>(ctx, 'loader')
+  const providerEntry = loader !== undefined ? findRowEntry(loader, 'dsh-context-provider', '@morning-start/dsh-context-provider') : undefined
+  const providerConfig = configObject(providerEntry?.options?.config)
   const readStatus = (name: string): unknown => {
     const target = getService<{ status?: () => unknown }>(ctx, name)
     try {
@@ -1249,11 +1265,19 @@ function collectDetails(ctx: DshPluginContext): Record<string, unknown> {
       return null
     }
   }
+  const providerStatus = readStatus(CONTEXT_PROVIDER_SERVICE)
+  const provider = providerStatus === null || providerStatus === undefined
+    ? null
+    : {
+        ...recordOf(providerStatus),
+        contextModeImplementation: normalizeContextModeImplementation(providerConfig['contextModeImplementation']),
+        contextModeImplementationOptions: [...contextModeImplementationOptions()],
+      }
   return {
     phases: core !== undefined ? core.listPhases().map((phase) => ({ id: phase.id, order: phase.order })) : [],
     compression: readStatus(CONTEXT_COMPRESSION_SERVICE),
     memory: readStatus(CONTEXT_MEMORY_SERVICE),
-    provider: readStatus(CONTEXT_PROVIDER_SERVICE),
+    provider,
     toolOutput: readStatus(CONTEXT_TOOL_OUTPUT_SERVICE),
   }
 }
@@ -1452,6 +1476,11 @@ export function createSuiteStatusHandler(service: ContextSuiteService, ctx: DshP
       sendJson(res, 500, { ok: false, error: { code: 'suite/write-failed', message: error instanceof Error ? error.message : String(error) } })
     })
   }
+  if (method === 'POST' && subpath === '/providers/implementation') {
+    return handleProviderImplementationRequest(res, url, ctx).catch((error) => {
+      sendJson(res, 500, { ok: false, error: { code: 'suite/write-failed', message: error instanceof Error ? error.message : String(error) } })
+    })
+  }
   if (method === 'POST' && subpath === '/memory-adapters/test') {
     return handleMemoryAdapterTestRequest(res, url, ctx).catch((error) => {
       sendJson(res, 500, { ok: false, error: { code: 'suite/write-failed', message: error instanceof Error ? error.message : String(error) } })
@@ -1584,6 +1613,51 @@ async function handleProviderDirectRequest(res: HttpResponseLike, url: URL, ctx:
   })
   await stopActiveProvider()
   sendJson(res, 200, { ok: true, providerId, direct: normalized, ...(probe !== null ? { probe } : {}) })
+}
+
+async function handleProviderImplementationRequest(res: HttpResponseLike, url: URL, ctx: DshPluginContext): Promise<void> {
+  const providerId = (url.searchParams.get('providerId') ?? '').trim()
+  if (providerId !== 'context-mode') {
+    sendJson(res, 400, { ok: false, error: { code: 'suite/implementation-unsupported', message: '只有 context-mode provider 支持选择实现' } })
+    return
+  }
+  const rawValue = url.searchParams.get('value') ?? ''
+  if (rawValue !== 'context-mode' && rawValue !== 'context-moon') {
+    sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-implementation', message: 'value must be context-mode or context-moon' } })
+    return
+  }
+  if (rawValue === 'context-moon' && !contextModeImplementationOptions().includes('context-moon')) {
+    sendJson(res, 400, { ok: false, error: { code: 'suite/implementation-unavailable', message: 'context-moon 当前只支持 Windows x64 与 Linux x64' } })
+    return
+  }
+  const loader = getService<LoaderLike>(ctx, 'loader')
+  if (loader === undefined || typeof loader.entries !== 'function') {
+    loaderUnavailable(res)
+    return
+  }
+  const entry = findRowEntry(loader, 'dsh-context-provider', '@morning-start/dsh-context-provider')
+  if (entry === undefined || entry.options === undefined) {
+    sendJson(res, 404, { ok: false, error: { code: 'suite/row-not-found', message: 'row not found: dsh-context-provider' } })
+    return
+  }
+  const editor = getService<ConfigEditorLike>(ctx, 'configEditor')
+  if (editor === undefined || typeof editor.editRow !== 'function') {
+    sendJson(res, 503, { ok: false, error: { code: 'suite/config-editor-unavailable', message: 'host config editor is unavailable' } })
+    return
+  }
+  const stopActiveProvider = async (): Promise<void> => {
+    const live = getService<{ stopProvider?(id: string): Promise<boolean> }>(ctx, CONTEXT_PROVIDER_SERVICE)
+    try { await live?.stopProvider?.(providerId) } catch { /* restart is best-effort; next pre-step can retry */ }
+  }
+  await stopActiveProvider()
+  await editor.editRow(entry, (current) => {
+    const merged = configObject(current)
+    if (rawValue === 'context-mode') delete merged['contextModeImplementation']
+    else merged['contextModeImplementation'] = rawValue
+    return merged
+  })
+  await stopActiveProvider()
+  sendJson(res, 200, { ok: true, providerId, implementation: rawValue })
 }
 
 async function handleMemoryAdapterTestRequest(res: HttpResponseLike, url: URL, ctx: DshPluginContext): Promise<void> {

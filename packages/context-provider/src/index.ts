@@ -13,6 +13,7 @@
  */
 import {
   getService,
+  normalizeContextModeImplementation,
   readConfigObject,
   sessionIdOf,
   type DshPluginContext,
@@ -35,6 +36,7 @@ import {
 import { computeAgentToolDeny } from './tool-visibility.js'
 
 export * from './builtins.js'
+export * from './context-moon-tools.js'
 export * from './driver.js'
 export * from './direct.js'
 export * from './bootstrap.js'
@@ -107,11 +109,12 @@ function collectProviderPacks(raw: Record<string, unknown>): { packs: ProviderPa
   const packs: ProviderPack[] = []
   const warnings: string[] = []
   const seen = new Set<string>()
+  const contextModeImplementation = normalizeContextModeImplementation(raw['contextModeImplementation'])
   for (const entry of list) {
     let pack: ProviderPack
     try {
       if (typeof entry === 'string') {
-        const found = findBuiltinProviderPack(entry)
+        const found = findBuiltinProviderPack(entry, contextModeImplementation)
         if (found === undefined) {
           warnings.push(`unknown built-in provider "${entry}" (known: ${BUILTIN_PROVIDER_IDS.join(', ')})`)
           continue

@@ -83,6 +83,7 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
             event: input.event,
             fields: input.fields ?? {},
             serverName: contextMode.serverName,
+            implementation: contextModeImplementationOf(ctx),
           })
         },
         callTool: async (call) => {
@@ -206,6 +207,17 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 function agentOf(value: unknown): unknown {
   return isObject(value) && value['agent'] !== undefined ? value['agent'] : undefined
+}
+
+/**
+ * The provider registry is the source of truth for which context-mode
+ * implementation the user selected. A direct-tools pack means context-moon;
+ * anything else keeps the upstream hook runner.
+ */
+function contextModeImplementationOf(ctx: DshPluginContext): 'context-mode' | 'context-moon' {
+  const provider = getService<{ readonly registry?: { get?(id: string): unknown } }>(ctx, 'contextProvider')
+  const pack = provider?.registry?.get?.('context-mode')
+  return isObject(pack) && pack['directTools'] !== undefined ? 'context-moon' : 'context-mode'
 }
 
 function cwdOfAgent(agent: unknown): string | undefined {

@@ -3,10 +3,16 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { contextModeDistribution, createContextCore } from '@morning-start/dsh-context-core'
+import {
+  contextModeDistribution,
+  contextModeImplementationSupported,
+  contextModeLaunch,
+  createContextCore,
+} from '@morning-start/dsh-context-core'
 import {
   apply,
   CONTEXT_MODE_HOOK_ARGS,
+  contextModeHookArgs,
   createContextModeIndexInterceptor,
   createContextModeSessionHooks,
   createReadDenyHook,
@@ -245,7 +251,11 @@ test('plugin registers context-mode interceptor when enabled and tools service e
 
 test('Context Mode hook answer parsing and tool prefix rewriting', () => {
   const distribution = contextModeDistribution(process.platform, process.arch)
-  assert.deepEqual([...CONTEXT_MODE_HOOK_ARGS], ['--yes', distribution.packageSpec, 'hook', '--agent', 'claude-code'])
+  assert.deepEqual([...CONTEXT_MODE_HOOK_ARGS], [...contextModeLaunch(distribution, 'hook', process.env).args])
+  if (contextModeImplementationSupported(process.platform, process.arch)) {
+    const moon = contextModeDistribution(process.platform, process.arch, 'context-moon')
+    assert.deepEqual([...contextModeHookArgs('context-moon')], [...contextModeLaunch(moon, 'hook', process.env).args])
+  }
   assert.equal(rewriteToolPrefix('use mcp__context-mode__ctx_search now', 'probe'), 'use mcp__probe__ctx_search now')
   assert.equal(rewriteToolPrefix('unchanged', 'probe'), 'unchanged')
   assert.equal(extractAdditionalContext(JSON.stringify({ hookSpecificOutput: { additionalContext: 'resume block' } })), 'resume block')

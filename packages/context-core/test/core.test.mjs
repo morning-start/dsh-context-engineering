@@ -6,6 +6,7 @@ import {
   createContextCore,
   createHostModelPort,
   contextModeDistribution,
+  contextModeLaunch,
   detectCompetingPlugins,
   estimateTokens,
   lastUserText,
@@ -21,20 +22,46 @@ test('token estimate is the shared 3-chars-per-token heuristic', () => {
   assert.equal(estimateTokens('上下文工程'), 2)
 })
 
-test('context-mode distribution picks context-moon only on Windows x64', () => {
-  const moon = contextModeDistribution('win32', 'x64')
-  assert.equal(moon.implementation, 'context-moon')
-  assert.equal(moon.packageName, 'context-moon')
-  assert.equal(moon.packageSpec, 'context-moon@0.1.0')
-  assert.equal(moon.entry, 'bin/context-mode.js')
-  assert.equal(moon.minNodeVersion, '18.0.0')
-  for (const [platform, arch] of [['win32', 'arm64'], ['linux', 'x64'], ['darwin', 'arm64']]) {
-    const upstream = contextModeDistribution(platform, arch)
+test('context-mode distribution defaults upstream and can select native context-moon on Windows and Linux x64', () => {
+  const defaultWindows = contextModeDistribution('win32', 'x64')
+  assert.equal(defaultWindows.implementation, 'context-mode')
+  assert.equal(defaultWindows.launch, 'node')
+
+  const windows = contextModeDistribution('win32', 'x64', 'context-moon')
+  assert.equal(windows.implementation, 'context-moon')
+  assert.equal(windows.launch, 'native')
+  assert.equal(windows.version, '0.1.0')
+  assert.equal(windows.command, 'context-moon.exe')
+  assert.deepEqual(contextModeLaunch(windows, 'server'), {
+    command: 'context-moon.exe',
+    args: ['server', '--agent', 'claude-code'],
+  })
+  assert.deepEqual(contextModeLaunch(windows, 'hook'), {
+    command: 'context-moon.exe',
+    args: ['hook', '--agent', 'claude-code'],
+  })
+  assert.equal(contextModeLaunch(windows, 'hook', { CONTEXT_MOON_BIN: ' /custom/context-moon.exe ' }).command, '/custom/context-moon.exe')
+
+  const linux = contextModeDistribution('linux', 'x64', 'context-moon')
+  assert.equal(linux.implementation, 'context-moon')
+  assert.equal(linux.command, 'context-moon')
+  assert.deepEqual(contextModeLaunch(linux, 'server'), {
+    command: 'context-moon',
+    args: ['server', '--agent', 'claude-code'],
+  })
+
+  for (const [platform, arch] of [['win32', 'arm64'], ['linux', 'arm64'], ['darwin', 'x64'], ['darwin', 'arm64']]) {
+    const upstream = contextModeDistribution(platform, arch, 'context-moon')
     assert.equal(upstream.implementation, 'context-mode')
+    assert.equal(upstream.launch, 'node')
     assert.equal(upstream.packageName, 'context-mode')
     assert.equal(upstream.packageSpec, 'context-mode@2.2.24')
     assert.equal(upstream.entry, 'cli.mjs')
     assert.equal(upstream.minNodeVersion, '24.15.0')
+    assert.deepEqual(contextModeLaunch(upstream, 'hook'), {
+      command: 'npx',
+      args: ['--yes', 'context-mode@2.2.24', 'hook', '--agent', 'claude-code'],
+    })
   }
 })
 

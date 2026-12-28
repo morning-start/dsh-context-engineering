@@ -3,13 +3,18 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { contextModeDistribution } from '@morning-start/dsh-context-core'
+import {
+  contextModeDistribution,
+  contextModeImplementationSupported,
+  contextModeLaunch,
+} from '@morning-start/dsh-context-core'
 import {
   apply,
   BUILTIN_PROVIDER_IDS,
   BUILTIN_PROVIDER_PACKS,
   buildDirectLaunch,
   computeAgentToolDeny,
+  contextModeProviderPack,
   createProviderBootstrap,
   createProviderDriver,
   createProviderService,
@@ -131,20 +136,37 @@ test('built-in provider catalog is valid and exposes expected ids', () => {
   assert.ok(BUILTIN_PROVIDER_IDS.includes('context-mode'))
   assert.equal(BUILTIN_PROVIDER_PACKS.length, BUILTIN_PROVIDER_IDS.length)
   const contextMode = BUILTIN_PROVIDER_PACKS.find((entry) => entry.manifest.id === 'context-mode')
-  assert.equal(contextMode.manifest.scope, 'session')
-  assert.equal(contextMode.manifest.mcp.transport, 'stdio')
-  const distribution = contextModeDistribution(process.platform, process.arch)
+  const distribution = contextModeDistribution(process.platform, process.arch, 'context-mode')
   assert.equal(contextMode.manifest.version, distribution.version)
   assert.equal(contextMode.manifest.title, distribution.title)
-  assert.equal(contextMode.manifest.mcp.args[1], distribution.packageSpec)
+  assert.equal(contextMode.manifest.scope, 'session')
+  const launch = contextModeLaunch(distribution, 'server', process.env)
+  assert.equal(contextMode.manifest.mcp.transport, 'stdio')
+  assert.equal(contextMode.manifest.mcp.command, launch.command)
+  assert.deepEqual(contextMode.manifest.mcp.args, [...launch.args])
   assert.equal(contextMode.manifest.direct.package, distribution.packageName)
   assert.equal(contextMode.manifest.direct.version, distribution.version)
   assert.equal(contextMode.manifest.direct.entry, distribution.entry)
   assert.equal(contextMode.manifest.direct.minVersion, distribution.minNodeVersion)
+
+  const moon = contextModeProviderPack('context-moon')
+  if (contextModeImplementationSupported(process.platform, process.arch)) {
+    assert.equal(moon.manifest.scope, 'global')
+    assert.equal(moon.manifest.mcp, undefined)
+    assert.equal(moon.manifest.direct, undefined)
+    assert.equal(typeof moon.directTools, 'function')
+    const tools = moon.directTools({ ctx: {}, manifest: moon.manifest, scope: 'global' })
+    assert.equal(tools.length, 9)
+    assert.ok(tools.some((tool) => tool.name === 'mcp__context-mode__ctx_index'))
+    assert.ok(tools.some((tool) => tool.name === 'mcp__context-mode__ctx_search'))
+    assert.ok(tools.every((tool) => tool.name.startsWith('mcp__context-mode__ctx_')))
+  } else {
+    assert.equal(moon, contextMode)
+  }
   for (const entry of BUILTIN_PROVIDER_PACKS) {
     assert.ok(entry.manifest.id.length > 0)
     assert.ok(entry.manifest.title.length > 0)
-    assert.ok(entry.manifest.mcp !== undefined)
+    assert.ok(entry.manifest.mcp !== undefined || entry.directTools !== undefined)
   }
 })
 
@@ -194,6 +216,88 @@ test('direct runtime validates/normalizes, resolves node entry, probes and overr
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
+})
+
+test('context-mode implementation configuration defaults upstream and can select context-moon', () => {
+  const makeCtx = () => {
+    const services = new Map()
+    const listeners = new Map()
+    const ctx = {
+      provide: (name, value) => services.set(name, value),
+      get: (name) => services.get(name),
+      on: (event, listener) => {
+        listeners.set(event, listener)
+        return () => listeners.delete(event)
+      },
+      logger: { warn: () => {} },
+    }
+    return { ctx, services, listeners }
+  }
+
+  const upstream = makeCtx()
+  apply(upstream.ctx, { providers: ['context-mode'] })
+  const upstreamPack = upstream.services.get('contextProvider').registry.get('context-mode')
+  assert.equal(upstreamPack.manifest.scope, 'session')
+  assert.ok(upstreamPack.manifest.mcp !== undefined)
+  assert.equal(upstreamPack.directTools, undefined)
+
+  const moon = makeCtx()
+  apply(moon.ctx, { providers: ['context-mode'], contextModeImplementation: 'context-moon' })
+  const moonPack = moon.services.get('contextProvider').registry.get('context-mode')
+  if (contextModeImplementationSupported(process.platform, process.arch)) {
+    assert.equal(moonPack.manifest.scope, 'global')
+    assert.equal(moonPack.manifest.mcp, undefined)
+    assert.equal(typeof moonPack.directTools, 'function')
+  } else {
+    assert.equal(moonPack.manifest.scope, 'session')
+  }
+})
+
+test('provider direct tools register on the host tools registry and dispose on stop', async () => {
+  const registered = []
+  const disposed = []
+  const ctx = {
+    get: (name) => name === 'tools'
+      ? {
+          register: (tool) => {
+            registered.push(tool)
+            return () => { disposed.push(tool.name) }
+          },
+        }
+      : undefined,
+  }
+  const pack = {
+    manifest: {
+      id: 'direct-probe',
+      title: 'Direct probe',
+      scope: 'global',
+      tools: { deny: ['blocked'] },
+    },
+    directTools: (context) => {
+      assert.equal(context.scope, 'global')
+      return [
+        {
+          name: 'mcp__context-mode__ctx_probe',
+          description: 'Probe direct tool',
+          parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
+          execute: async () => ({ text: 'ok' }),
+        },
+        {
+          name: 'blocked',
+          description: 'Denied direct tool',
+          parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
+          execute: async () => ({ text: 'blocked' }),
+        },
+      ]
+    },
+  }
+  const driver = createProviderDriver({ ctx })
+  const started = await driver.start(pack, { scope: 'global' })
+  assert.equal(started.ok, true)
+  assert.deepEqual(registered.map((tool) => tool.name), ['mcp__context-mode__ctx_probe'])
+  assert.deepEqual(started.handle.directToolNames, ['mcp__context-mode__ctx_probe'])
+  await driver.stop(pack, started.handle, { scope: 'global' })
+  assert.deepEqual(disposed, ['mcp__context-mode__ctx_probe'])
 })
 
 test('provider tools.deny is applied as a combined restriction for ready providers and lifted on stop', async () => {
