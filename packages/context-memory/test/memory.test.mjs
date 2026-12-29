@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { createContextCore } from '@morning-start/dsh-context-core'
 import {
   apply,
@@ -17,6 +18,7 @@ import {
   inferIntent,
   intentAwareRecaller,
   lexicalRecaller,
+  loadClaimsFromFile,
   MEMORY_OWNER,
   memoryEvidenceId,
   ruleRecencyRecaller,
@@ -1263,4 +1265,118 @@ test('graph-anchored recall boosts supported claims and falls back to lexical re
 
   const direct = recallGraphAnchored({ claims, query: 'deploy', scopeKey: '*', budgetTokens: 10000, graphIndex: createGraphIndex(graph) })
   assert.equal(direct.hits[0].claim.id, 'anchored')
+})
+
+test('ingest extractor and claim Store exceptions release leases without deleting pre-held claims', async () => {
+  for (const preHeld of [false, true]) {
+    for (const failure of ['extractor', 'store']) {
+      const core = createContextCore()
+      const store = createInMemoryClaimStore()
+      const service = createMemoryService({ core, store, registerPhase: false })
+      try {
+        const existing = service.remember({ text: 'keep the existing independent claim', kind: 'fact' })
+        if (preHeld) assert.equal(service.claimWriter('failure-session').ok, true)
+        service.registerExtractor({ ...userConstraintExtractor, id: 'boundary-extractor', run: () => {
+          if (failure === 'extractor') throw new Error('extractor failed')
+          return { claims: [{ text: 'a new distinct draft', kind: 'fact' }] }
+        } })
+        const put = store.put.bind(store)
+        if (failure === 'store') store.put = () => { throw new Error('claim Store failed') }
+        const input = { sessionId: 'failure-session', extractorId: 'boundary-extractor', messages: [{ seq: 1, role: 'user', text: 'a new distinct draft' }] }
+        if (failure === 'store') await assert.rejects(() => service.ingest(input), /claim Store failed/)
+        else {
+          const outcome = await service.ingest(input)
+          assert.equal(outcome.ok, false)
+          assert.equal(outcome.error, 'extractor failed')
+          assert.deepEqual(outcome.added, [])
+        }
+        assert.deepEqual(service.listClaims().map((claim) => claim.id), [existing.id])
+        assert.equal(core.writers.leasesSnapshot().length, 0)
+        assert.equal(core.writers.hasOwner('memory', MEMORY_OWNER), preHeld)
+        store.put = put
+        const retry = await service.ingest({ ...input, extractorId: 'ruled-extractor', messages: [{ seq: 2, role: 'user', text: '必须使用 pnpm 跑测试' }] })
+        assert.equal(retry.ok, true)
+        assert.equal(retry.added.length, 1)
+        assert.equal(core.writers.leasesSnapshot().length, 0)
+        assert.equal(core.writers.hasOwner('memory', MEMORY_OWNER), preHeld)
+      } finally { service.dispose() }
+    }
+  }
+})
+
+test('legacy bare claims retain scope and recorder while old algorithm selections remain executable', async () => {
+  const dir = mkdtempSync(join(fileURLToPath(new URL('../../../tmp/', import.meta.url)), 'b1-legacy-claims-'))
+  try {
+    const file = join(dir, 'claims.json')
+    const legacy = { id: 'legacy', text: 'always use pnpm tests', kind: 'rule', state: 'observed', scopeKey: 'project:legacy', recordedBy: { algorithm: 'ruled-extractor', version: 1 }, support: [{ episode: 'old-session', seq: 7 }] }
+    writeFileSync(file, JSON.stringify([legacy]))
+    const loaded = loadClaimsFromFile(file)
+    assert.equal(loaded.length, 1)
+    assert.deepEqual(loaded[0].recordedBy, legacy.recordedBy)
+    const service = createMemoryService({ core: createContextCore(), registerPhase: false, store: createInMemoryClaimStore({ initialClaims: loaded }), config: { extractorId: 'ruled-extractor', recallerId: 'lexical-recall' } })
+    try {
+      assert.equal((await service.recall({ query: 'pnpm', scopeKey: 'project:legacy' }))[0].claim.id, 'legacy')
+      assert.deepEqual(await service.recall({ query: 'pnpm', scopeKey: 'project:other' }), [])
+      const outcome = await service.ingest({ sessionId: 'old-config', scopeKey: 'project:legacy', messages: [{ seq: 8, role: 'user', text: '永远不要使用 npm 发布' }] })
+      assert.equal(outcome.ok, true)
+      assert.equal(outcome.added[0].recordedBy.algorithm, 'ruled-extractor')
+    } finally { service.dispose() }
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('cross-session TVR missing Store evidence stays explicitly unverified and project scope stays isolated', async () => {
+  const core = createContextCore({ config: { injectionBudgetTokens: 3000 } })
+  const service = createMemoryService({ core, config: { recallerId: 'tiered-verified-recall', recallBudgetTokens: 3000, defaultScopeKey: 'project:p1' } })
+  try {
+    service.remember({ text: '修复构建失败', kind: 'fact', scopeKey: 'project:p1', support: [{ episode: 'absent-session', seq: 2, quote: '修复构建失败' }], state: 'candidate' })
+    const found = await service.recallInjection('修复 src/app.ts 崩溃', 'project:p1', 's2', new Map(), async (episode, seq) => (await core.context.retrieve(memoryEvidenceId(episode, seq)))?.content)
+    assert.ok(found)
+    assert.match(found.message.content[0].text, /需要核对原文/)
+    assert.doesNotMatch(found.message.content[0].text, /原文证据 seq=2/)
+    assert.equal(await service.recallInjection('修复 src/app.ts 崩溃', 'project:p2', 's2', new Map()), null)
+  } finally { service.dispose() }
+})
+
+test('failed multi-draft ingest leaves no partial claims from that operation', async () => {
+  const core = createContextCore()
+  const store = createInMemoryClaimStore()
+  const service = createMemoryService({ core, store, registerPhase: false })
+  try {
+    const prior = service.remember({ text: 'prior successful independent operation', kind: 'fact' })
+    service.registerExtractor({ ...userConstraintExtractor, id: 'two-drafts', run: () => ({ claims: [
+      { text: 'first distinct operation draft', kind: 'rule' },
+      { text: 'second unrelated pending preference', kind: 'preference' },
+    ] }) })
+    const put = store.put.bind(store)
+    let writes = 0
+    store.put = (claim) => { if (++writes === 2) throw new Error('second write failed'); return put(claim) }
+    await assert.rejects(() => service.ingest({ sessionId: 'partial-failure', extractorId: 'two-drafts', messages: [{ seq: 1, role: 'user', text: 'two independent drafts' }] }), /second write failed/)
+    assert.equal(core.writers.leasesSnapshot().length, 0)
+    assert.equal(core.writers.hasOwner('memory', MEMORY_OWNER), false)
+    assert.deepEqual(service.listClaims().map((claim) => claim.id), [prior.id], 'a failed ingest must preserve earlier operations but not its own partial writes')
+  } finally { service.dispose() }
+})
+
+test('failed ingest rolls back an updated existing claim as well as its new draft', async () => {
+  const core = createContextCore()
+  const store = createInMemoryClaimStore()
+  const service = createMemoryService({ core, store, registerPhase: false })
+  try {
+    const existing = service.remember({ text: 'existing durable preference', kind: 'fact' })
+    service.registerExtractor({ ...userConstraintExtractor, id: 'update-and-fail', run: () => ({ claims: [
+      { text: existing.text, kind: 'fact', support: [{ seq: 9, quote: 'new support' }] },
+      { text: 'second independent draft', kind: 'preference' },
+    ] }) })
+    const put = store.put.bind(store)
+    let writes = 0
+    store.put = (claim) => { if (++writes === 2) throw new Error('post-update write failed'); return put(claim) }
+    await assert.rejects(() => service.ingest({ sessionId: 'update-failure', extractorId: 'update-and-fail', messages: [{ seq: 1, role: 'user', text: 'update then fail' }] }), /post-update write failed/)
+    const remaining = service.listClaims()
+    assert.equal(remaining.length, 1)
+    assert.equal(remaining[0].id, existing.id)
+    assert.equal(remaining[0].text, existing.text)
+    assert.equal(remaining[0].kind, existing.kind)
+    assert.deepEqual(remaining[0].support, existing.support)
+    assert.equal(core.writers.leasesSnapshot().length, 0)
+  } finally { service.dispose() }
 })

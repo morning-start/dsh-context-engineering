@@ -380,7 +380,30 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
       updatedAt: timestamp,
     }))
     const plan = reconcileClaims({ incoming, existing: store.list(), now: timestamp, settings: config.reconcile })
-    for (const claim of plan.toWrite) store.put(claim)
+    const before = new Map<string, Claim | undefined>()
+    try {
+      for (const claim of plan.toWrite) {
+        if (!before.has(claim.id)) before.set(claim.id, store.get(claim.id))
+        store.put(claim)
+      }
+    } catch (error) {
+      // An ingest is one logical write. Undo only ids touched by this attempt;
+      // earlier claims keep their content and state (restoring also refreshes
+      // the implementation's storage timestamp).
+      let rollbackError: unknown
+      for (const [id, previous] of [...before].reverse()) {
+        try {
+          if (previous === undefined) store.delete(id)
+          else store.put(previous)
+        } catch (cause) {
+          rollbackError ??= cause
+        }
+      }
+      if (rollbackError !== undefined) {
+        throw new AggregateError([error, rollbackError], 'claim write failed and rollback failed')
+      }
+      throw error
+    }
     const added: Claim[] = []
     for (const operation of plan.operations) {
       if (operation.op !== 'add' && operation.op !== 'update') continue
