@@ -251,8 +251,8 @@ export async function sandboxFetch(sandbox, resource = '/', { timeoutMs = 10000,
 }
 
 function hostTokenFromOutput(text) {
-  const match = /dsh web: (http:\/\/127\.0\.0\.1:3101\/\?token=[^\s]+)/.exec(text)
-  return match ? new URL(match[1]).searchParams.get('token') : undefined
+  const matches = [...text.matchAll(/dsh web: (http:\/\/127\.0\.0\.1:3101\/\?token=[^\s]+)/g)]
+  return matches.length ? new URL(matches.at(-1)[1]).searchParams.get('token') : undefined
 }
 
 /** Never prints or records the token in evidence summaries. */
@@ -264,6 +264,8 @@ export function readSandboxHostToken(run) {
 async function startSandboxHost(run, sb, host) {
   const stdout = runPath(run, 'sandbox-host.stdout.log')
   const stderr = runPath(run, 'sandbox-host.stderr.log')
+  fs.writeFileSync(stdout, '')
+  fs.writeFileSync(stderr, '')
   const outFd = fs.openSync(stdout, 'a')
   const errFd = fs.openSync(stderr, 'a')
   const args = ['--expose-internals', host.cli, '--profile', sb.profile, '--no-open', '--port', String(sb.port)]
@@ -308,8 +310,12 @@ export async function preflight({ sandbox = 'suite-check', run, expectedHostVers
     if (unique.length > 1) throw fail('listener-health', 'ambiguous sandbox listeners');
     if (unique.length === 0) {
       launched = await startSandboxHost(run, sb, host);
-      listeners = await listenerIdentity(run);
-      unique = [...new Set(listeners.map(p => p.pid))];
+      for (let attempt = 0; attempt < 50; attempt += 1) {
+        await new Promise(resolve => setTimeout(resolve, 200))
+        listeners = await listenerIdentity(run)
+        unique = [...new Set(listeners.map(p => p.pid))]
+        if (unique.length === 1) break
+      }
     }
     if (unique.length !== 1) throw fail('listener-health', 'approved sandbox listener not found');
     const listener = listeners[0];
@@ -368,6 +374,25 @@ export async function preflight({ sandbox = 'suite-check', run, expectedHostVers
     record(run, { caseId: 'runtime-preflight', status: 'blocked', actual: { code: error.code ?? 'preflight', message: error.message } });
     throw error;
   }
+}
+
+/** Stop only the host proven by this run's launch record and current listener identity. */
+export async function stopRecordedSandboxHost(run) {
+  const startFile = runPath(run, 'sandbox-host.start.json')
+  if (!fs.existsSync(startFile)) throw fail('listener-provenance', 'no runner launch record for the live host')
+  const start = readJSON(startFile)
+  let active = await listenerIdentity(run)
+  if (active.length === 0) return { stopped: false, pid: start.pid }
+  if (active.length !== 1) throw fail('listener-health', 'ambiguous sandbox listeners')
+  const listener = active[0]
+  if (listener.pid !== start.pid || !listener.commandLine?.includes(`--profile ${start.profile}`) || !listener.commandLine.includes(`--port ${start.port}`) || !listener.executable || !same(canonical(listener.executable), canonical(start.executable))) throw fail('listener-ownership', 'listener does not match the run launch record; will not stop it')
+  process.kill(listener.pid, 'SIGTERM')
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    await new Promise(resolve => setTimeout(resolve, 200))
+    active = await listenerIdentity(run)
+    if (active.length === 0) return { stopped: true, pid: listener.pid }
+  }
+  throw fail('listener-health', 'recorded sandbox host did not stop')
 }
 export async function codeRevision(run) {
   const result = await runCommand(run, 'git', ['rev-parse', 'HEAD'], { label: `revision-${randomUUID().slice(0, 6)}`, timeoutMs: 10000 });
