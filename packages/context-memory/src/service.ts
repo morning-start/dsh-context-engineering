@@ -478,6 +478,13 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
       now: now(),
     })
     if (!claim.ok) return { ok: false, added: [], error: 'writer-conflict' }
+    const lease = core.writers.beginLease('memory', MEMORY_OWNER, sessionId !== undefined ? { sessionId } : {})
+    if (!lease.ok) {
+      // A concurrent ingest by this same service holds the lease; only drop a
+      // claim this call created, never one that existed before it.
+      if (claim.created) core.writers.release('memory', MEMORY_OWNER, sessionId)
+      return { ok: false, added: [], error: lease.reason === 'busy' ? 'writer-busy' : 'writer-conflict' }
+    }
     try {
       const outcome = await service.extract(input)
       if (!outcome.ok || outcome.extractor === undefined) {
@@ -487,7 +494,8 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
       const written = writeExtractedClaims(outcome, scope)
       return { ok: true, added: written.added, operations: written.operations, summary: written.summary }
     } finally {
-      core.writers.release('memory', MEMORY_OWNER, sessionId)
+      lease.lease.end()
+      if (claim.created) core.writers.release('memory', MEMORY_OWNER, sessionId)
     }
   }
 

@@ -8,6 +8,7 @@ Context Suite 的 row 2，提供 `contextCompression` 服务：
 - 内置算法 `window-digest` v1：确定性、不调模型；把最老的若干条折成 bullet digest，保留最近 `keepRecent` 条原文
 - `CompressionEngine`：`compress()` 走算法并校验结果（空 digest、未知 seq 均判失败）；`plan()` 是自动路径的完整决策
 - single-writer：`claimWriter()` / `releaseWriter()` 通过 `contextCore.writers` 占用压缩 writer
+- 执行期 lease（0074）：每次 attempt 在 owner claim 之外申请 `compression` lease，同 owner 并发 attempt 返回 `writer-busy`，`finally` 只结束 lease、不改动 claim
 
 ## 宿主接线
 

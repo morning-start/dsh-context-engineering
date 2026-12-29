@@ -8,6 +8,7 @@ import {
   apply,
   CompressionAlgorithmRegistry,
   CompressionEngine,
+  COMPRESSION_OWNER,
   FileCompressionBookmarkStore,
   FileCompressionStateStore,
   HIERARCHY_TREE_STATE_KEY,
@@ -1069,6 +1070,22 @@ test('M4a: a failing compression algorithm surfaces its engine reason through th
     const traces = core.context.traces({ stage: 'compression' })
     assert.equal(traces.length, 1)
     assert.ok(traces[0].events.some((event) => event.type === 'strategy-error' && /compression-failed:algorithm-failed/.test(event.message ?? '')))
+  } finally {
+    service.dispose()
+  }
+})
+
+test('M4e: a compression attempt is refused while another lease of the same owner is active', async () => {
+  const core = createContextCore()
+  const service = createCompressionService({ core })
+  try {
+    const lease = core.writers.beginLease('compression', COMPRESSION_OWNER, { sessionId: 's1' })
+    assert.equal(lease.ok, true)
+    const { session } = fakeSession()
+    const outcome = await service.autoCompressSession({ sessionId: 's1', session, usage: { promptTokens: 9000, windowTokens: 10000 } })
+    assert.equal(outcome.ok, false)
+    assert.equal(outcome.reason, 'writer-busy')
+    if (lease.ok) lease.lease.end()
   } finally {
     service.dispose()
   }

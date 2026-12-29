@@ -230,6 +230,18 @@ export function createSessionCompressionController(options: SessionCompressionCo
     const startedAt = now()
     const claim = core.writers.acquire('compression', owner, { sessionId: input.sessionId, now: startedAt })
     if (!claim.ok) return record(input.sessionId, manual, failure('writer-conflict'))
+    const lease = core.writers.beginLease('compression', owner, { sessionId: input.sessionId })
+    if (!lease.ok) {
+      return record(input.sessionId, manual, failure(lease.reason === 'busy' ? 'writer-busy' : 'writer-conflict'))
+    }
+    try {
+      return await attemptBody(input, manual)
+    } finally {
+      lease.lease.end()
+    }
+  }
+
+  async function attemptBody(input: SessionCompressionInput, manual: boolean): Promise<SessionCompressionOutcome> {
     const session = asSessionLike(input.session)
     if (session === null) return record(input.sessionId, manual, failure('session-invalid'))
     const plan = planSurfaceReplacement(session, {

@@ -479,6 +479,65 @@ test('M4d: ingest claims the memory writer and fails fast on a conflicting owner
   }
 })
 
+test('M4d: ingest keeps a pre-existing same-owner memory claim after it finishes', async () => {
+  const core = createContextCore()
+  const service = createMemoryService({ core })
+  try {
+    assert.equal(service.claimWriter('s1').ok, true)
+    const outcome = await service.ingest({
+      sessionId: 's1',
+      messages: [{ seq: 1, role: 'user', text: '必须使用 pnpm 跑测试' }],
+    })
+    assert.equal(outcome.ok, true)
+    assert.equal(core.writers.hasOwner('memory', MEMORY_OWNER), true)
+    assert.equal(core.writers.leasesSnapshot().length, 0)
+  } finally {
+    service.dispose()
+  }
+})
+
+test('M4d: concurrent ingest by the same service fails fast with writer-busy', async () => {
+  const core = createContextCore()
+  const service = createMemoryService({ core })
+  try {
+    let release
+    const gate = new Promise((resolve) => {
+      release = resolve
+    })
+    service.registerExtractor({
+      ...userConstraintExtractor,
+      id: 'gated-extractor',
+      run: async () => {
+        await gate
+        return { claims: [{ text: '必须使用 pnpm 跑测试', kind: 'rule' }] }
+      },
+    })
+    const first = service.ingest({
+      sessionId: 's1',
+      extractorId: 'gated-extractor',
+      messages: [{ seq: 1, role: 'user', text: '必须使用 pnpm 跑测试' }],
+    })
+    for (let index = 0; index < 100 && core.writers.leasesSnapshot().length === 0; index += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    }
+    assert.equal(core.writers.leasesSnapshot().length, 1)
+    const second = await service.ingest({
+      sessionId: 's1',
+      extractorId: 'gated-extractor',
+      messages: [{ seq: 1, role: 'user', text: '必须使用 pnpm 跑测试' }],
+    })
+    assert.equal(second.ok, false)
+    assert.equal(second.error, 'writer-busy')
+    release()
+    const firstResult = await first
+    assert.equal(firstResult.ok, true)
+    assert.equal(core.writers.leasesSnapshot().length, 0)
+    assert.equal(core.writers.hasOwner('memory', MEMORY_OWNER), false)
+  } finally {
+    service.dispose()
+  }
+})
+
 test('conversation events include assistant and tool evidence but skip injected user and digest messages', () => {
   const messages = conversationMessagesFromEvents([
     { type: 'user/message', seq: 1, data: { role: 'user', content: [{ type: 'text', text: '真实用户消息' }], source: { kind: 'user' } } },

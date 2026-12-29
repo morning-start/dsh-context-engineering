@@ -99,6 +99,45 @@ export function createContextBudgetLedger(limitTokens: number, quotasInput?: Rea
   }
 }
 
+/**
+ * The snapshot that matches what actually survived the final merge: only kept
+ * injections count, attributed back to the phase that contributed them. The
+ * live ledger passed to phases stays advisory (it cannot see later phases).
+ */
+function injectedBudgetSnapshot(
+  injections: readonly Injection[],
+  originByInjection: WeakMap<Injection, string>,
+  limitTokens: number,
+  quotasInput: Readonly<Record<string, number>> | undefined,
+): ContextBudgetSnapshot {
+  const limit = Math.max(0, Math.floor(Number.isFinite(limitTokens) ? limitTokens : 0))
+  const quotas: Record<string, number> = {}
+  if (quotasInput !== undefined && quotasInput !== null && typeof quotasInput === 'object') {
+    for (const [category, value] of Object.entries(quotasInput)) {
+      if (category === '' || typeof value !== 'number' || !Number.isFinite(value) || value < 0) continue
+      quotas[category] = Math.floor(value)
+    }
+  }
+  const bySource: Record<string, number> = {}
+  const byCategory: Record<string, number> = {}
+  let used = 0
+  for (const injection of injections) {
+    used += injection.tokens
+    const source = originByInjection.get(injection) ?? 'unknown'
+    bySource[source] = (bySource[source] ?? 0) + injection.tokens
+    const category = injectionCategoryOf(injection.message.source.kind)
+    byCategory[category] = (byCategory[category] ?? 0) + injection.tokens
+  }
+  return {
+    limitTokens: limit,
+    usedTokens: used,
+    remainingTokens: Math.max(0, limit - used),
+    bySource,
+    byCategory,
+    quotas,
+  }
+}
+
 export function readCoreConfig(input: unknown): CoreConfig {
   const raw = readConfigObject(input)
   const rawPackages = raw['strategyPackages']
@@ -247,22 +286,28 @@ export function createContextCore(options: CreateContextCoreOptions = {}): Conte
 
     async runPhases(context): Promise<PhaseReport> {
       const errors: PhaseRunError[] = []
-      const raw: unknown[] = []
+      const normalized: Injection[] = []
+      const originByInjection = new WeakMap<Injection, string>()
+      const dropped: { readonly slot: string; readonly reason: MergeDropReason }[] = []
       let phasesRun = 0
-      const budget = createContextBudgetLedger(context.budgetTokens ?? config.injectionBudgetTokens, config.injectionQuotas)
+      const effectiveBudgetTokens = context.budgetTokens ?? config.injectionBudgetTokens
+      const budget = createContextBudgetLedger(effectiveBudgetTokens, config.injectionQuotas)
       for (const phase of listPhases()) {
         phasesRun += 1
         try {
           const result = await phase.run({
             ...context,
             core,
-            budgetTokens: context.budgetTokens ?? config.injectionBudgetTokens,
+            budgetTokens: effectiveBudgetTokens,
             budget,
           })
           if (result !== null && typeof result === 'object' && Array.isArray(result.injections)) {
-            raw.push(...result.injections)
             const phaseMerged = mergeInjections(result.injections, { budgetTokens: Number.MAX_SAFE_INTEGER })
+            for (const issue of phaseMerged.errors) errors.push({ phaseId: phase.id, message: `${issue.path}: ${issue.message}` })
+            for (const entry of phaseMerged.dropped) dropped.push({ slot: entry.slot, reason: entry.reason })
             for (const injection of phaseMerged.injections) {
+              normalized.push(injection)
+              originByInjection.set(injection, phase.id)
               budget.spend(phase.id, injection.tokens, injectionCategoryOf(injection.message.source.kind))
             }
           }
@@ -270,12 +315,13 @@ export function createContextCore(options: CreateContextCoreOptions = {}): Conte
           errors.push({ phaseId: phase.id, message: errorMessage(error) })
         }
       }
-      const merged = mergeInjections(raw, {
-        budgetTokens: context.budgetTokens ?? config.injectionBudgetTokens,
+      const merged = mergeInjections(normalized, {
+        budgetTokens: effectiveBudgetTokens,
         quotas: config.injectionQuotas,
       })
       for (const issue of merged.errors) errors.push({ message: `${issue.path}: ${issue.message}` })
-      const snapshot = budget.snapshot()
+      for (const entry of merged.dropped) dropped.push({ slot: entry.slot, reason: entry.reason })
+      const snapshot = injectedBudgetSnapshot(merged.injections, originByInjection, effectiveBudgetTokens, config.injectionQuotas)
       if (context.sessionId !== '') {
         budgetBySession.set(context.sessionId, { at: now(), budget: snapshot })
         if (budgetBySession.size > 100) {
@@ -286,7 +332,7 @@ export function createContextCore(options: CreateContextCoreOptions = {}): Conte
       return {
         phasesRun,
         injections: merged.injections,
-        dropped: merged.dropped,
+        dropped,
         errors,
         tokensEstimate: merged.tokensEstimate,
         budget: snapshot,

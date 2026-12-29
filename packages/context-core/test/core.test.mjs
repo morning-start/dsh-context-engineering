@@ -122,6 +122,46 @@ test('WriterRegistry enforces one owner per kind and session', () => {
   assert.equal(writers.acquire('memory', 'other-plugin').ok, true)
 })
 
+test('a global writer claim conflicts with session claims of another owner', () => {
+  const writers = new WriterRegistry()
+  const global = writers.acquire('memory', 'plugin-a')
+  assert.equal(global.ok, true)
+  if (global.ok) assert.equal(global.created, true)
+  const sessionConflict = writers.acquire('memory', 'plugin-b', { sessionId: 's1' })
+  assert.equal(sessionConflict.ok, false)
+  if (!sessionConflict.ok) assert.equal(sessionConflict.heldBy.sessionId, '*')
+  // same owner may hold a session slot alongside its global claim
+  assert.equal(writers.acquire('memory', 'plugin-a', { sessionId: 's1' }).ok, true)
+  assert.equal(writers.release('memory', 'plugin-a'), true)
+  assert.equal(writers.acquire('memory', 'plugin-b', { sessionId: 's2' }).ok, true)
+  const globalConflict = writers.acquire('memory', 'plugin-a')
+  assert.equal(globalConflict.ok, false)
+  if (!globalConflict.ok) assert.equal(globalConflict.heldBy.sessionId, 's2')
+})
+
+test('writer leases serialize execution and never create or remove owner claims', () => {
+  const writers = new WriterRegistry()
+  const first = writers.beginLease('memory', 'dsh-context-memory', { sessionId: 's1' })
+  assert.equal(first.ok, true)
+  const busy = writers.beginLease('memory', 'dsh-context-memory', { sessionId: 's1' })
+  assert.equal(busy.ok, false)
+  if (!busy.ok) assert.equal(busy.reason, 'busy')
+  assert.equal(writers.hasOwner('memory', 'dsh-context-memory'), false)
+  const claim = writers.acquire('memory', 'dsh-context-memory', { sessionId: 's1' })
+  assert.equal(claim.ok, true)
+  if (claim.ok) assert.equal(claim.created, true)
+  if (first.ok) {
+    assert.equal(first.lease.end(), true)
+    assert.equal(first.lease.end(), false)
+  }
+  // ending the lease leaves the owner claim untouched
+  assert.equal(writers.hasOwner('memory', 'dsh-context-memory'), true)
+  assert.equal(writers.acquire('memory', 'other', { sessionId: 's1' }).ok, false)
+  const blocked = writers.beginLease('memory', 'other', { sessionId: 's1' })
+  assert.equal(blocked.ok, false)
+  if (!blocked.ok) assert.equal(blocked.reason, 'writer-conflict')
+})
+
 test('known competing plugins match scoped names too', () => {
   const hits = detectCompetingPlugins(['@morning-start/dsh-context-forge', 'dsh-headroom', 'unrelated-plugin'])
   assert.deepEqual(hits.map((h) => h.known).sort(), ['dsh-context-forge', 'dsh-headroom'])
@@ -286,6 +326,75 @@ test('lastBudget exposes the latest pre-step budget snapshot per session', async
   assert.equal(report.budget.usedTokens, 10)
   assert.equal(core.lastBudget('other'), null)
   assert.equal(core.lastBudget(''), null)
+})
+
+test('the budget snapshot matches the final kept injections after slot dedupe', async () => {
+  const core = createContextCore({ config: { injectionBudgetTokens: 100 } })
+  core.registerPhase({
+    id: 'memory:recall',
+    order: 10,
+    run: () => ({
+      injections: [makeInjection({ slot: 'shared', kind: 'dsh-context-memory', text: 'a', tokens: 30, priority: 5 })],
+    }),
+  })
+  core.registerPhase({
+    id: 'compression:hot',
+    order: 20,
+    run: () => ({
+      injections: [makeInjection({ slot: 'shared', kind: 'dsh-context-compression', text: 'b', tokens: 10, priority: 9 })],
+    }),
+  })
+  const report = await core.runPhases({
+    sessionId: 's1',
+    session: null,
+    payload: null,
+    claimed: null,
+    decisionMessages: [],
+    query: '',
+    usage: null,
+  })
+  assert.deepEqual(report.injections.map((injection) => injection.slot), ['shared'])
+  assert.equal(report.tokensEstimate, 10)
+  assert.equal(report.budget.usedTokens, 10)
+  assert.equal(report.budget.remainingTokens, 90)
+  assert.deepEqual(report.budget.bySource, { 'compression:hot': 10 })
+  assert.deepEqual(report.budget.byCategory, { compression: 10 })
+  assert.ok(report.dropped.some((entry) => entry.slot === 'shared' && entry.reason === 'duplicate-slot'))
+})
+
+test('the budget snapshot follows the budget drop of a lower-priority injection', async () => {
+  const core = createContextCore({ config: { injectionBudgetTokens: 80 } })
+  core.registerPhase({
+    id: 'memory:recall',
+    order: 10,
+    run: () => ({
+      injections: [makeInjection({ slot: 'memory:low', kind: 'dsh-context-memory', text: 'a', tokens: 60, priority: 1 })],
+    }),
+  })
+  core.registerPhase({
+    id: 'compression:hot',
+    order: 20,
+    run: () => ({
+      injections: [makeInjection({ slot: 'compression:high', kind: 'dsh-context-compression', text: 'b', tokens: 30, priority: 100 })],
+    }),
+  })
+  const report = await core.runPhases({
+    sessionId: 's1',
+    session: null,
+    payload: null,
+    claimed: null,
+    decisionMessages: [],
+    query: '',
+    usage: null,
+  })
+  assert.deepEqual(report.injections.map((injection) => injection.slot), ['compression:high'])
+  assert.equal(report.tokensEstimate, 30)
+  assert.equal(report.budget.usedTokens, 30)
+  assert.equal(report.budget.remainingTokens, 50)
+  assert.deepEqual(report.budget.bySource, { 'compression:hot': 30 })
+  assert.deepEqual(report.budget.byCategory, { compression: 30 })
+  assert.ok(report.dropped.some((entry) => entry.slot === 'memory:low' && entry.reason === 'budget'))
+  assert.equal(core.lastBudget('s1')?.budget.usedTokens, 30)
 })
 
 test('the registered plugin provides contextCore and hooks agent/pre-step', async () => {

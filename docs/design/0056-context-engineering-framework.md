@@ -215,7 +215,7 @@ M2a 已完成 `context-sdk` 可发布化、`context-strategy-loader`、示例策
 
 ### M3 · 共享检索与记忆证据（M3a–M3e 部分完成，2026-12-28）
 
-M3a 已让核心提供统一 `put`，并把记忆消息证据、压缩 bookmark 原文镜像进共享 Store；TVR 召回在 live session 缺失时可按 claim support 从 Store 取证据，见 [0063-m3a-shared-evidence.md](0063-m3a-shared-evidence.md)。M3b 让 `context_restore` 在兼容 bookmark store 缺失时从共享 Store 恢复，并补了 memory phase 跨会话 TVR 测试，见 [0064-m3b-restore-fallback.md](0064-m3b-restore-fallback.md)。M3c 让 Store 支持列表/过滤，补 `ContextPipeline.search` 与 `context_search` 工具，见 [0065-m3c-unified-search.md](0065-m3c-unified-search.md)。M3d 增加 pre-step 预算账本并让 memory recall 按剩余预算裁剪，见 [0066-m3d-budget-ledger.md](0066-m3d-budget-ledger.md)。M3e 增加注入来源配额（`injectionQuotas`），merge 与账本都按来源类别裁决并记账，memory recall 改为按 memory 类别剩余预算裁剪，见 [0067-m3e-injection-quotas.md](0067-m3e-injection-quotas.md)。跨 history/tool/RAG 的预算统一、压缩/记忆迁入 pipeline 仍未完成。
+M3a 已让核心提供统一 `put`，并把记忆消息证据、压缩 bookmark 原文镜像进共享 Store；TVR 召回在 live session 缺失时可按 claim support 从 Store 取证据，见 [0063-m3a-shared-evidence.md](0063-m3a-shared-evidence.md)。M3b 让 `context_restore` 在兼容 bookmark store 缺失时从共享 Store 恢复，并补了 memory phase 跨会话 TVR 测试，见 [0064-m3b-restore-fallback.md](0064-m3b-restore-fallback.md)。M3c 让 Store 支持列表/过滤，补 `ContextPipeline.search` 与 `context_search` 工具，见 [0065-m3c-unified-search.md](0065-m3c-unified-search.md)。M3d 增加 pre-step 预算账本并让 memory recall 按剩余预算裁剪，见 [0066-m3d-budget-ledger.md](0066-m3d-budget-ledger.md)。M3e 增加注入来源配额（`injectionQuotas`），merge 与账本都按来源类别裁决并记账，memory recall 改为按 memory 类别剩余预算裁剪，见 [0067-m3e-injection-quotas.md](0067-m3e-injection-quotas.md)。0074 修正预算快照与最终保留注入的一致性（按最终注入记账），见 [0074-budget-snapshot-and-writer-lease.md](0074-budget-snapshot-and-writer-lease.md)。跨 history/tool/RAG 的预算统一、压缩/记忆迁入 pipeline 仍未完成。
 
 范围：
 
@@ -226,7 +226,7 @@ M3a 已让核心提供统一 `put`，并把记忆消息证据、压缩 bookmark 
 
 ### M4 · 迁移现有策略与兼容旧数据（M4a–M4d 已完成，2026-12-28）
 
-M4a 把 session 压缩的摘要生成迁入 core 的 `compression` stage 策略（`compression:digest`）；surface replacement、bookmarks、覆盖率与净省门槛仍由 DSH adapter 执行，见 [0068-m4a-compression-strategy.md](0068-m4a-compression-strategy.md)。M4b 把记忆提取迁入 core 的 `memory-extract` stage 策略（`memory:extract`）；claim store、reconcile、证据镜像与召回仍走原路径，见 [0069-m4b-memory-extract-strategy.md](0069-m4b-memory-extract-strategy.md)。M4c 把记忆召回迁入 core 的 `memory-recall` stage 策略（`memory:recall-hits`）；注入渲染、TVR 证据与 reconcile 写入仍走原路径，见 [0070-m4c-memory-recall-strategy.md](0070-m4c-memory-recall-strategy.md)。M4d 让 `ingest`/`ingestUnique` 在提取 + reconcile 写入期间占用 core 的 `memory` writer，冲突时返回 `writer-conflict`，见 [0071-m4d-memory-writer.md](0071-m4d-memory-writer.md)。tool-output 尚未迁移。
+M4a 把 session 压缩的摘要生成迁入 core 的 `compression` stage 策略（`compression:digest`）；surface replacement、bookmarks、覆盖率与净省门槛仍由 DSH adapter 执行，见 [0068-m4a-compression-strategy.md](0068-m4a-compression-strategy.md)。M4b 把记忆提取迁入 core 的 `memory-extract` stage 策略（`memory:extract`）；claim store、reconcile、证据镜像与召回仍走原路径，见 [0069-m4b-memory-extract-strategy.md](0069-m4b-memory-extract-strategy.md)。M4c 把记忆召回迁入 core 的 `memory-recall` stage 策略（`memory:recall-hits`）；注入渲染、TVR 证据与 reconcile 写入仍走原路径，见 [0070-m4c-memory-recall-strategy.md](0070-m4c-memory-recall-strategy.md)。M4d 让 `ingest`/`ingestUnique` 在提取 + reconcile 写入期间占用 core 的 `memory` writer，冲突时返回 `writer-conflict`，见 [0071-m4d-memory-writer.md](0071-m4d-memory-writer.md)。0074 为 writer 增加执行期 lease（同 owner 并发执行串行化、全局与会话 claim 冲突规则），见 [0074-budget-snapshot-and-writer-lease.md](0074-budget-snapshot-and-writer-lease.md)。tool-output 尚未迁移。
 
 范围：
 
