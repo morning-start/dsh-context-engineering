@@ -16,9 +16,9 @@ DeepSeek Harness（DSH）的上下文工程框架。对外只有一个安装入�
 | 功能与迁移验收 | `migration-closure` 的七条验收要求通过；20/20 个必需场景、12 个迁移项有实现/验收状态；**整体迁移仍为 `partial`**，见 [迁移验收](docs/verification/migration-closure.md) |
 | 基线测试（2026-12-29） | `pnpm test`：230 pass / 0 fail；bundle 测试 11 pass；`dsh_plugin_check`：0 fail / 2 既有 warning / 20 pass；`dsh_project_check`：11 pass |
 | 安装 | **npm 尚未发布**，当前只能通过本地目录安装 |
-| 仍待完成 | 完整请求预算（M3-REQUEST）、手动记忆写入纳入 writer（M4-WRITER）、M5 新运行面/后端、M6 成本/稳定前缀/反馈、npm 发布（M2-PUBLISH） |
+| 仍待完成 | 完整请求预算（M3-REQUEST）、手动记忆写入纳入 writer（M4-WRITER）、M5 新运行面/后端、M6 稳定前缀/评测/反馈（价格/成本另列后续，当前只做 token）、npm 发布（M2-PUBLISH） |
 
-验证边界：`mock` 只证明宿主接线、数据流、回退和渲染，不代表真实模型质量、tokenizer 精度或成本收益；改名后完成了构建、类型检查、全量测试和隔离宿主加载，但还没有重跑全部浏览器验收。完整逐项状态见 [migration-closure.md](docs/verification/migration-closure.md)。
+验证边界：`mock` 只证明宿主接线、数据流、回退和渲染，不代表真实模型质量、tokenizer 精度或价格/成本收益；改名后完成了构建、类型检查、全量测试和隔离宿主加载，但还没有重跑全部浏览器验收。完整逐项状态见 [migration-closure.md](docs/verification/migration-closure.md)。
 
 ## 能做什么
 
@@ -218,7 +218,7 @@ dsh_project_check packages/context-engineering
 1. **完整请求预算（M3-REQUEST）**：目前只有最终保留的 pre-step 注入预算，还没有统一覆盖 history/tool/memory/RAG 的请求级预算、真实 tokenizer/usage 口径和统一裁决规则。
 2. **手动记忆写入语义（M4-WRITER）**：`remember` / `memory_mark` 还没有纳入 core writer；并发时的拒绝/排队/事务策略需要单独规格。
 3. **M5 运行面/后端**：对外 MCP server/CLI/proxy、Headroom、向量库、RAG 等新运行面或后端尚未选定首期场景；现有 Context Mode 与 HTTP embedding/rerank 是兼容 adapter。
-4. **M6 未来能力**：成本、真实 token 节省、稳定前缀、评测和反馈闭环尚未定义；未知价格不能显示为零成本。
+4. **M6 未来能力**：**价格/货币成本换算暂时列为后续实现**；当前只针对 token 计量（预算、trace、压缩/截断的 token 变化；没有真实 tokenizer 时标注 `estimated`），不做价格表、货币换算或成本收益展示。稳定前缀、评测和反馈闭环仍未定义。
 5. **npm 发布（M2-PUBLISH）**：仓库已有 GitHub remote，但还没有发布工作流和 Trusted Publisher；内部私有依赖的打包策略也待定，当前不发布。
 6. **端到端验证边界**：Provider 直接工具、真实 Agent scope restrict/scoped skills、direct runtime 在线重启等仍缺真实 Agent E2E；改名后未重跑完整浏览器验收。
 

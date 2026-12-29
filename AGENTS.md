@@ -39,7 +39,7 @@
 - **不要把工具输出当历史压缩**：`tools/post-execute` 只处理单次工具结果；历史窗口压缩在 pre-step。`contextStore` 是 opt-in，默认保留旧截断和 Context Mode 回退。
 - **不要发布或改版本**：`npm publish` 仍暂停，内部实现包和四个域 SDK 是私有包；bundle 的打包/发布策略与 Trusted Publisher 未定，见 0056 和 README 的“尚未完成”。不要顺手 bump 版本或新增发布 workflow。
 - **不要自动迁移用户数据**：旧 `<DSH_HOME>/context-suite` 不会搬到 `<DSH_HOME>/context-engineering`；不要擅自删除或移动用户目录。
-- **不要在 mock 证据上宣称真实模型质量/成本**：mock 只证明接线与回退；未知价格不能显示为零成本，token 估算必须标 `estimated`。
+- **不要在 mock 证据上宣称真实模型质量或价格/成本**：mock 只证明接线与回退；当前只针对 token 计量/token 口径（预算、trace、压缩与截断的 token 变化），token 估算必须标 `estimated`。价格/货币成本暂时列为后续实现，不要新增价格表、货币换算或成本 UI，除非用户明确要求。
 - **不要未经授权改当前用户 profile 做测试**：用隔离沙盒；只有用户明确要求时才动 desktop profile。当前 bundle 可能是 link 安装，`client.js` 改后需要页面刷新/重新组合确认。
 
 ## 契约与实现约束
@@ -85,6 +85,6 @@ dsh_project_check packages/context-engineering
 
 ## 当前范围提醒
 
-- M3-REQUEST（完整请求预算）、M4-WRITER 的手动 `remember` / `memory_mark` 语义、M5 新运行面/后端、M6 成本/稳定前缀/反馈、M2-PUBLISH 仍未完成；需要独立规格，不要从“已有实现”推断它们已经可做。
+- M3-REQUEST（完整请求预算）、M4-WRITER 的手动 `remember` / `memory_mark` 语义、M5 新运行面/后端、M6 稳定前缀/评测/反馈、M2-PUBLISH 仍未完成；价格/货币成本另列后续实现，当前只做 token。需要独立规格，不要从“已有实现”推断它们已经可做。
 - Provider direct tools、真实 Agent scope restrict / scoped skills、direct runtime 在线重启等仍有 E2E 缺口；涉及这些路径时先明确未验证项。
 - 数据目录迁移、npm 发布、Trusted Publisher 和私有依赖打包都要用户明确决策后再动。

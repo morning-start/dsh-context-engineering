@@ -252,11 +252,11 @@ M5 首期运行面/后端尚未选定。现有 Context Mode 与 HTTP embedding/r
 
 ### M6 · 观测、缓存与反馈（M6a、M6b 部分完成，2026-12-28）
 
-M6a 增加 `core.lastBudget(sessionId)`，并在 bundle 的 overview/session read model 中暴露 `budgetConfig`、最近策略 trace 摘要与会话预算快照，见 [0072-m6a-observability.md](0072-m6a-observability.md)。M6b 在会话 `Context` tab 增加 `budget` 与 `pipeline` 两张卡（zh/en 文案），见 [0073-m6b-ui-observability.md](0073-m6b-ui-observability.md)；2026-12-29 已在隔离宿主通过真实浏览器 1440/390×浅/深、会话切换/空态与全局 trace 标示验收，见 [migration-closure.md](../verification/migration-closure.md)。token 节省/成本统计、稳定前缀与反馈闭环仍未实现或定义。
+M6a 增加 `core.lastBudget(sessionId)`，并在 bundle 的 overview/session read model 中暴露 `budgetConfig`、最近策略 trace 摘要与会话预算快照，见 [0072-m6a-observability.md](0072-m6a-observability.md)。M6b 在会话 `Context` tab 增加 `budget` 与 `pipeline` 两张卡（zh/en 文案），见 [0073-m6b-ui-observability.md](0073-m6b-ui-observability.md)；2026-12-29 已在隔离宿主通过真实浏览器 1440/390×浅/深、会话切换/空态与全局 trace 标示验收，见 [migration-closure.md](../verification/migration-closure.md)。token 节省、稳定前缀与反馈闭环仍未实现或定义。**2026-12-29 范围调整：当前只针对 token 计量、预算与 trace；价格/货币成本暂时标为后续实现，不引入价格表、货币换算或成本收益 UI。**
 
 范围：
 
-- 统一 trace、token 节省、检索命中、压缩失败和成本统计；
+- 统一 trace、token 节省/计量、检索命中与压缩失败；价格/货币成本统计留待后续；
 - prompt cache 友好的稳定前缀策略；
 - 评测集和反馈闭环；后续再接 learn/自适应策略。
 
