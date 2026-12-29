@@ -242,12 +242,12 @@ export async function listenerIdentity(run, port = 3101) {
   const data = await powershellJSON(run, `$c = @(Get-NetTCPConnection -LocalPort ${port} -State Listen -ErrorAction SilentlyContinue); @($c | ForEach-Object { $p = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $_.OwningProcess); [pscustomobject]@{ pid=$p.ProcessId; commandLine=$p.CommandLine; executable=$p.ExecutablePath; createdAt=$p.CreationDate; address=$_.LocalAddress } }) | ConvertTo-Json -Compress`, 'listener-identity');
   return Array.isArray(data) ? data : data ? [data] : [];
 }
-export async function sandboxFetch(sandbox, resource = '/', { timeoutMs = 10000, token, ...options } = {}) {
+export async function sandboxFetch(sandbox, resource = '/', { timeoutMs = 10000, token, redirect = 'error', ...options } = {}) {
   if (sandbox.id !== 'suite-check' || sandbox.port !== 3101 || !resource.startsWith('/') || resource.startsWith('//')) throw fail('http-boundary', 'not an approved sandbox route');
   const url = new URL(resource, 'http://127.0.0.1:3101');
   if (url.origin !== 'http://127.0.0.1:3101') throw fail('http-boundary', 'route escaped sandbox');
   if (token) url.searchParams.set('token', token);
-  return fetch(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
+  return fetch(url, { ...options, redirect, signal: AbortSignal.timeout(timeoutMs) });
 }
 
 function hostTokenFromOutput(text) {
@@ -326,7 +326,18 @@ export async function preflight({ sandbox = 'suite-check', run, expectedHostVers
     let lastError
     for (let attempt = 0; attempt < 50; attempt += 1) {
       try {
-        response = await sandboxFetch(sb, '/', { token, timeoutMs: 3000 });
+        const login = await sandboxFetch(sb, '/', { token, redirect: 'manual', timeoutMs: 3000 });
+        const cookie = (login.headers.get('set-cookie') ?? '').split(';')[0]
+        if (!cookie) {
+          lastError = new Error(`shell login did not issue a session cookie (${login.status})`)
+          if (login.status === 401) break
+        } else {
+          response = await sandboxFetch(sb, '/', { headers: { cookie }, timeoutMs: 3000 });
+        }
+        if (!response) {
+          await new Promise(resolve => setTimeout(resolve, 200));
+          continue
+        }
         body = await response.text();
         if (response.ok && body.includes('__DSH_BOOT__')) break
         lastError = new Error(`shell returned ${response.status}`)
