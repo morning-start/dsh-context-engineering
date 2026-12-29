@@ -5,8 +5,9 @@ Context Engineering 的压缩域核心（host-independent）：只包含算法�
 ## 核心内容
 
 - `CompressionAlgorithmRegistry`：校验 + 去重 + 选择（优先指定 id，否则第一个注册的）
-- `CompressionPolicy`：`enabled` / `triggerRatio`（默认 0.35）/ `cooldownMs`（默认 60000）/ `targetRatio`（默认 0.5）
-- `evaluateCompressionPolicy`：undefined usage → 不压缩（不猜）；低于阈值 → below-trigger；冷却 → cooldown
+- `CompressionPolicy`：`enabled` / `triggerRatio`（默认 0.35）/ `targetRatio`（默认 0.30）/ `retainRatio`（默认 0.16）/ `yieldRatio`（默认 0.80）/ `cooldownMs`（默认 60000）；关系为 `0 < retainRatio < targetRatio < triggerRatio < yieldRatio <= 1`
+- `evaluateCompressionPolicy`：undefined usage → 不压缩（不猜）；宿主 compaction 可用且达到 `yieldRatio` → `yield-to-host-compaction`；低于阈值 → below-trigger；冷却 → cooldown；`targetRatio` 是算法提示，不是硬后置条件
+- `validateCompressionPolicyInput` / `readCompressionPolicy`：写接口拒绝不合法关系；读路径规范化旧配置
 - 内置算法：`window-digest`、`user-constraint-first`、`failure-first-extractive`、`tool-output-compact`、`observation-masking`、`goal-and-recent-decisions`、`goal-failure-constraint`、`model-summary`、`structured-handoff`、`recoverable-cascade`、`self-governing-context`、`self-governing-context-model`、`hierarchical-summary`
 - `CompressionEngine`：`compress()` 走算法并校验结果（空 digest、未知 seq 均判失败）；`plan()` 是自动路径的完整决策
 - `compression:digest` 策略（`context-strategy.ts`）：transcript 作为 `ContextItem`，算法结果作为 `replace` proposal，由 core 校验/预算/commit/trace
@@ -17,23 +18,24 @@ Context Engineering 的压缩域核心（host-independent）：只包含算法�
 ## 宿主接线（在 dsh-context-dsh-adapter）
 
 - row `dsh-context-compression`（`src/rows/compression.ts`）提供 `contextCompression` 服务，并保持 `name` / `inject` / `apply`、`ctx.inject(['tools'])` 与 `ctx.effect` 清理语义；
-- `contextCompression` 在 `contextCore` 上注册 `compression:auto` phase（order 10）：读 `session.surface`，按 H/M/T 选安全区间（保护 system/developer 头、最近 `keepRecentTurns` 个真实 user 轮、工具调用与结果的配对，已有 digest 作为折叠边界跳过）；
+- `contextCompression` 在 `contextCore` 上注册 `compression:auto` phase（order 10）：读 `session.surface`，按 H/M/T 选安全区间（保护 system/developer 头、按 `retainRatio × windowTokens` 选 token 尾部、工具调用与结果的配对，已有 digest 作为折叠边界跳过，原生 checkpoint 作为硬边界不折叠）；
 - 区间经 `CompressionEngine` 摘要并校验后，通过 `session.append('user/message', digestMessage, { surfaceOp: { op: 'replace', startSeq, endSeq }, sourceEventSeqs })` 原位替换历史；digest 同时写入共享 Store；未注册策略时回退 `engine.compress()` 直连；
 - single-writer：`claimWriter()` / `releaseWriter()` 通过 `contextCore.writers` 占用压缩 writer；执行期 lease 在每次 attempt 在 owner claim 之外申请 `compression` lease，同 owner 并发 attempt 返回 `writer-busy`，`finally` 只结束 lease、不改动 claim；
 - 净省门槛：`droppedTokens = removedTokens - digestTokens` 必须 ≥ `max(minNetSavingTokens, ceil(windowTokens × minNetSavingRatio))`；冷却按会话记录在进程内，重启后清空；
+- 宿主 compaction：row 只在 `ctx.compaction.compactIfNeeded` 可用时打开 `yieldRatio` gate；达到阈值不写 session。新原生 `compact-checkpoint` 的 seq 作为每会话 epoch（`host-compaction-seq:v1`），变化时清空 `hierarchical-summary:tree:v1` 与内存冷却，相同 seq 幂等；长期摘要栈由宿主 compaction 收拢。
 - 工具 `context_compress_now`（手动，跳过压力与冷却，仍走同一算法/校验/净省）通过 `tokenMeter` 读 usage，`context_restore` 读 bookmark / 共享 Store；`tools` 缺失时只是不注册工具，不影响 phase；
-- 算法拿到的 `keepRecent` 在自动路径默认置 0（尾部保护由 host 的 `keepRecentTurns` 负责），因此自动路径要求算法覆盖整个被选中区间；
+- 算法拿到的 `keepRecent` 在自动路径默认置 0（尾部保护由 `retainRatio` 负责），因此自动路径要求算法覆盖整个被选中区间；`keepRecentTurns` / `tailProtectMessages` 已弃用，仅为旧配置解析兼容；
 - 策略失败会抛 `compression-failed:<reason>[:<message>]`，controller 从 trace 的 `strategy-error` 事件恢复旧 `reason` 语义；digest 超过窗口预算时返回 `over-budget`。
 
 配置：
 
 ```ts
 {
-  policy?: Partial<CompressionPolicy>,   // enabled / triggerRatio / cooldownMs / targetRatio
+  policy?: Partial<CompressionPolicy>,   // enabled / triggerRatio / targetRatio / retainRatio / yieldRatio / cooldownMs
   algorithmId?: string,
   algorithmSettings?: Record<string, unknown>,
-  keepRecentTurns?: number,              // 默认 2
-  tailProtectMessages?: number,          // 默认 8
+  keepRecentTurns?: number,              // @deprecated 自动路径不再使用
+  tailProtectMessages?: number,          // @deprecated 自动路径不再使用
   minNetSavingTokens?: number,           // 默认 1000
   minNetSavingRatio?: number,            // 默认 0.02
   debug?: boolean                        // 自动尝试结果打到日志/stderr，默认 false

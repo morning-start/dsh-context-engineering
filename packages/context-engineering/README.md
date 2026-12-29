@@ -5,7 +5,7 @@ DeepSeek Harness 上下文工程的统一安装入口。对外只有一个 npm �
 bundle 的 `cordis.patch.yml` 挂载 6 个 Host row（按顺序）：
 
 1. `dsh-context-core`（包内 `./core`）→ `contextCore`：注入协议/仲裁、single-writer、pre-step 阶段管线；DSH 的 `agent/pre-step` 监听与工具注册在适配层
-2. `dsh-context-compression`（包内 `./compression`）→ `contextCompression`：算法注册表、压力策略、引擎；DSH 适配层负责 `compression:auto` phase 的 session surface 原位替换，另提供 `context_compress_now` 工具
+2. `dsh-context-compression`（包内 `./compression`）→ `contextCompression`：算法注册表、压力策略、引擎；DSH 适配层负责 `compression:auto` phase 的 session surface 原位替换、token 尾部、宿主 compaction 交接与 HS 摘要树 epoch，另提供 `context_compress_now` 工具
 3. `dsh-context-memory`（包内 `./memory`）→ `contextMemory`：claim store（JSON 持久化）、提取/召回、`memory:recall` phase；DSH 适配层负责 `agent/turn-stopping` 自动提取及 `memory_search` / `memory_mark` / `memory_extract_now` 工具
 4. `dsh-context-provider`（包内 `./provider`）→ `contextProvider`：Provider 注册表 + 懒启动/空闲回收；MCP via 宿主 `mcpClientHost`，内置 opt-in manifest 清单在适配层
 5. `dsh-context-tool-output`（包内 `./tool-output`）→ `contextToolOutput`：`tools/post-execute` 拦截器管线、截断、可选 Context Mode 外置；DSH hook 与 Context Mode 状态在适配层
@@ -22,14 +22,14 @@ bundle 的 `cordis.patch.yml` 挂载 6 个 Host row（按顺序）：
 三处入口各只做一件事（详见 `docs/design/0005-ui-ia-role-split.md`）：
 
 - **左侧边栏 `上下文工程`（`main` + `sidebar.panellist`）= 选择**：压缩 / 记忆召回 / 记忆提取算法单选卡片（内置算法带中文标题/特性标签、等宽 id、`推荐` / `稳定` / `实验` / `弃用` 生命周期徽标；选中为蓝边），推荐→稳定→实验排序，弃用收进兼容折叠组；下方是内置 Provider（上下文工具）多选卡片（checkbox）。两类卡片统一分区：**上半区负责选择、下半区是简介 + 「点开查看详情 ›」**；进入详情后展示具体细节，算法详情含「这个算法的设置」（按 SDK schema 生成字段、逐字段保存、恢复此算法默认值；按算法 id 存在 `algorithmSettingsById` / `recallerSettingsById` / `extractorSettingsById`）与「相关配置（全局）」（压缩/召回策略、提取开关与默认范围）；Provider 详情显示状态、范围、版本、运行方式与全局 idleMs。逐算法参数写接口为 `/algorithm-setting`（只存 override，值回默认时删除，reset 清空该算法 entry）；选择仍**切换即自动保存**（无「保存选择」按钮），「恢复默认设置」在页头右上角、紧邻刷新，写入期间控件禁用、失败回滚。不显示运行指标。视觉细节见 `docs/design/0006-ui-visual-finish.md`，生命周期与推荐默认见 `docs/design/0007-algorithm-lifecycle.md`，自动保存见 `docs/design/0008-auto-save-selection.md`，卡片分区与详情页见 `docs/design/0009-card-select-detail.md`，逐算法设置见 `docs/design/0010-per-algorithm-settings.md`。
-- **设置 → `上下文工程`（`settings.section`）= 配置**：自动压缩、记忆召回、回合结束提取、工具输出 Hook 四个开关；压缩阈值/目标比例/冷却、记忆范围/条数/优先级/预算、工具输出截断模式/上限/Context Mode 阈值、Provider 空闲回收；有冲突时提供「禁用该插件」。不放算法选择、工具开关和运行详情。
+- **设置 → `上下文工程`（`settings.section`）= 配置**：自动压缩、记忆召回、回合结束提取、工具输出 Hook 四个开关；压缩触发/目标（算法提示）/最近上下文保留比例/宿主压缩交接阈值/冷却、记忆范围/条数/优先级/预算、工具输出截断模式/上限/Context Mode 阈值、Provider 空闲回收；有冲突时提供「禁用该插件」。不放算法选择、工具开关和运行详情。
 - **会话顶部 `Context` tab（`conversation.view`）= 运行详情**：本会话 usage、注入预算（上限/已用/剩余/来源/配额/时间）、最近压缩 runs、记忆 scope/claims/最近召回与提取、Provider 归属、工具输出统计、最近策略管线 trace（全局）、复制诊断；详情可跳独立只读页。
 
 数据与写路径：
 
 - 读：`GET /context-engineering/api/overview`（全局配置 + 算法目录（含 `lifecycle`）+ `provider.catalog`）、`GET /context-engineering/api/session?sessionId=`（本会话运行快照）；刷新由打开、窗口聚焦或手动点击触发。
 - 默认：`compression-sdk` / `memory-sdk` 的算法描述符可带 `lifecycle: { stage, since, replacedBy?, removeAfter?, note? }`（缺省 stable）；registry 在未显式指定时按 recommended → stable → experimental → 可用的其他档选择一个，显式 id 始终优先。当前推荐档 = GFC / hybrid-recall / user-constraint-extractive。
-- 写：`POST /context-engineering/api/config`（算法选择与阈值/文本配置，白名单 + 范围校验）、`POST /context-engineering/api/settings`（4 个开关）、`POST /context-engineering/api/providers/toggle?id=<内置 id>&enabled=<true|false>`（写 provider row 的 `providers`）、`POST /context-engineering/api/conflicts/disable`（禁用 competing 插件）。全部经宿主 `configEditor.editRow()` / `pluginManager.setPluginEnabled()` 持久化并重载对应 row。
+- 写：`POST /context-engineering/api/config`（算法选择与阈值/文本配置，白名单 + 范围校验；压缩策略额外校验 `retain < target < trigger < yield` 关系并在旧配置保存时固化规范化 policy）、`POST /context-engineering/api/settings`（4 个开关）、`POST /context-engineering/api/providers/toggle?id=<内置 id>&enabled=<true|false>`（写 provider row 的 `providers`）、`POST /context-engineering/api/conflicts/disable`（禁用 competing 插件）。全部经宿主 `configEditor.editRow()` / `pluginManager.setPluginEnabled()` 持久化并重载对应 row。
 - row 重载时 memory/compression 通过 `ctx.effect` 释放 phase 注册，避免重复 phase 导致重启失败。
 
 ## 开发

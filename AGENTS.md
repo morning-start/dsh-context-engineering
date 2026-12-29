@@ -11,6 +11,7 @@
 - 更名与数据边界：[0075-rename-to-dsh-context-engineering.md](docs/design/0075-rename-to-dsh-context-engineering.md)；旧数据不自动迁移。
 - 单包发布与模块子路径：[0076-single-package-bundle.md](docs/design/0076-single-package-bundle.md)；内部包只用于开发/构建，不可再拆成多个发布包。
 - 三层边界：[0077-three-layer-boundary.md](docs/design/0077-three-layer-boundary.md)；核心层不依赖 DSH，DSH 适配层持有 plugin context/事件/工具，插件层负责本项目的 bundle/UI。
+- 自动压缩尾部和宿主交接：[0078-auto-compression-long-session.md](docs/design/0078-auto-compression-long-session.md)；token 尾部、策略水位、DSH native checkpoint 与 HS 摘要树 epoch。
 - SDK 与依赖规则：[0003-sdk-boundaries.md](docs/design/0003-sdk-boundaries.md)。
 - 改 UI、API 或安装流程时，再看 [bundle README](packages/context-engineering/README.md) 和对应 `docs/design/` 记录。
 
@@ -69,7 +70,7 @@
 ```powershell
 pnpm install
 pnpm build
-pnpm test          # 构建 + 各包 node --test；当前基线 238 pass
+pnpm test          # 构建 + 各包 node --test；当前基线 248 pass
 pnpm typecheck
 pnpm check
 ```
@@ -89,6 +90,7 @@ dsh_project_check packages/context-engineering
 
 ## 当前范围提醒
 
+- 自动压缩的自动区间按 `policy.retainRatio` 保护 token 尾部；`keepRecentTurns` / `tailProtectMessages` 已弃用、仅为旧配置解析兼容。压力达到 `policy.yieldRatio` 且宿主 compaction 可用时让给原生 compaction；新 `compact-checkpoint` 会清空 HS 摘要树。旧 forge 的完整自动策略（增长闸、硬顶、最小步数、每算法 autoTrigger、自动状态）仍未移植。
 - M3-REQUEST（完整请求预算）、M4-WRITER 的手动 `remember` / `memory_mark` 语义、M5 新运行面/后端、M6 稳定前缀/评测/反馈仍未完成；M2-PUBLISH 的单包打包已落地，但 npm publish / Trusted Publisher 仍未执行。价格/货币成本另列后续实现，当前只做 token。需要独立规格，不要从“已有实现”推断它们已经可做。
 - Provider direct tools、真实 Agent scope restrict / scoped skills、direct runtime 在线重启等仍有 E2E 缺口；涉及这些路径时先明确未验证项。
 - 数据目录迁移、npm 发布和 Trusted Publisher 仍要用户明确决策后再动；单包打包方式已按 0076 决定，不要再拆出新的发布包。

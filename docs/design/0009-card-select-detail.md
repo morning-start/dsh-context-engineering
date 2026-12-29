@@ -4,6 +4,7 @@
 - 状态：已实现并在沙盒验证
 - 触发：用户指出「这个 UI 还是有问题」——卡片应像 forge 一样上半部分是选项、下半部分进入详情；「这些工具的卡片也应该改成卡片选择的形式……这个工具无非就是支持多选就好了，整体样式统一化即可：上半部分是选择，下半部分是进入详情，去查看具体细节并进行一些特殊配置」。
 - 关系：在 [0006](0006-ui-visual-finish.md) 的卡片视觉、[0007](0007-algorithm-lifecycle.md) 的生命周期、[0008](0008-auto-save-selection.md) 的自动保存之上重构卡片结构与左侧 Provider 选择；不改后端接口、配置写路径、自动保存语义与设置页职责。
+- 后续 [0078](0078-auto-compression-long-session.md)：压缩全局配置增加 `retainRatio` 与 `yieldRatio`，`targetRatio` 标注为算法提示；卡片/详情分区不变。
 - 后续 [0010](0010-per-algorithm-settings.md)：补齐本文标注为边界的逐算法 SDK 设置（schema 透出、按 id 落库、详情页表单）。本文的「相关配置（全局）」保留为独立卡片；Provider 仍只有全局 idleMs。
 - 参考：`dsh-context-forge/client.js` 的 `AlgorithmCard`（`forge-card-select` / `forge-card-detail` 两段式）、`AlgorithmDetail` 详情布局与 `openDetail`/`onBack` 面板内导航。
 

@@ -6,6 +6,7 @@
 - 参考：`dsh-context-forge` 的「压缩与记忆」左侧算法选择页；`dsh-context-lighten` 的 Provider 开关页与「高级设置」页。
 - 关系：本文修订 [0002](0002-ui-management.md) 中「侧边栏只读总览」「设置页是唯一全局写入口」与 [0004](0004-ui-card-redesign-notes.md) 中「设置页含算法选择、阈值与运行详情」的职责划分；三处入口的卡片/详情视觉继续沿用。
 - 后续视觉细修见 [0006](0006-ui-visual-finish.md)：职责边界不变，左侧选择面改用中文标题/简介/标签、蓝边选中态与真正的 `role=switch` 开关。生命周期与推荐默认由 [0007](0007-algorithm-lifecycle.md) 补回：0006 的临时 `默认` 徽标被 `推荐/稳定/实验/弃用` 生命周期徽标取代。自动保存与页头恢复默认见 [0008](0008-auto-save-selection.md)：不再有草稿和「保存选择」。 
+- 后续 [0078](0078-auto-compression-long-session.md)：压缩设置增加最近上下文保留比例和宿主压缩交接阈值；职责边界不变。
 
 ## 一页结论
 

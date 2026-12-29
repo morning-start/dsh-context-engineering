@@ -4,6 +4,7 @@
 - 状态：已实现并在沙盒验证
 - 触发：用户「可以。这些管线和 pipeline，还有一些生命周期、注入之类的功能，都做好迁移」；本轮迁移最后一个 forge 压缩算法 HS，并补齐 per-session 算法状态与 pre-step 重注入。
 - 关系：在 [0014](0014-self-governing-context-model.md) 之后新增第 13 个压缩算法 / 第 23 张算法卡；SHS 由 experimental 调整为 deprecated（`replacedBy:'hierarchical-summary'`）。复用 [0012](0012-recoverable-cascade.md) 的 `context_restore` 与 bookmark 的 seq 约定。
+- 后续 [0078](0078-auto-compression-long-session.md)：宿主 compaction 出现新 epoch 时会清空该摘要树与旧的分层重注入，之后从 native checkpoint 之后重新建树。
 
 ## 1. 选择理由与范围
 

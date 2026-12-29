@@ -32,7 +32,7 @@ DeepSeek Harness（DSH）的上下文工程框架。对外只有一个安装入�
 ### 压缩
 
 - 13 个内置压缩算法：`window-digest`、`user-constraint-first`、`failure-first-extractive`、`tool-output-compact`、`observation-masking`、`goal-and-recent-decisions`、`goal-failure-constraint`（默认 GFC）、`model-summary`、`structured-handoff`（已弃用，替代为 `hierarchical-summary`）、`recoverable-cascade`、`self-governing-context`、`self-governing-context-model`、`hierarchical-summary`。
-- 自动压缩在 `agent/pre-step` 按 usage 压力、触发比例、冷却和净省门槛执行 surface 原位替换；`context_compress_now` 可手动触发。
+- 自动压缩在 `agent/pre-step` 按 usage 压力、触发比例、冷却和净省门槛执行 surface 原位替换；区间保留 system/developer 头和按窗口比例计算的 token 尾部，允许在一个长用户轮内压缩较早消息。存在宿主 compaction 时，压力达到 `yieldRatio` 交给原生 compaction，并在新 native checkpoint 后清空旧的 HS 摘要树。`context_compress_now` 可手动触发。
 - `recoverable-cascade` 等算法把原文写入 bookmark；`context_restore` 按 seq 或 bookmark id 取回原文，兼容 bookmark store 和共享 Store 两条路径。
 - 分层摘要维护 per-session 摘要树；摘要生成通过 core 的 `compression:digest` 策略执行，模型不可用时回退到确定性结果。
 
@@ -118,7 +118,7 @@ POST /context-engineering/api/conflicts/disable
 
 ### 2. 在设置页调参数
 
-进入 **设置 →「上下文工程」**。大多数参数都在这里：自动压缩的触发/目标比例和冷却、记忆 scope/条数/预算、工具输出截断模式、Context Mode 阈值、Provider 空闲回收，以及 embedding/rerank HTTP adapter 的 URL、模型、`apiKeyEnv` 和连接测试。
+进入 **设置 →「上下文工程」**。大多数参数都在这里：自动压缩的触发/目标（目标只是算法提示）、最近上下文保留比例、宿主压缩交接阈值和冷却、记忆 scope/条数/预算、工具输出截断模式、Context Mode 阈值、Provider 空闲回收，以及 embedding/rerank HTTP adapter 的 URL、模型、`apiKeyEnv` 和连接测试。
 
 HTTP adapter 也支持环境变量，例如 `DSH_CONTEXT_EMBEDDING_URL`、`DSH_CONTEXT_EMBEDDING_MODEL`、`DSH_CONTEXT_EMBEDDING_API_KEY`，以及对应的 `DSH_CONTEXT_RERANK_*`；API key 不应写进仓库。
 
