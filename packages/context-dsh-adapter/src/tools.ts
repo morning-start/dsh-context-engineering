@@ -1,5 +1,5 @@
-import { sessionIdOf } from './types.js'
-import type { ContextPipeline } from './context-pipeline.js'
+import type { ContextPipeline } from '@morning-start/dsh-context-core'
+import { sessionIdOf } from './dsh-payload.js'
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)

@@ -1,5 +1,6 @@
-import type { ConversationMessage } from '@morning-start/dsh-context-memory-sdk'
-import { sessionIdOf } from '@morning-start/dsh-context-core'
+import type { PreStepInput, UsageSnapshot } from '@morning-start/dsh-context-core'
+
+/** Structural reads of a DSH pre-step payload and decision. Host names stay here. */
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -51,6 +52,23 @@ function isDigestEvent(raw: Record<string, unknown>, data: Record<string, unknow
   return source?.['form'] === 'digest' || messageSource?.['form'] === 'digest'
 }
 
+/** Session id from the agent payload: `agent.id`, else `agent.session.id`. */
+export function sessionIdOf(payload: unknown): string {
+  if (!isObject(payload)) return ''
+  const agent = isObject(payload['agent']) ? payload['agent'] : null
+  if (agent === null) return ''
+  if (typeof agent['id'] === 'string' && agent['id'] !== '') return agent['id']
+  const session = isObject(agent['session']) ? agent['session'] : null
+  if (session !== null && typeof session['id'] === 'string') return session['id']
+  return ''
+}
+
+export function agentSessionOf(payload: unknown): unknown {
+  if (!isObject(payload)) return undefined
+  const agent = isObject(payload['agent']) ? payload['agent'] : null
+  return agent === null ? undefined : agent['session']
+}
+
 /** Events of the live session carried by a host payload ({ agent: { session } }). */
 export function sessionEventsOf(payload: unknown): readonly unknown[] {
   const agent = isObject(payload) ? payload['agent'] : undefined
@@ -64,17 +82,13 @@ export function sessionEventsOf(payload: unknown): readonly unknown[] {
   }
 }
 
-export function sessionIdOfPayload(payload: unknown): string {
-  return sessionIdOf(payload)
-}
-
 /**
  * Real user messages from session events. Host-injected user/message events
  * (runtime-context, skill catalog, our own recalls) have a source.kind other
  * than "user" and are skipped.
  */
-export function userMessagesFromEvents(events: readonly unknown[]): readonly ConversationMessage[] {
-  const out: ConversationMessage[] = []
+export function userMessagesFromEvents(events: readonly unknown[]): readonly { seq: number; role: string; text: string }[] {
+  const out: { seq: number; role: string; text: string }[] = []
   for (const raw of Array.isArray(events) ? events : []) {
     if (!isObject(raw) || raw['type'] !== 'user/message') continue
     const seq = raw['seq']
@@ -97,8 +111,8 @@ export function userMessagesFromEvents(events: readonly unknown[]): readonly Con
  * events and digest messages are skipped. Tool-call arguments remain evidence
  * text so the model can quote commands/versions from the assistant message.
  */
-export function conversationMessagesFromEvents(events: readonly unknown[]): readonly ConversationMessage[] {
-  const out: ConversationMessage[] = []
+export function conversationMessagesFromEvents(events: readonly unknown[]): readonly { seq: number; role: string; text: string }[] {
+  const out: { seq: number; role: string; text: string }[] = []
   for (const raw of Array.isArray(events) ? events : []) {
     if (!isObject(raw)) continue
     const type = raw['type']
@@ -143,4 +157,71 @@ export function conversationMessagesFromEvents(events: readonly unknown[]): read
     }
   }
   return out
+}
+
+/** Seq-addressed live-session evidence used by the memory recall phase. */
+export function evidenceBySeqOf(payload: unknown): ReadonlyMap<number, string> {
+  return new Map(
+    conversationMessagesFromEvents(sessionEventsOf(payload)).map((message) => [message.seq, message.text]),
+  )
+}
+
+/** The claimed messages available before this pre-step's decision. */
+export function dshPayloadClaimedMessagesOf(payload: unknown): readonly unknown[] | null {
+  if (!isObject(payload)) return null
+  return Array.isArray(payload['messages']) ? payload['messages'] : null
+}
+
+/** Messages of a DSH `enter` decision, or null when this step has no decision to enter. */
+export function dshDecisionMessagesOf(decision: unknown): readonly unknown[] | null {
+  if (!isObject(decision) || decision['kind'] !== 'enter' || !Array.isArray(decision['messages'])) return null
+  return decision['messages']
+}
+
+export interface ReadDshPreStepOptions {
+  readonly readUsage?: (payload: unknown) => UsageSnapshot | null
+  readonly usage?: UsageSnapshot | null
+  readonly evidenceBySeq?: ReadonlyMap<number, string>
+}
+
+/**
+ * Decode DSH `agent/pre-step` payload and decision into the host-independent
+ * input the core pipeline consumes. Returns null when the host step is not an
+ * entering step or has no session identity.
+ */
+export function readDshPreStep(
+  payload: unknown,
+  decision: unknown,
+  options: ReadDshPreStepOptions = {},
+): PreStepInput | null {
+  const decisionMessages = dshDecisionMessagesOf(decision)
+  if (decisionMessages === null) return null
+  const sessionId = sessionIdOf(payload)
+  if (sessionId === '') return null
+  const claimed = dshPayloadClaimedMessagesOf(payload)
+  const session = agentSessionOf(payload)
+  let usage: UsageSnapshot | null = options.usage ?? null
+  if (options.usage === undefined && options.readUsage !== undefined) {
+    try {
+      usage = options.readUsage(payload) ?? null
+    } catch {
+      usage = null
+    }
+  }
+  const evidenceBySeq = options.evidenceBySeq ?? evidenceBySeqOf(payload)
+  return {
+    sessionId,
+    ...(session !== undefined ? { session } : {}),
+    payload,
+    claimed,
+    decisionMessages,
+    usage,
+    evidenceBySeq,
+  }
+}
+
+/** Merge the core's injection result back into a DSH enter decision. */
+export function withDshDecisionMessages(decision: unknown, messages: readonly unknown[], changed: boolean): unknown {
+  if (!changed || !isObject(decision)) return decision
+  return { ...decision, messages }
 }

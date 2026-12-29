@@ -9,7 +9,7 @@ import {
   defineProviderPack,
   type ProviderDirectToolsContext,
   type ProviderPack,
-} from '@morning-start/dsh-context-provider-sdk'
+} from '@morning-start/dsh-context-provider'
 import { createContextMoonDirectTools } from './context-moon-tools.js'
 
 /**

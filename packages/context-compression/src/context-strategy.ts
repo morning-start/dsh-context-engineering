@@ -18,7 +18,7 @@ import type {
 } from '@morning-start/dsh-context-compression-sdk'
 import type { CompressionEngine } from './engine.js'
 import type { CompressionAlgorithmRegistry } from './registry.js'
-import type { CompressionServiceConfig } from './service.js'
+import type { CompressionServiceConfig } from './config.js'
 
 export const COMPRESSION_CONTEXT_STAGE = 'compression'
 export const COMPRESSION_CONTEXT_STRATEGY_ID = 'compression:digest'

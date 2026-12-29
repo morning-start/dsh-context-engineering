@@ -10,6 +10,7 @@
 - 当前验收与未完成项：[migration-closure.md](docs/verification/migration-closure.md)；状态为 **`partial`**，不要把部分实现说成整体完成。
 - 更名与数据边界：[0075-rename-to-dsh-context-engineering.md](docs/design/0075-rename-to-dsh-context-engineering.md)；旧数据不自动迁移。
 - 单包发布与模块子路径：[0076-single-package-bundle.md](docs/design/0076-single-package-bundle.md)；内部包只用于开发/构建，不可再拆成多个发布包。
+- 三层边界：[0077-three-layer-boundary.md](docs/design/0077-three-layer-boundary.md)；核心层不依赖 DSH，DSH 适配层持有 plugin context/事件/工具，插件层负责本项目的 bundle/UI。
 - SDK 与依赖规则：[0003-sdk-boundaries.md](docs/design/0003-sdk-boundaries.md)。
 - 改 UI、API 或安装流程时，再看 [bundle README](packages/context-engineering/README.md) 和对应 `docs/design/` 记录。
 
@@ -17,12 +18,13 @@
 
 | 位置 | 职责 |
 | --- | --- |
-| `packages/context-core` | 注入协议、预算/配额、single-writer 与 lease、统一 `agent/pre-step` 管线、策略执行/回退/trace、共享 Context Pipeline |
-| `packages/context-compression` | 压缩算法与引擎、自动压缩、surface replace、bookmarks/restore、压缩状态 |
-| `packages/context-memory` | claim store、提取/召回、reconcile、TVR 证据、记忆工具、HTTP embedding/rerank adapter |
-| `packages/context-provider` | Provider 目录、MCP/skills 生命周期、bootstrap、direct runtime、作用域与工具可见性 |
-| `packages/context-tool-output` | 工具输出拦截、截断、Context Mode、`contextStore` 路径、pre-execute 读取拒绝 |
-| `packages/context-engineering` | 唯一安装入口 bundle：单包内用子路径导出的 6 个 Host row、统一 API/read model、Web UI、冲突检测 |
+| `packages/context-core` | 宿主无关核心：注入协议、预算/配额、single-writer 与 lease、pre-step 阶段管线、策略执行/回退/trace、共享 Context Pipeline |
+| `packages/context-compression` | 宿主无关压缩核心：算法与引擎、策略、压力策略、bookmarks/restore 存储、压缩状态 |
+| `packages/context-memory` | 宿主无关记忆核心：claim store、提取/召回、reconcile、TVR 证据、HTTP embedding/rerank adapter |
+| `packages/context-provider` | 宿主无关 Provider 控制面：Provider 注册表/生命周期、bootstrap、direct runtime、工具可见性 |
+| `packages/context-tool-output` | 宿主无关工具输出核心：拦截管线、截断、`contextStore` 策略 |
+| `packages/context-dsh-adapter` | DSH 适配层：plugin context、pre-step/tool/session/model/token-meter 端口、5 个 feature row 的 `name/inject/apply`、host tools、Provider driver/builtins、Context Mode hooks |
+| `packages/context-engineering` | 本项目的 DSH 插件与唯一安装入口 bundle：根 row、统一 API/read model、Web UI、冲突检测；单包内用子路径导出 6 个 Host row |
 | `packages/context-strategy-loader`、`context-strategy-example` | 社区策略包加载与示例 |
 | `packages/context-store` | ContextItem 内存/文件 Store |
 | `sdk/context-sdk` | 公开共享契约（ContextItem / Proposal / Strategy / Budget / Store）；经 bundle 的 `./sdk` 子路径出口提供，不单独发布 |
@@ -39,13 +41,14 @@
 - **不要把 Provider 生命周期搬进压缩/记忆引擎**：Provider 是控制面，只接外部 MCP、skills、direct tools 和 bootstrap；它不写 digest/claim。
 - **不要把工具输出当历史压缩**：`tools/post-execute` 只处理单次工具结果；历史窗口压缩在 pre-step。`contextStore` 是 opt-in，默认保留旧截断和 Context Mode 回退。
 - **不要发布或改版本**：`npm publish` 仍暂停；对外只发布 `@morning-start/dsh-context-engineering` 一个包，内部实现包和四个域 SDK 保持私有，`context-sdk` 也通过 bundle 的 `./sdk` 子路径出口提供而不单独发布（见 0076）。Trusted Publisher 与实际 publish 仍未完成；不要顺手 bump 版本、拆发内部包或新增发布 workflow。
+- **不要让核心依赖 DSH**：核心包不得 import `@morning-start/dsh-context-dsh-adapter`、`@deepseek-ai/*`，也不得出现 `DshPluginContext`、`ctx.on/effect/inject`、DSH 行 `apply`。DSH 事件名、payload/decision 解码、工具注册、模型/token-meter 端口、Provider driver/builtins、session surface 写入只属于适配层；插件层只消费适配层与核心库。
 - **不要自动迁移用户数据**：旧 `<DSH_HOME>/context-suite` 不会搬到 `<DSH_HOME>/context-engineering`；不要擅自删除或移动用户目录。
 - **不要在 mock 证据上宣称真实模型质量或价格/成本**：mock 只证明接线与回退；当前只针对 token 计量/token 口径（预算、trace、压缩与截断的 token 变化），token 估算必须标 `estimated`。价格/货币成本暂时列为后续实现，不要新增价格表、货币换算或成本 UI，除非用户明确要求。
 - **不要未经授权改当前用户 profile 做测试**：用隔离沙盒；只有用户明确要求时才动 desktop profile。当前 bundle 可能是 link 安装，`client.js` 改后需要页面刷新/重新组合确认。
 
 ## 契约与实现约束
 
-1. **SDK 边界**：SDK 只导出契约、校验和运行包装，不依赖 DSH、Cordis、React 或任何 engine；域 SDK 是特化门面，不要合并成一个“大 SDK”。公开扩展优先走 `context-sdk`（发布时从 bundle 的 `./sdk` 导入）；`context-core` 依赖共享 SDK/Store/loader，SDK 不得反向依赖实现包。
+1. **SDK 边界**：SDK 只导出契约、校验和运行包装，不依赖 DSH、Cordis、React 或任何 engine；域 SDK 是特化门面，不要合并成一个“大 SDK”。公开扩展优先走 `context-sdk`（发布时从 bundle 的 `./sdk` 导入）；`context-core` 依赖共享 SDK/Store，SDK 不得反向依赖实现包。
 2. **单一写入者**：压缩和记忆各自由 core 的 writer registry 管理；实现使用执行期 lease，冲突快速失败（`writer-conflict` / `writer-busy`），异常和失败要释放 lease、回滚本次操作，不删除此前已经成功的 claim。
 3. **会话隔离**：`context_retrieve` / `context_search` 只能读当前会话允许的条目；跨会话必须返回 `forbidden` 或隐藏。共享 Store 是附加证据，不替代原域数据所有权。
 4. **Store 与指针**：模型可见内容与原文/派生项用稳定 id 关联；大工具输出被替换为指针时保留非文本块，指针/检索结果不得继续无限指针化。
@@ -66,7 +69,7 @@
 ```powershell
 pnpm install
 pnpm build
-pnpm test          # 构建 + 各包 node --test；当前基线 233 pass
+pnpm test          # 构建 + 各包 node --test；当前基线 238 pass
 pnpm typecheck
 pnpm check
 ```

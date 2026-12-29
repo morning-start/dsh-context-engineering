@@ -193,10 +193,41 @@ importers:
       '@morning-start/dsh-context-store':
         specifier: workspace:^
         version: link:../context-store
+    devDependencies:
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+
+  packages/context-dsh-adapter:
+    dependencies:
+      '@deepseek-ai/dsh-scope':
+        specifier: ^0.3.0-rc.3
+        version: 0.3.0-rc.5(@deepseek-ai/cordis@4.2.1)
+      '@morning-start/dsh-context-compression':
+        specifier: workspace:^
+        version: link:../context-compression
+      '@morning-start/dsh-context-core':
+        specifier: workspace:^
+        version: link:../context-core
+      '@morning-start/dsh-context-memory':
+        specifier: workspace:^
+        version: link:../context-memory
+      '@morning-start/dsh-context-provider':
+        specifier: workspace:^
+        version: link:../context-provider
+      '@morning-start/dsh-context-store':
+        specifier: workspace:^
+        version: link:../context-store
       '@morning-start/dsh-context-strategy-loader':
         specifier: workspace:^
         version: link:../context-strategy-loader
+      '@morning-start/dsh-context-tool-output':
+        specifier: workspace:^
+        version: link:../context-tool-output
     devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
       typescript:
         specifier: ^7.1.2
         version: 7.1.2
@@ -209,6 +240,9 @@ importers:
       '@morning-start/dsh-context-core':
         specifier: workspace:^
         version: link:../context-core
+      '@morning-start/dsh-context-dsh-adapter':
+        specifier: workspace:^
+        version: link:../context-dsh-adapter
       '@morning-start/dsh-context-memory':
         specifier: workspace:^
         version: link:../context-memory
@@ -246,12 +280,6 @@ importers:
 
   packages/context-provider:
     dependencies:
-      '@deepseek-ai/dsh-scope':
-        specifier: ^0.3.0-rc.3
-        version: 0.3.0-rc.5(@deepseek-ai/cordis@4.2.1)
-      '@morning-start/dsh-context-core':
-        specifier: workspace:^
-        version: link:../context-core
       '@morning-start/dsh-context-provider-sdk':
         specifier: workspace:^
         version: link:../../sdk/provider-sdk

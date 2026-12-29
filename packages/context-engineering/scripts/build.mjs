@@ -5,7 +5,8 @@
  * carries their compiled files under dist/modules/<module>, with every
  * @morning-start/dsh-context-* import rewritten to a relative path inside
  * this package. Consumers therefore install only this package, while the
- * six Host rows keep loading as independent DSH plugin modules.
+ * Host rows keep loading as independent DSH plugin modules. The DSH adapter
+ * module carries the host layer; the other modules are host-independent core.
  */
 import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -26,6 +27,7 @@ const modules = [
   { name: 'memory', source: 'packages/context-memory' },
   { name: 'provider', source: 'packages/context-provider' },
   { name: 'tool-output', source: 'packages/context-tool-output' },
+  { name: 'dsh-adapter', source: 'packages/context-dsh-adapter' },
   { name: 'store', source: 'packages/context-store' },
   { name: 'strategy-loader', source: 'packages/context-strategy-loader' },
   { name: 'sdk', source: 'sdk/context-sdk' },
@@ -41,6 +43,7 @@ const packageNames = new Map([
   ['@morning-start/dsh-context-memory', 'memory'],
   ['@morning-start/dsh-context-provider', 'provider'],
   ['@morning-start/dsh-context-tool-output', 'tool-output'],
+  ['@morning-start/dsh-context-dsh-adapter', 'dsh-adapter'],
   ['@morning-start/dsh-context-store', 'store'],
   ['@morning-start/dsh-context-strategy-loader', 'strategy-loader'],
   ['@morning-start/dsh-context-sdk', 'sdk'],
@@ -108,11 +111,11 @@ while (compiled.length > 0) {
 }
 
 const rowFiles = {
-  core: join(distDir, 'modules', 'core', 'index.js'),
-  compression: join(distDir, 'modules', 'compression', 'index.js'),
-  memory: join(distDir, 'modules', 'memory', 'index.js'),
-  provider: join(distDir, 'modules', 'provider', 'index.js'),
-  'tool-output': join(distDir, 'modules', 'tool-output', 'index.js'),
+  core: join(distDir, 'modules', 'dsh-adapter', 'rows', 'core.js'),
+  compression: join(distDir, 'modules', 'dsh-adapter', 'rows', 'compression.js'),
+  memory: join(distDir, 'modules', 'dsh-adapter', 'rows', 'memory.js'),
+  provider: join(distDir, 'modules', 'dsh-adapter', 'rows', 'provider.js'),
+  'tool-output': join(distDir, 'modules', 'dsh-adapter', 'rows', 'tool-output.js'),
 }
 for (const [subpath, file] of Object.entries(rowFiles)) {
   if (!existsSync(file)) throw new Error(`Missing compiled row module ${subpath}: ${file}`)

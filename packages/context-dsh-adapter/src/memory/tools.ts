@@ -1,7 +1,6 @@
-import { sessionIdOf, type DshPluginContext } from '@morning-start/dsh-context-core'
-import { CLAIM_STATES, type ClaimState } from '@morning-start/dsh-context-memory-sdk'
-import { sessionEventsOf, userMessagesFromEvents } from './events.js'
-import type { MemoryService } from './service.js'
+import type { DshPluginContext } from '../context.js'
+import { sessionIdOf, sessionEventsOf, userMessagesFromEvents } from '../dsh-payload.js'
+import { CLAIM_STATES, type ClaimState, type MemoryService } from '@morning-start/dsh-context-memory'
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)

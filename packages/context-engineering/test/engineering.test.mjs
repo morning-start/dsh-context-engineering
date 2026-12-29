@@ -198,8 +198,10 @@ test('session endpoint exposes real usage, memory activity and per-session tool-
   applyToolOutput(host.ctx, {})
   applyEngineering(host.ctx)
   host.services.set('tokenMeter', { contextPressure: () => ({ pressureTokens: 120, contextWindow: 1000 }) })
-  const core = host.services.get('contextCore')
-  await core.applyPreStep({ agent: { id: 's1', session: {} }, messages: [] }, { kind: 'enter', messages: [] })
+  await host.listeners.get('agent/pre-step')(
+    { agent: { id: 's1', session: {} }, messages: [] },
+    async () => ({ kind: 'enter', messages: [] }),
+  )
 
   const memory = host.services.get('contextMemory')
   await memory.extract({

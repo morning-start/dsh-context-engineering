@@ -12,24 +12,28 @@
       "default": "./dist/modules/engineering/index.js"
     },
     "./core": {
-      "types": "./dist/modules/core/index.d.ts",
-      "default": "./dist/modules/core/index.js"
+      "types": "./dist/modules/dsh-adapter/rows/core.d.ts",
+      "default": "./dist/modules/dsh-adapter/rows/core.js"
     },
     "./compression": {
-      "types": "./dist/modules/compression/index.d.ts",
-      "default": "./dist/modules/compression/index.js"
+      "types": "./dist/modules/dsh-adapter/rows/compression.d.ts",
+      "default": "./dist/modules/dsh-adapter/rows/compression.js"
     },
     "./memory": {
-      "types": "./dist/modules/memory/index.d.ts",
-      "default": "./dist/modules/memory/index.js"
+      "types": "./dist/modules/dsh-adapter/rows/memory.d.ts",
+      "default": "./dist/modules/dsh-adapter/rows/memory.js"
     },
     "./provider": {
-      "types": "./dist/modules/provider/index.d.ts",
-      "default": "./dist/modules/provider/index.js"
+      "types": "./dist/modules/dsh-adapter/rows/provider.d.ts",
+      "default": "./dist/modules/dsh-adapter/rows/provider.js"
     },
     "./tool-output": {
-      "types": "./dist/modules/tool-output/index.d.ts",
-      "default": "./dist/modules/tool-output/index.js"
+      "types": "./dist/modules/dsh-adapter/rows/tool-output.d.ts",
+      "default": "./dist/modules/dsh-adapter/rows/tool-output.js"
+    },
+    "./dsh": {
+      "types": "./dist/modules/dsh-adapter/index.d.ts",
+      "default": "./dist/modules/dsh-adapter/index.js"
     },
     "./sdk": {
       "types": "./dist/modules/sdk/index.d.ts",
@@ -57,6 +61,7 @@
     "test": "node --test test/*.test.mjs"
   },
   "devDependencies": {
+    "@morning-start/dsh-context-dsh-adapter": "workspace:^",
     "@morning-start/dsh-context-compression": "workspace:^",
     "@morning-start/dsh-context-core": "workspace:^",
     "@morning-start/dsh-context-memory": "workspace:^",

@@ -1,10 +1,10 @@
 import { spawn } from 'node:child_process'
 import {
   contextModeNativeCommand,
-  sessionIdOf,
   type ContextMoonDistribution,
 } from '@morning-start/dsh-context-core'
-import type { ProviderDirectTool } from '@morning-start/dsh-context-provider-sdk'
+import type { ProviderDirectTool } from '@morning-start/dsh-context-provider'
+import { sessionIdOf } from '../dsh-payload.js'
 
 /**
  * Tools contributed directly by the context-moon provider.

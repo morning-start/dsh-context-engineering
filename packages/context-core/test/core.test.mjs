@@ -1,10 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  apply,
   applyInjections,
   createContextCore,
-  createHostModelPort,
   contextModeDistribution,
   contextModeLaunch,
   detectCompetingPlugins,
@@ -189,15 +187,22 @@ test('core phases: ordering, isolation, budget, unified applyPreStep', async () 
     run: () => ({ injections: [makeInjection({ slot: 'compression:hot', kind: 'dsh-context-compression', text: 'digest', placement: 'prepend' })] }),
   })
 
-  const payload = { agent: { id: 's1', session: {} }, messages: [{ role: 'user', content: [{ type: 'text', text: 'how do I run tests' }], source: { kind: 'user' } }] }
-  const decision = { kind: 'enter', messages: payload.messages }
-  const out = await core.applyPreStep(payload, decision)
+  const messages = [{ role: 'user', content: [{ type: 'text', text: 'how do I run tests' }], source: { kind: 'user' } }]
+  const out = await core.applyPreStep({
+    sessionId: 's1',
+    session: {},
+    claimed: messages,
+    decisionMessages: messages,
+    usage: null,
+  })
   assert.deepEqual(seen, ['memory'])
-  assert.equal(out.kind, 'enter')
+  assert.equal(out.changed, true)
   assert.deepEqual(out.messages.map((m) => m.source.kind), ['dsh-context-compression', 'user', 'dsh-context-memory'])
 
-  const unchanged = { kind: 'exit', messages: [] }
-  assert.equal(await core.applyPreStep(payload, unchanged), unchanged)
+  const quiet = createContextCore()
+  const unchanged = await quiet.applyPreStep({ sessionId: 's1', decisionMessages: [], usage: null })
+  assert.equal(unchanged.changed, false)
+  assert.equal(unchanged.messages.length, 0)
 })
 
 test('phase budget ledger accounts for earlier phases and exposes remaining tokens', async () => {
@@ -397,103 +402,13 @@ test('the budget snapshot follows the budget drop of a lower-priority injection'
   assert.equal(core.lastBudget('s1')?.budget.usedTokens, 30)
 })
 
-test('the registered plugin provides contextCore and hooks agent/pre-step', async () => {
-  const listeners = new Map()
-  const services = new Map()
-  const ctx = {
-    on: (event, listener) => listeners.set(event, listener),
-    provide: (service, value) => services.set(service, value),
-    get: (service) => services.get(service),
-  }
-  apply(ctx, { injectionBudgetTokens: 100 })
-  const core = services.get('contextCore')
-  assert.ok(core)
-  core.registerPhase({
-    id: 'test',
-    order: 1,
-    run: () => ({ injections: [makeInjection({ slot: 'test', kind: 'dsh-context-test', text: 'hello' })] }),
-  })
-  const next = async () => ({ kind: 'enter', messages: [{ id: 'u1', role: 'user', content: [{ type: 'text', text: 'q' }], source: { kind: 'user' } }] })
-  const out = await listeners.get('agent/pre-step')({ agent: { id: 's1', session: {} }, messages: [] }, next)
-  assert.equal(out.messages.length, 2)
-  assert.equal(out.messages[1].source.kind, 'dsh-context-test')
-})
-
-test('the core plugin registers context_retrieve when a tools registry is available', () => {
-  const services = new Map()
-  const registered = []
-  services.set('tools', { register: (tool) => { registered.push(tool); return () => undefined } })
-  const ctx = {
-    provide: (name, value) => services.set(name, value),
-    get: (name) => services.get(name),
-  }
-  apply(ctx, {})
-  assert.equal(registered[0].name, 'context_retrieve')
-  assert.equal(registered[1].name, 'context_search')
-})
-
-test('the core plugin loads configured strategy packages into its pipeline', async () => {
-  const services = new Map()
-  const ctx = {
-    provide: (name, value) => services.set(name, value),
-    get: (name) => services.get(name),
-  }
-  const example = new URL('../../context-strategy-example/dist/index.js', import.meta.url).href
-  await apply(ctx, { strategyPackages: [example] })
-  const core = services.get('contextCore')
-  assert.ok(core)
-  assert.ok(core.context.listStrategies('tool-output').some((strategy) => strategy.id === 'tool-output-secret-redaction'))
-})
-
-test('host model port follows the default selection and concatenates text deltas', async () => {
-  const calls = []
-  const services = new Map([
-    ['llm', {
-      stream: (options) => {
-        calls.push(options)
-        return (async function* () {
-          yield { type: 'text-delta', text: 'hello ' }
-          yield { type: 'text-delta', text: 'world' }
-          yield { type: 'finish', reason: { kind: 'completed' } }
-        })()
-      },
-    }],
-    ['agentDefaultModel', { currentSelection: () => ({ provider: 'mock', model: 'm-1' }) }],
-  ])
-  const ctx = { get: (name) => services.get(name) }
-  const port = createHostModelPort(ctx, { temperature: 0.1 })
-  assert.ok(port)
-  const text = await port.complete({ system: 'sys', user: 'hi', maxTokens: 50 })
-  assert.equal(text, 'hello world')
-  assert.equal(calls.length, 1)
-  assert.equal(calls[0].provider, 'mock')
-  assert.equal(calls[0].model, 'm-1')
-  assert.equal(calls[0].system, 'sys')
-  assert.equal(calls[0].maxTokens, 50)
-  assert.equal(calls[0].temperature, 0.1)
-  assert.deepEqual(calls[0].messages, [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }])
-})
-
-test('host model port rejects when no default model is selected or the stream fails', async () => {
-  const noSelection = { get: (name) => name === 'llm' ? { stream: async function* () {} } : undefined }
-  const port = createHostModelPort(noSelection)
-  assert.ok(port)
-  await assert.rejects(() => port.complete({ user: 'hi' }), /no default model selection/)
-
-  const failing = {
-    get: (name) => name === 'llm'
-      ? { stream: () => (async function* () { yield { type: 'finish', reason: { kind: 'error', failure: { message: 'boom' } } } })() }
-      : { currentSelection: () => ({ provider: 'mock', model: 'm-1' }) },
-  }
-  const failingPort = createHostModelPort(failing)
-  assert.ok(failingPort)
-  await assert.rejects(() => failingPort.complete({ user: 'hi' }), /model call failed: boom/)
-})
-
 test('core remembers the last real usage for each session', async () => {
-  const core = createContextCore({ readUsage: () => ({ promptTokens: 120, windowTokens: 1000 }) })
-  const decision = { kind: 'enter', messages: [] }
-  await core.applyPreStep({ agent: { id: 's1', session: {} }, messages: [] }, decision)
+  const core = createContextCore()
+  await core.applyPreStep({
+    sessionId: 's1',
+    decisionMessages: [],
+    usage: { promptTokens: 120, windowTokens: 1000 },
+  })
   const record = core.lastUsage('s1')
   assert.ok(record)
   assert.equal(record.usage.promptTokens, 120)

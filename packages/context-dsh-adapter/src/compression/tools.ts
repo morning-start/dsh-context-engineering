@@ -1,5 +1,6 @@
-import { readUsageFromHost, type DshPluginContext } from '@morning-start/dsh-context-core'
 import type { CompressionService } from './service.js'
+import type { DshPluginContext } from '../context.js'
+import { readUsageFromHost } from '../usage.js'
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)

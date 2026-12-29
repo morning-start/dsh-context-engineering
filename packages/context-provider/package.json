@@ -25,11 +25,7 @@
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
-    "@morning-start/dsh-context-core": "workspace:^",
     "@morning-start/dsh-context-provider-sdk": "workspace:^"
-  },
-  "peerDependencies": {
-    "@deepseek-ai/dsh-scope": "^0.3.0-rc.3"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

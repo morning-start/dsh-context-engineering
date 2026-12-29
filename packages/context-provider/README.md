@@ -1,15 +1,20 @@
 # @morning-start/dsh-context-provider
 
-Context Engineering 的 row 4（控制面），提供 `contextProvider` 服务：
+Context Engineering 的 host-independent Provider 控制面（纯核心，不依赖 DSH 插件上下文或 `@deepseek-ai/dsh-scope`）：
 
 - `ProviderRegistry`：校验 + 去重 + 按 scope 列出 Provider
 - `ProviderLifecycleManager`：懒启动（首次 `ensureStarted` 才启动）、single-flight、失败可重试、`idleSweep` 回收、`stop` / `stopAll`
-- `ProviderDriver` 端口：引擎不自己 spawn 进程
+- `createProviderService` / `CONTEXT_PROVIDER_SERVICE`：`contextProvider` 服务的纯实现，`ProviderDriver` 是宿主要实现的端口，引擎不自己 spawn 进程
 - scope 校验：启动时传入的 scope 必须等于 manifest 的 scope，否则 `failed` 且不调 driver
+- `direct`：direct runtime 声明校验/归一化、启动命令构造与探针
+- `bootstrap` / `roots`：固定项目初始化命令、进度与项目根解析
+- `tool-visibility`：`computeAgentToolDeny` 计算 agent 级工具拒绝列表
 
 不写会话历史、不写 claim store、不 import 压缩/记忆引擎。
 
-## 宿主接线
+## DSH 宿主接线
+
+DSH 专属接线已迁入 `@morning-start/dsh-context-dsh-adapter`：`src/rows/provider.ts` 是 row 4 的宿主入口（`name` / `inject` / `apply`、`contextProvider` 服务、scope restrict、agent bindings、bootstrap、idle sweep），`src/provider/{driver,builtins,context-moon-tools,dsh-scope.d.ts}` 承载 MCP/skills/direct 驱动、内置 Provider 目录和 context-moon 直接工具。下面描述的是 adapter 中的宿主行为：
 
 - **MCP 驱动**：`createProviderDriver(ctx)` 把 manifest 的 `mcp` 转成 `mcpClientHost.validate()` 的输入并 `mount()`，await `ready` 后返回 handle；`stop` 调 `instance.dispose()`。宿主不提供 `mcpClientHost` 时以 `mcp-client-host-unavailable` 失败，不静默假成功
 - **Skills 驱动**：manifest 的 `skills` 每项可以是（绝对/相对当前工作目录的）技能目录、`.md` 文件，或宿主 `skills` 注册表里已存在的技能名。目录读取 `SKILL.md` 的 YAML frontmatter（`name` / `description` / `when_to_use`）与正文，通过 `skills.register()` 注册，`stop` 时逐个注销；已存在的名称只做校验、不重复注册。provider 同时声明 `mcp` 与 `skills` 时两部分一起启动、一起清理；缺 `skills` 服务或读取/注册失败时以 `skills-service-unavailable` / `skill-register-failed` 失败

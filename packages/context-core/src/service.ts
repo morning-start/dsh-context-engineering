@@ -12,13 +12,9 @@ import type { ContextStorePort } from '@morning-start/dsh-context-sdk'
 import { InMemoryContextStore } from '@morning-start/dsh-context-store'
 import { createContextPipeline, type ContextPipeline } from './context-pipeline.js'
 import {
-  agentSessionOf,
   errorMessage,
   positiveNumberOr,
   readConfigObject,
-  sessionIdOf,
-  type PreStepDecision,
-  type PreStepPayload,
   type UsageSnapshot,
 } from './types.js'
 
@@ -179,6 +175,8 @@ export interface PreStepRunContext {
   readonly decisionMessages: readonly unknown[]
   readonly query: string
   readonly usage: UsageSnapshot | null
+  /** Seq-addressed evidence supplied by the host adapter; core never parses host events. */
+  readonly evidenceBySeq?: ReadonlyMap<number, string>
   readonly budgetTokens: number
   readonly budget?: ContextBudgetLedger
 }
@@ -216,8 +214,8 @@ export interface ContextCore {
   registerPhase(phase: PreStepPhase): () => void
   listPhases(): readonly PreStepPhase[]
   runPhases(context: Omit<PreStepRunContext, 'core' | 'budgetTokens'> & { readonly budgetTokens?: number }): Promise<PhaseReport>
-  /** The unified pipeline: call it with the host decision, get the decision back. */
-  applyPreStep(payload: unknown, decision: unknown): Promise<unknown>
+  /** The unified pipeline. The host adapter decodes its payload/decision into this shape. */
+  applyPreStep(input: PreStepInput): Promise<PreStepResult>
   /** Last real usage observed for a session, when a pre-step carried one. */
   lastUsage(sessionId: string): { readonly at: number; readonly usage: UsageSnapshot } | null
   /** Last pre-step budget snapshot observed for a session (M6a observation). */
@@ -226,20 +224,25 @@ export interface ContextCore {
 
 export interface CreateContextCoreOptions {
   readonly config?: unknown
-  readonly readUsage?: (payload: unknown) => UsageSnapshot | null
   readonly store?: ContextStorePort
   readonly pipeline?: ContextPipeline
   readonly now?: () => number
 }
 
-function isDecisionEnter(value: unknown): value is PreStepDecision & { messages: readonly unknown[] } {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
-  const candidate = value as PreStepDecision
-  return candidate.kind === 'enter' && Array.isArray(candidate.messages)
+export interface PreStepInput {
+  readonly sessionId: string
+  readonly session?: unknown
+  readonly payload?: unknown
+  readonly claimed?: readonly unknown[] | null
+  readonly decisionMessages: readonly unknown[]
+  readonly usage?: UsageSnapshot | null
+  readonly evidenceBySeq?: ReadonlyMap<number, string>
 }
 
-function arrayOrNull(value: unknown): readonly unknown[] | null {
-  return Array.isArray(value) ? value : null
+export interface PreStepResult {
+  readonly report: PhaseReport
+  readonly messages: readonly unknown[]
+  readonly changed: boolean
 }
 
 export function createContextCore(options: CreateContextCoreOptions = {}): ContextCore {
@@ -349,43 +352,32 @@ export function createContextCore(options: CreateContextCoreOptions = {}): Conte
       return budgetBySession.get(sessionId) ?? null
     },
 
-    async applyPreStep(payload: unknown, decision: unknown): Promise<unknown> {
-      try {
-        if (!isDecisionEnter(decision)) return decision
-        const sessionId = sessionIdOf(payload)
-        if (sessionId === '') return decision
-        const claimed = arrayOrNull((payload as PreStepPayload | undefined)?.messages)
-        const query = lastUserText(claimed ?? decision.messages)
-        let usage: UsageSnapshot | null = null
-        try {
-          usage = options.readUsage?.(payload) ?? null
-        } catch {
-          usage = null
+    async applyPreStep(input: PreStepInput): Promise<PreStepResult> {
+      const claimed = input.claimed ?? null
+      const usage = input.usage ?? null
+      if (usage !== null && input.sessionId !== '') {
+        usageBySession.set(input.sessionId, { at: now(), usage })
+        if (usageBySession.size > 100) {
+          const oldest = usageBySession.keys().next().value
+          if (oldest !== undefined) usageBySession.delete(oldest)
         }
-        if (usage !== null) {
-          usageBySession.set(sessionId, { at: now(), usage })
-          if (usageBySession.size > 100) {
-            const oldest = usageBySession.keys().next().value
-            if (oldest !== undefined) usageBySession.delete(oldest)
-          }
-        }
-        const report = await core.runPhases({
-          sessionId,
-          session: agentSessionOf(payload) ?? null,
-          payload,
-          claimed,
-          decisionMessages: decision.messages,
-          query,
-          usage,
-          budgetTokens: config.injectionBudgetTokens,
-        })
-        if (report.injections.length === 0) return decision
-        const messages = applyInjections(decision.messages, claimed, report.injections)
-        if (messages === decision.messages) return decision
-        return { ...decision, messages }
-      } catch {
-        return decision
       }
+      const query = lastUserText(claimed ?? input.decisionMessages)
+      const report = await core.runPhases({
+        sessionId: input.sessionId,
+        session: input.session ?? null,
+        payload: input.payload ?? null,
+        claimed,
+        decisionMessages: input.decisionMessages,
+        query,
+        usage,
+        ...(input.evidenceBySeq !== undefined ? { evidenceBySeq: input.evidenceBySeq } : {}),
+        budgetTokens: config.injectionBudgetTokens,
+      })
+      const messages = report.injections.length === 0
+        ? input.decisionMessages
+        : applyInjections(input.decisionMessages, claimed, report.injections)
+      return { report, messages, changed: messages !== input.decisionMessages }
     },
   }
 

@@ -1,4 +1,4 @@
-import type { ToolOutputInterceptor, ToolOutputResult } from './pipeline.js'
+import type { ToolOutputInterceptor, ToolOutputResult } from '@morning-start/dsh-context-tool-output'
 
 /**
  * Context Mode externalization interceptor.

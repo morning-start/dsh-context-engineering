@@ -2,7 +2,7 @@
   "name": "@morning-start/dsh-context-compression",
   "version": "0.1.0",
   "private": true,
-  "description": "Session-history compression engine for the Context Engineering bundle: algorithm registry, pressure policy, a deterministic built-in algorithm and the contextCompression service.",
+  "description": "Host-independent compression engine for the Context Engineering bundle: algorithms, algorithm registry, pressure policy, bookmarks, per-session state, digest strategy and configuration.",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",

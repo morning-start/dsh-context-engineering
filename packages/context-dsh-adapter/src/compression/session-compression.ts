@@ -1,12 +1,20 @@
 import { estimateTokens, type ContextCore } from '@morning-start/dsh-context-core'
-import type { ContextItem, ContextRunResult } from '@morning-start/dsh-context-sdk'
-import type { CompressionRequest, CompressionResult, UsageSnapshot } from '@morning-start/dsh-context-compression-sdk'
-import { compressionBookmarkContextId, type CompressionBookmarkRecord, type CompressionBookmarkStore } from './bookmarks.js'
-import { COMPRESSION_CONTEXT_STAGE, compressionAlgorithmSettings } from './context-strategy.js'
-import type { CompressionEngine } from './engine.js'
-import { evaluateCompressionPolicy } from './policy.js'
-import type { CompressionAlgorithmRegistry } from './registry.js'
-import type { CompressionServiceConfig } from './service.js'
+import {
+  COMPRESSION_CONTEXT_STAGE,
+  compressionAlgorithmSettings,
+  compressionBookmarkContextId,
+  evaluateCompressionPolicy,
+  type CompressionAlgorithmRegistry,
+  type CompressionBookmarkRecord,
+  type CompressionBookmarkStore,
+  type CompressionEngine,
+  type CompressionServiceConfig,
+  type CompressionRequest,
+  type CompressionResult,
+  type ContextItem,
+  type ContextRunResult,
+  type UsageSnapshot,
+} from '@morning-start/dsh-context-compression'
 import {
   applySurfaceReplacement,
   messageRole,

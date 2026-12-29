@@ -1,9 +1,14 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
-import { getService, type DshPluginContext } from '@morning-start/dsh-context-core'
-import type { ProviderDirectTool, ProviderPack } from '@morning-start/dsh-context-provider-sdk'
-import { buildDirectLaunch } from './direct.js'
-import type { ProviderDriver, ProviderRuntimeContext, ProviderStartResult } from './lifecycle.js'
+import {
+  buildDirectLaunch,
+  type ProviderDirectTool,
+  type ProviderDriver,
+  type ProviderPack,
+  type ProviderRuntimeContext,
+  type ProviderStartResult,
+} from '@morning-start/dsh-context-provider'
+import { getService, type DshPluginContext } from '../context.js'
 
 /**
  * Host adapter for providers that declare an MCP server and/or skills.

@@ -1,4 +1,4 @@
-import type { ToolOutputService } from './service.js'
+import type { ToolOutputService } from '@morning-start/dsh-context-tool-output'
 import { statSync } from 'node:fs'
 import { isAbsolute, resolve } from 'node:path'
 

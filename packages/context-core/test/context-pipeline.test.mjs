@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createContextCore } from '../dist/index.js'
-import { createContextPipeline, createContextRetrieveTool, createContextSearchTool } from '../dist/index.js'
+import { createContextPipeline } from '../dist/index.js'
 import { InMemoryContextStore } from '@morning-start/dsh-context-store'
 
 const original = {
@@ -107,38 +107,6 @@ test('a stage without strategies still stores a recoverable original and reports
   assert.equal((await pipeline.retrieve(original.id)).content, original.content)
 })
 
-test('context_retrieve is session-scoped and fails with precise envelopes', async () => {
-  const store = new InMemoryContextStore()
-  const pipeline = createContextPipeline({ store })
-  await pipeline.run({ stage: 'tool-output', item: original })
-  const tool = createContextRetrieveTool(pipeline)
-  const ok = await tool.execute({ id: original.id }, { agent: { id: 'session-1', session: {} } })
-  assert.equal(ok.ok, true)
-  assert.equal(ok.item.content, original.content)
-  assert.deepEqual(await tool.execute({ id: original.id }, { agent: { id: 'session-2', session: {} } }), { ok: false, reason: 'forbidden' })
-  assert.deepEqual(await tool.execute({}, { agent: { id: 'session-1', session: {} } }), { ok: false, reason: 'missing-id' })
-  assert.deepEqual(await tool.execute({ id: 'missing' }, { agent: { id: 'session-1', session: {} } }), { ok: false, reason: 'not-found' })
-  assert.deepEqual(await tool.execute({ id: original.id }, {}), { ok: false, reason: 'no-session' })
-})
-
-test('context_search filters shared items and hides other sessions', async () => {
-  const store = new InMemoryContextStore()
-  const pipeline = createContextPipeline({ store })
-  await pipeline.put({ ...original, id: 'tool:session-1:one', content: 'needle one', scope: 'session-1' })
-  await pipeline.put({ ...original, id: 'tool:session-2:two', content: 'needle two', scope: 'session-2' })
-  await pipeline.put({ ...original, id: 'global:one', content: 'needle global', scope: '*' })
-  const tool = createContextSearchTool(pipeline)
-  const found = await tool.execute({ query: 'NEEDLE' }, { agent: { id: 'session-1', session: {} } })
-  assert.equal(found.ok, true)
-  assert.deepEqual(found.items.map((item) => item.id), ['global:one', 'tool:session-1:one'])
-  assert.equal(found.items[0].contentPreview, 'needle global')
-
-  const filtered = await tool.execute({ source: 'tool', kind: 'tool-output', limit: 1 }, { agent: { id: 'session-1', session: {} } })
-  assert.equal(filtered.ok, true)
-  assert.equal(filtered.items.length, 1)
-  assert.deepEqual(await tool.execute({}, {}), { ok: false, reason: 'no-session' })
-})
-
 test('context-core exposes the pipeline and accepts an injected store', async () => {
   const store = new InMemoryContextStore()
   const core = createContextCore({ store, now: () => 7 })
@@ -217,10 +185,4 @@ test('Store write failures fall back before strategy execution or derived commit
     assert.equal(await pipeline.retrieve(`${original.id}:pointer`), undefined)
     assert.equal((await pipeline.retrieve(original.id))?.content, failedKind === 'pointer' ? original.content : undefined)
   }
-})
-
-test('retrieve handles failed Store reads without exposing content to another session', async () => {
-  const pipeline = createContextPipeline({ store: { put() {}, get() { throw new Error('offline') } } })
-  assert.equal(await pipeline.retrieve(original.id), undefined)
-  assert.deepEqual(await createContextRetrieveTool(pipeline).execute({ id: original.id }, { agent: { id: 'session-2' } }), { ok: false, reason: 'not-found' })
 })

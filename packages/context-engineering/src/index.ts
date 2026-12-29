@@ -8,23 +8,25 @@
  */
 import {
   detectCompetingPlugins,
-  getService,
   normalizeContextModeImplementation,
-  provideService,
   CONTEXT_CORE_SERVICE,
   type CompetingPluginHit,
   type ContextCore,
-  type DshPluginContext,
   type WriterClaim,
 } from '@morning-start/dsh-context-core'
-import { CONTEXT_COMPRESSION_SERVICE } from '@morning-start/dsh-context-compression'
-import { CONTEXT_MEMORY_SERVICE, createMemoryHttpPorts } from '@morning-start/dsh-context-memory'
 import {
   BUILTIN_PROVIDER_IDS,
   BUILTIN_PROVIDER_PACKS,
-  CONTEXT_PROVIDER_SERVICE,
   contextModeImplementationOptions,
   contextModeProviderPack,
+  getService,
+  provideService,
+  type DshPluginContext,
+} from '@morning-start/dsh-context-dsh-adapter'
+import { CONTEXT_COMPRESSION_SERVICE } from '@morning-start/dsh-context-compression'
+import { CONTEXT_MEMORY_SERVICE, createMemoryHttpPorts } from '@morning-start/dsh-context-memory'
+import {
+  CONTEXT_PROVIDER_SERVICE,
   normalizeDirectOverride,
   probeDirectRuntime,
   type ProviderPack,

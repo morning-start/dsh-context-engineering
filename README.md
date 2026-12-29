@@ -1,6 +1,6 @@
 # dsh-context-engineering（上下文工程）
 
-DeepSeek Harness（DSH）的上下文工程框架。对外只有一个安装入口：`@morning-start/dsh-context-engineering` bundle；它把共享上下文 Store、统一 pre-step 管线、压缩、记忆、Provider 中心和工具输出管线放在同一个可独立开关的组合里。
+DeepSeek Harness（DSH）的上下文工程框架。对外只有一个安装入口：`@morning-start/dsh-context-engineering` bundle；它把共享上下文 Store、统一 pre-step 管线、压缩、记忆、Provider 中心和工具输出管线放在同一个可独立开关的组合里。内部按宿主无关核心、DSH 适配层和本项目的 DSH 插件三层组织（见 [0077](docs/design/0077-three-layer-boundary.md)）。
 
 - 仓库：<https://github.com/morning-start/dsh-context-engineering>
 - 当前版本：`0.1.0`
@@ -14,7 +14,7 @@ DeepSeek Harness（DSH）的上下文工程框架。对外只有一个安装入�
 | 项 | 状态 |
 | --- | --- |
 | 功能与迁移验收 | `migration-closure` 的七条验收要求通过；20/20 个必需场景、12 个迁移项有实现/验收状态；**整体迁移仍为 `partial`**，见 [迁移验收](docs/verification/migration-closure.md) |
-| 基线测试（2026-12-29） | `pnpm test`：230 pass / 0 fail；bundle 测试 11 pass；`dsh_plugin_check`：0 fail / 2 既有 warning / 20 pass；`dsh_project_check`：11 pass |
+| 基线测试（2026-12-29） | `pnpm test`：240 pass / 0 fail；`pnpm typecheck` 通过；`dsh_plugin_check`：0 fail / 2 既有 warning / 20 pass；`dsh_project_check`：11 pass |
 | 安装 | **npm 尚未发布**，当前只能通过本地目录安装 |
 | 仍待完成 | 完整请求预算（M3-REQUEST）、手动记忆写入纳入 writer（M4-WRITER）、M5 新运行面/后端、M6 稳定前缀/评测/反馈（价格/成本另列后续，当前只做 token）、npm 发布（M2-PUBLISH） |
 
@@ -142,6 +142,12 @@ HTTP adapter 也支持环境变量，例如 `DSH_CONTEXT_EMBEDDING_URL`、`DSH_C
 
 ## 架构
 
+实现分三层，仍只发行一个包：
+
+- **核心层**：`context-core`、`context-compression`、`context-memory`、`context-provider`、`context-tool-output`、`context-store`、SDK。只处理协议、算法、引擎、状态和领域服务，不 import DSH 或适配层，也不登记 DSH hook/tool。
+- **DSH 适配层**：`packages/context-dsh-adapter`。持有 plugin context、pre-step/session events 解码、host model/token-meter、DSH tools、压缩 session 重写、记忆事件、Provider driver/builtins 和工具输出 hook/Context Mode。包内 `./dsh` 给第三方插件复用；`./core` 等 5 个 feature row 也由它提供。
+- **DSH 插件层**：`packages/context-engineering`。本项目的根 row、6-row 编排、API/read model、UI 和冲突检测；消费适配层与核心库。
+
 ```text
                模型请求
                   ▲
@@ -166,18 +172,19 @@ HTTP adapter 也支持环境变量，例如 `DSH_CONTEXT_EMBEDDING_URL`、`DSH_C
 
 | 包 | 角色 |
 | --- | --- |
-| `packages/context-engineering` | 唯一安装入口 bundle：6 个 Host row、统一 API/read model、UI、冲突检测 |
-| `packages/context-core` | 注入协议、预算/配额、single-writer、统一 pre-step 管线、策略执行与 trace |
+| `packages/context-engineering` | 本项目的 DSH 插件与唯一安装入口 bundle：6 个 Host row、统一 API/read model、UI、冲突检测 |
+| `packages/context-dsh-adapter` | DSH 适配层：plugin context、host ports、5 个 feature row 的接线、DSH tools、Provider driver/builtins、工具输出 hook |
+| `packages/context-core` | 宿主无关核心：注入协议、预算/配额、single-writer、pre-step 阶段管线、策略执行与 trace |
 | `packages/context-store` | 共享 ContextItem Store（内存、文件） |
-| `packages/context-compression` | 压缩算法注册表/引擎、自动压缩、surface replace、bookmarks、状态 |
-| `packages/context-memory` | claim store、提取/召回、reconcile、TVR、HTTP embedding/rerank adapter |
-| `packages/context-provider` | Provider 注册表、MCP/skills 生命周期、bootstrap、direct runtime、工具隔离 |
-| `packages/context-tool-output` | 工具输出拦截、截断、Context Mode、contextStore、pre-execute 读取拒绝 |
+| `packages/context-compression` | 宿主无关压缩核心：算法注册表/引擎、策略、bookmarks、状态；DSH session 重写在适配层 |
+| `packages/context-memory` | 宿主无关记忆核心：claim store、提取/召回、reconcile、TVR、HTTP embedding/rerank adapter；DSH 事件/工具在适配层 |
+| `packages/context-provider` | 宿主无关 Provider 控制面：注册表、懒生命周期、bootstrap、direct runtime、工具可见性端口；DSH driver/builtins 在适配层 |
+| `packages/context-tool-output` | 宿主无关工具输出核心：拦截管线、截断、contextStore 策略；DSH hook/Context Mode 在适配层 |
 | `packages/context-strategy-loader`、`packages/context-strategy-example` | 社区策略包加载器与示例包 |
 | `sdk/context-sdk` | 公开的 ContextItem / Proposal / Strategy / Budget / Store 契约 |
 | `sdk/*-sdk` | 压缩、记忆、Provider、工具输出四个域 SDK（特化门面） |
 
-依赖方向是 SDK → packages；bundle 只做安装和界面编排，不实现具体算法。SDK 不依赖 DSH 宿主或引擎；完整边界见 [0003](docs/design/0003-sdk-boundaries.md)。
+依赖方向是核心层 → 适配层 → 插件层；bundle 只做安装和界面编排，不实现具体算法。SDK 不依赖 DSH 宿主或引擎；完整边界见 [0003](docs/design/0003-sdk-boundaries.md) 与 [0077](docs/design/0077-three-layer-boundary.md)。
 
 ## 数据与配置
 
@@ -202,7 +209,7 @@ pnpm typecheck
 pnpm check
 ```
 
-当前基线：**230 tests pass / 0 fail**。
+当前基线：**240 tests pass / 0 fail**。
 
 bundle 级检查（DSH agent 环境）：
 
@@ -228,6 +235,7 @@ dsh_project_check packages/context-engineering
 - [架构基线（0001）](docs/design/0001-architecture.md)
 - [SDK 边界（0003）](docs/design/0003-sdk-boundaries.md)
 - [更名到 dsh-context-engineering（0075）](docs/design/0075-rename-to-dsh-context-engineering.md)
+- [三层边界：核心 / DSH 适配 / DSH 插件（0077）](docs/design/0077-three-layer-boundary.md)
 - [迁移验收收口](docs/verification/migration-closure.md) / [逐项 JSON](docs/verification/migration-closure.json)
 - [迁移过程记录](docs/migration-status.md)
 - [bundle 开发与接口说明](packages/context-engineering/README.md)

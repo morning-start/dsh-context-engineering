@@ -30,7 +30,6 @@ import {
   createMemoryRecallStrategy,
   recallHitsOf,
 } from './context-strategy.js'
-import { conversationMessagesFromEvents, sessionEventsOf } from './events.js'
 import {
   reconcileClaims,
   type ReconcileIncomingClaim,
@@ -759,9 +758,7 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
       order: 20,
       async run(context) {
         if (!config.recallEnabled || context.query.trim() === '') return {}
-        const evidenceBySeq = new Map(
-          conversationMessagesFromEvents(sessionEventsOf(context.payload)).map((message) => [message.seq, message.text]),
-        )
+        const evidenceBySeq = context.evidenceBySeq
         const evidenceResolver = async (episode: string | undefined, seq: number): Promise<string | undefined> => {
           const targetSession = episode !== undefined && episode !== '' ? episode : context.sessionId
           const item = await core.context.retrieve(memoryEvidenceId(targetSession, seq))
