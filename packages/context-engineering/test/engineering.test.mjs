@@ -424,7 +424,20 @@ test('settings write and conflict disable update row config/disabled through the
 
   const algorithm = await call('POST', `${ENGINEERING_API_PATH}/config?setting=compression.algorithmId&value=model-summary`)
   assert.equal(algorithm.statusCode, 200)
-  assert.deepEqual(updates[5], { entryId: 'dsh-context-compression', config: { algorithmId: 'model-summary' } })
+  assert.deepEqual(updates[5], {
+    entryId: 'dsh-context-compression',
+    config: {
+      policy: {
+        enabled: true,
+        triggerRatio: 0.35,
+        cooldownMs: 60000,
+        targetRatio: 0.3,
+        retainRatio: 0.16,
+        yieldRatio: 0.8,
+      },
+      algorithmId: 'model-summary',
+    },
+  })
 
   const scopeKey = await call('POST', `${ENGINEERING_API_PATH}/config?setting=memory.scopeKey&value=project:p1`)
   assert.equal(scopeKey.statusCode, 200)
@@ -584,6 +597,83 @@ test('settings write and conflict disable update row config/disabled through the
     entryId: 'dsh-context-core',
     config: { strategyPackages: ['pkg-a', 'pkg-b'] },
   })
+
+  const cooldown = await call('POST', `${ENGINEERING_API_PATH}/config?setting=compression.cooldownMs&value=61000`)
+  assert.equal(cooldown.statusCode, 200)
+  assert.deepEqual(updates.at(-1).config.policy, {
+    enabled: true,
+    triggerRatio: 0.35,
+    cooldownMs: 61000,
+    targetRatio: 0.3,
+    retainRatio: 0.16,
+    yieldRatio: 0.8,
+  })
+
+  const retain = await call('POST', `${ENGINEERING_API_PATH}/config?setting=compression.retainRatio&value=0.12`)
+  assert.equal(retain.statusCode, 200)
+  assert.equal(updates.at(-1).config.policy.retainRatio, 0.12)
+
+  const yieldRatio = await call('POST', `${ENGINEERING_API_PATH}/config?setting=compression.yieldRatio&value=0.85`)
+  assert.equal(yieldRatio.statusCode, 200)
+  assert.equal(updates.at(-1).config.policy.yieldRatio, 0.85)
+
+  const beforeInvalid = updates.length
+  for (const [setting, value] of [
+    ['compression.targetRatio', 0.4],
+    ['compression.retainRatio', 0.4],
+    ['compression.yieldRatio', 0.2],
+    ['compression.triggerRatio', 0.2],
+  ]) {
+    const invalidRelation = await call('POST', `${ENGINEERING_API_PATH}/config?setting=${setting}&value=${value}`)
+    assert.equal(invalidRelation.statusCode, 400, setting)
+    assert.equal(JSON.parse(invalidRelation.body).error.code, 'engineering/invalid-value')
+  }
+  assert.equal(updates.length, beforeInvalid, 'invalid policy relations must not call editRow')
+})
+
+test('compression policy writes repair legacy invalid relations before persisting', async () => {
+  const host = createHost()
+  applyCore(host.ctx)
+  applyEngineering(host.ctx)
+  const updates = []
+  host.services.set('loader', {
+    entries: () => [{
+      options: {
+        id: 'dsh-context-compression',
+        name: '@morning-start/dsh-context-engineering/compression',
+        config: { policy: { triggerRatio: 0.35, targetRatio: 0.5 } },
+      },
+      fiber: {},
+    }],
+  })
+  host.services.set('configEditor', {
+    editRow: async (entry, change) => {
+      updates.push(change(entry.options.config ?? {}, {}))
+    },
+  })
+  const handler = createEngineeringStatusHandler(host.services.get(CONTEXT_ENGINEERING_SERVICE), host.ctx)
+  const call = async (url) => {
+    const res = { statusCode: 0, headers: {}, body: '', setHeader(name, value) { this.headers[name] = value }, end(body) { this.body = body } }
+    await handler({ method: 'POST', url }, res)
+    return res
+  }
+
+  const cooldown = await call(`${ENGINEERING_API_PATH}/config?setting=compression.cooldownMs&value=61000`)
+  assert.equal(cooldown.statusCode, 200)
+  assert.deepEqual(updates.at(-1).policy, {
+    enabled: true,
+    triggerRatio: 0.35,
+    cooldownMs: 61000,
+    targetRatio: 0.3,
+    retainRatio: 0.16,
+    yieldRatio: 0.8,
+  })
+
+  const beforeInvalid = updates.length
+  const target = await call(`${ENGINEERING_API_PATH}/config?setting=compression.targetRatio&value=0.4`)
+  assert.equal(target.statusCode, 400)
+  assert.equal(JSON.parse(target.body).error.code, 'engineering/invalid-value')
+  assert.equal(updates.length, beforeInvalid)
 })
 
 test('overview exposes algorithm descriptions and a provider catalog for sidebar selection', async () => {

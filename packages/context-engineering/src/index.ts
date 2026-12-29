@@ -23,7 +23,11 @@ import {
   provideService,
   type DshPluginContext,
 } from '@morning-start/dsh-context-dsh-adapter'
-import { CONTEXT_COMPRESSION_SERVICE } from '@morning-start/dsh-context-compression'
+import {
+  CONTEXT_COMPRESSION_SERVICE,
+  readCompressionPolicy,
+  validateCompressionPolicyInput,
+} from '@morning-start/dsh-context-compression'
 import { CONTEXT_MEMORY_SERVICE, createMemoryHttpPorts } from '@morning-start/dsh-context-memory'
 import {
   CONTEXT_PROVIDER_SERVICE,
@@ -139,6 +143,8 @@ type ConfigObject = Record<string, unknown>
 interface EngineeringSettingPatch {
   readonly rowId: string
   readonly rowName: string
+  readonly normalize?: (config: ConfigObject) => void
+  readonly validate?: (config: ConfigObject) => string | undefined
   readonly apply: (config: ConfigObject, value: boolean) => void
 }
 
@@ -148,12 +154,15 @@ interface EngineeringConfigPatch {
   readonly min: number
   readonly max: number
   readonly integer?: boolean
+  readonly normalize?: (config: ConfigObject) => void
+  readonly validate?: (config: ConfigObject) => string | undefined
   readonly apply: (config: ConfigObject, value: number) => void
 }
 
 interface EngineeringStringPatch {
   readonly rowId: string
   readonly rowName: string
+  readonly normalize?: (config: ConfigObject) => void
   readonly apply: (config: ConfigObject, value: string) => void
 }
 
@@ -183,6 +192,37 @@ function section(config: ConfigObject, key: string): ConfigObject {
   return next
 }
 
+function normalizeCompressionPolicyConfig(config: ConfigObject): void {
+  const policy = isPlainObject(config['policy']) ? { ...config['policy'] } : {}
+  config['policy'] = { ...readCompressionPolicy(policy) }
+}
+
+function compressionPolicyConfigError(config: ConfigObject): string | undefined {
+  const issue = validateCompressionPolicyInput(config['policy'])[0]
+  return issue === undefined ? undefined : `${issue.path}: ${issue.message}`
+}
+
+function applySettingPatch(current: unknown, patch: EngineeringSettingPatch, value: boolean): ConfigObject {
+  const merged = configObject(current)
+  patch.normalize?.(merged)
+  patch.apply(merged, value)
+  return merged
+}
+
+function applyNumberPatch(current: unknown, patch: EngineeringConfigPatch, value: number): ConfigObject {
+  const merged = configObject(current)
+  patch.normalize?.(merged)
+  patch.apply(merged, value)
+  return merged
+}
+
+function applyStringPatch(current: unknown, patch: EngineeringStringPatch, value: string): ConfigObject {
+  const merged = configObject(current)
+  patch.normalize?.(merged)
+  patch.apply(merged, value)
+  return merged
+}
+
 /**
  * Whitelisted live switches. Each one writes the same shape the corresponding
  * row already reads, then asks the host Loader to persist + reload that row.
@@ -192,6 +232,7 @@ const SETTING_PATCHES: Readonly<Record<string, EngineeringSettingPatch>> = Objec
   'compression.auto': {
     rowId: 'dsh-context-compression',
     rowName: '@morning-start/dsh-context-engineering/compression',
+    normalize: normalizeCompressionPolicyConfig,
     apply: (config, value) => {
       section(config, 'policy')['enabled'] = value
     },
@@ -233,6 +274,8 @@ const CONFIG_PATCHES: Readonly<Record<string, EngineeringConfigPatch>> = Object.
     rowName: '@morning-start/dsh-context-engineering/compression',
     min: 0.05,
     max: 0.95,
+    normalize: normalizeCompressionPolicyConfig,
+    validate: compressionPolicyConfigError,
     apply: (config, value) => {
       section(config, 'policy')['triggerRatio'] = value
     },
@@ -242,8 +285,32 @@ const CONFIG_PATCHES: Readonly<Record<string, EngineeringConfigPatch>> = Object.
     rowName: '@morning-start/dsh-context-engineering/compression',
     min: 0.05,
     max: 0.95,
+    normalize: normalizeCompressionPolicyConfig,
+    validate: compressionPolicyConfigError,
     apply: (config, value) => {
       section(config, 'policy')['targetRatio'] = value
+    },
+  },
+  'compression.retainRatio': {
+    rowId: 'dsh-context-compression',
+    rowName: '@morning-start/dsh-context-engineering/compression',
+    min: 0.02,
+    max: 0.95,
+    normalize: normalizeCompressionPolicyConfig,
+    validate: compressionPolicyConfigError,
+    apply: (config, value) => {
+      section(config, 'policy')['retainRatio'] = value
+    },
+  },
+  'compression.yieldRatio': {
+    rowId: 'dsh-context-compression',
+    rowName: '@morning-start/dsh-context-engineering/compression',
+    min: 0.05,
+    max: 1,
+    normalize: normalizeCompressionPolicyConfig,
+    validate: compressionPolicyConfigError,
+    apply: (config, value) => {
+      section(config, 'policy')['yieldRatio'] = value
     },
   },
   'compression.cooldownMs': {
@@ -252,6 +319,8 @@ const CONFIG_PATCHES: Readonly<Record<string, EngineeringConfigPatch>> = Object.
     min: 0,
     max: 86_400_000,
     integer: true,
+    normalize: normalizeCompressionPolicyConfig,
+    validate: compressionPolicyConfigError,
     apply: (config, value) => {
       section(config, 'policy')['cooldownMs'] = value
     },
@@ -430,6 +499,7 @@ const STRING_PATCHES: Readonly<Record<string, EngineeringStringPatch>> = Object.
   'compression.algorithmId': {
     rowId: 'dsh-context-compression',
     rowName: '@morning-start/dsh-context-engineering/compression',
+    normalize: normalizeCompressionPolicyConfig,
     apply: (config, value) => {
       config['algorithmId'] = value
     },
@@ -644,10 +714,14 @@ async function handleWriteRequest(
       sendJson(res, 503, { ok: false, error: { code: 'engineering/config-editor-unavailable', message: 'host config editor is unavailable' } })
       return
     }
+    const proposedSetting = applySettingPatch(entry.options.config, patch, value)
+    const settingError = patch.validate?.(proposedSetting)
+    if (settingError !== undefined) {
+      sendJson(res, 400, { ok: false, error: { code: 'engineering/invalid-value', message: settingError } })
+      return
+    }
     await editor.editRow(entry, (current) => {
-      const merged = configObject(current)
-      patch.apply(merged, value)
-      return merged
+      return applySettingPatch(current, patch, value)
     })
     sendJson(res, 200, { ok: true, setting, value, rowId: patch.rowId })
     return
@@ -746,9 +820,7 @@ async function handleWriteRequest(
         return
       }
       await textEditor.editRow(textEntry, (current) => {
-        const merged = configObject(current)
-        textPatch.apply(merged, value)
-        return merged
+        return applyStringPatch(current, textPatch, value)
       })
       sendJson(res, 200, { ok: true, setting, value, rowId: textPatch.rowId })
       return
@@ -770,10 +842,14 @@ async function handleWriteRequest(
       sendJson(res, 503, { ok: false, error: { code: 'engineering/config-editor-unavailable', message: 'host config editor is unavailable' } })
       return
     }
+    const proposedNumber = applyNumberPatch(entry.options.config, patch, value)
+    const numberError = patch.validate?.(proposedNumber)
+    if (numberError !== undefined) {
+      sendJson(res, 400, { ok: false, error: { code: 'engineering/invalid-value', message: numberError } })
+      return
+    }
     await editor.editRow(entry, (current) => {
-      const merged = configObject(current)
-      patch.apply(merged, value)
-      return merged
+      return applyNumberPatch(current, patch, value)
     })
     sendJson(res, 200, { ok: true, setting, value, rowId: patch.rowId })
     return
