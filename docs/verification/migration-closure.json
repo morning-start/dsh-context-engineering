@@ -1,8 +1,45 @@
 {
   "schemaVersion": 1,
   "status": "partial",
-  "budgetScope": "final injections only; not full model request; estimates are not real usage",
+  "closureStatus": "complete",
+  "overallMigrationStatus": "partial",
+  "summary": "migration-closure 的七条验收要求已通过；整体迁移仍为 partial：M3 完整请求预算、M4 手动写入语义、M5 新运行面/后端、M6 成本/反馈与 npm 发布仍待决或未纳入。",
+  "runId": "closure-20261229-final",
+  "runDirectory": "tmp/migration-closure/closure-20261229-final",
+  "codeRevision": "f3bb27677328e6f74fe76ffe43e82d5e57986971",
+  "hostVersion": "0.3.0-rc.5",
+  "configFingerprint": "e44ba26876f62a86ffad7b5364f53b35aa7294c558b147d336caaeaa0caa7e08",
   "modelMode": "mock",
+  "modelNote": "mock 仅证明隔离宿主集成，不代表真实模型质量、tokenizer 精确性或成本。",
+  "budgetScope": "最终保留的 pre-step 注入估算（usedTokens/bySource/byCategory/quotas/dropped）；不是完整模型请求预算；工具输出 maxInlineTokens 与 pre-step injectionBudgetTokens 尚未统一，跨步骤工具输出统计不计入该请求预算；估算值不是真实模型 usage。",
+  "budgetExample": {
+    "limitTokens": 4000,
+    "usedTokens": 161,
+    "remainingTokens": 3839,
+    "bySource": {
+      "memory:recall": 161
+    },
+    "byCategory": {
+      "memory": 161
+    },
+    "quotas": {}
+  },
+  "counts": {
+    "catalogItems": 12,
+    "acceptancePassed": 8,
+    "requiredCases": 20,
+    "executedCases": 20,
+    "passedCases": 20
+  },
+  "requirements": [
+    "status",
+    "budget",
+    "responsibilities",
+    "host",
+    "compatibility",
+    "ui",
+    "future"
+  ],
   "items": [
     {
       "id": "M3-EVIDENCE",
@@ -18,9 +55,14 @@
         "memory-store-fallback",
         "compression-store-fallback"
       ],
-      "acceptanceStatus": "未验证",
-      "evidence": [],
-      "nextStep": "执行全部映射验收场景"
+      "acceptanceStatus": "通过",
+      "evidence": [
+        "tool-retrieve",
+        "tool-search-scope",
+        "memory-store-fallback",
+        "compression-store-fallback"
+      ],
+      "nextStep": "共享 Store 证据、restore fallback 与检索已验证；仍保留 0033 等既有 adapter 路径。"
     },
     {
       "id": "M3-INJECTION",
@@ -32,9 +74,11 @@
       "cases": [
         "budget-final"
       ],
-      "acceptanceStatus": "未验证",
-      "evidence": [],
-      "nextStep": "执行全部映射验收场景"
+      "acceptanceStatus": "通过",
+      "evidence": [
+        "budget-final"
+      ],
+      "nextStep": "当前最终注入账本已按最终保留项核对；只覆盖 pre-step 注入，不等于完整模型请求预算。"
     },
     {
       "id": "M3-REQUEST",
@@ -48,9 +92,9 @@
       "openDecisions": [
         "完整请求覆盖、计量与裁决语义"
       ],
-      "acceptanceStatus": "未验证",
+      "acceptanceStatus": "阻塞",
       "evidence": [],
-      "nextStep": "保留待决/未来边界，不纳入本次完成"
+      "nextStep": "待决：完整请求 history/tool/memory/RAG 覆盖范围、真实 tokenizer/usage 口径与统一裁决规则仍需独立规格。"
     },
     {
       "id": "M4-COMPRESSION",
@@ -70,9 +114,14 @@
       "compatibilityResponsibilities": [
         "surface/bookmarks/state 与净省门槛保留于 adapter"
       ],
-      "acceptanceStatus": "未验证",
-      "evidence": [],
-      "nextStep": "执行全部映射验收场景"
+      "acceptanceStatus": "通过",
+      "evidence": [
+        "compression-stage",
+        "compression-restore-resume",
+        "compression-missing",
+        "legacy-data"
+      ],
+      "nextStep": "摘要生成已进入 core compression stage；surface replacement、bookmarks/state 与净省门槛仍属 DSH adapter，兼容路径保留。"
     },
     {
       "id": "M4-MEMORY",
@@ -89,9 +138,12 @@
       "compatibilityResponsibilities": [
         "claim/reconcile/渲染保留域职责"
       ],
-      "acceptanceStatus": "未验证",
-      "evidence": [],
-      "nextStep": "执行全部映射验收场景"
+      "acceptanceStatus": "通过",
+      "evidence": [
+        "memory-extract-recall",
+        "memory-missing"
+      ],
+      "nextStep": "提取/召回已进入 core strategy；claim store、reconcile、渲染与证据生命周期仍保留域职责。"
     },
     {
       "id": "M4-TOOL",
@@ -111,9 +163,14 @@
       "compatibilityResponsibilities": [
         "旧截断与 Context Mode 回退；非文本保留；retrieve 排除"
       ],
-      "acceptanceStatus": "未验证",
-      "evidence": [],
-      "nextStep": "执行全部映射验收场景"
+      "acceptanceStatus": "通过",
+      "evidence": [
+        "tool-pointer",
+        "tool-retrieve",
+        "tool-search-scope",
+        "tool-fallback"
+      ],
+      "nextStep": "opt-in contextStore、core tool-output stage 与 context_retrieve/search 已验证；旧截断/Context Mode 与非文本保留仍是兼容职责，内容 codec 扩展未选定。"
     },
     {
       "id": "M4-WRITER",
@@ -129,9 +186,11 @@
       "openDecisions": [
         "remember/memory_mark 手动入口未纳管，语义需独立规格"
       ],
-      "acceptanceStatus": "未验证",
-      "evidence": [],
-      "nextStep": "执行全部映射验收场景"
+      "acceptanceStatus": "通过",
+      "evidence": [
+        "writer-conflict-busy-release"
+      ],
+      "nextStep": "ingest/compression attempt 的 claim/lease、异常释放与失败回滚已验证；remember/memory_mark 等手动写入入口仍待决，不把它们算作已纳管。"
     },
     {
       "id": "M5-EXISTING",
@@ -147,9 +206,11 @@
       "compatibilityResponsibilities": [
         "已有 Context Mode 与 HTTP embedding/rerank"
       ],
-      "acceptanceStatus": "未验证",
-      "evidence": [],
-      "nextStep": "执行全部映射验收场景"
+      "acceptanceStatus": "通过",
+      "evidence": [
+        "existing-adapters"
+      ],
+      "nextStep": "现有 Context Mode、HTTP embedding/rerank 等接入保持可用，按既有 adapter 记录，不列为完全未实现。"
     },
     {
       "id": "M5-NEW",
@@ -164,7 +225,7 @@
       ],
       "acceptanceStatus": "未验证",
       "evidence": [],
-      "nextStep": "保留待决/未来边界，不纳入本次完成"
+      "nextStep": "未来扩展：对外 MCP server/CLI/proxy 与新增重量级后端尚未选定首期场景，需独立规格（scope/认证/生命周期/失败结果）。"
     },
     {
       "id": "M6-CARDS",
@@ -180,9 +241,15 @@
         "ui-390-light",
         "ui-390-dark"
       ],
-      "acceptanceStatus": "未验证",
-      "evidence": [],
-      "nextStep": "执行全部映射验收场景"
+      "acceptanceStatus": "通过",
+      "evidence": [
+        "ui-session-empty",
+        "ui-1440-light",
+        "ui-1440-dark",
+        "ui-390-light",
+        "ui-390-dark"
+      ],
+      "nextStep": "真实页面已验证当前会话预算、空态、全局 trace 标示、1440/390 与浅/深主题；未捕获异常与控制台错误均为 0。"
     },
     {
       "id": "M6-FUTURE",
@@ -197,7 +264,7 @@
       ],
       "acceptanceStatus": "未验证",
       "evidence": [],
-      "nextStep": "保留待决/未来边界，不纳入本次完成"
+      "nextStep": "未来扩展：成本/稳定前缀/评测与反馈闭环未定义计量来源、基线和消费者；不预设收益阈值。"
     },
     {
       "id": "M2-PUBLISH",
@@ -210,9 +277,9 @@
       "openDecisions": [
         "npm 发布暂停，不在本轮授权"
       ],
-      "acceptanceStatus": "未验证",
+      "acceptanceStatus": "阻塞",
       "evidence": [],
-      "nextStep": "保留待决/未来边界，不纳入本次完成"
+      "nextStep": "npm publish 暂停，等待 GitHub remote/Trusted Publisher 与私有依赖打包决策；本轮不发布。"
     }
   ]
 }

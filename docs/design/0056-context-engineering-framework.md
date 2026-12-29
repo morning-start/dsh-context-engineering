@@ -181,7 +181,7 @@ DSH 是第一个 adapter；其他客户端通过 runtime 的 MCP server、CLI �
 
 ### M1 · 核心契约 + 工具输出垂直切片（已完成，2026-12-28）
 
-实现记录见 [0057-m1-context-pipeline.md](0057-m1-context-pipeline.md)。当前 M1 以 opt-in `contextStore` 运行，默认仍走旧截断/Context Mode；压缩与记忆尚未迁移到统一管线。
+实现记录见 [0057-m1-context-pipeline.md](0057-m1-context-pipeline.md)。M1 首次以 opt-in `contextStore` 运行，默认仍走旧截断/Context Mode；压缩摘要、记忆提取与召回后来已在 M4 迁入 core，当前范围与验收见 [migration-closure.md](../verification/migration-closure.md)。
 
 范围：
 
@@ -215,7 +215,7 @@ M2a 已完成 `context-sdk` 可发布化、`context-strategy-loader`、示例策
 
 ### M3 · 共享检索与记忆证据（M3a–M3e 部分完成，2026-12-28）
 
-M3a 已让核心提供统一 `put`，并把记忆消息证据、压缩 bookmark 原文镜像进共享 Store；TVR 召回在 live session 缺失时可按 claim support 从 Store 取证据，见 [0063-m3a-shared-evidence.md](0063-m3a-shared-evidence.md)。M3b 让 `context_restore` 在兼容 bookmark store 缺失时从共享 Store 恢复，并补了 memory phase 跨会话 TVR 测试，见 [0064-m3b-restore-fallback.md](0064-m3b-restore-fallback.md)。M3c 让 Store 支持列表/过滤，补 `ContextPipeline.search` 与 `context_search` 工具，见 [0065-m3c-unified-search.md](0065-m3c-unified-search.md)。M3d 增加 pre-step 预算账本并让 memory recall 按剩余预算裁剪，见 [0066-m3d-budget-ledger.md](0066-m3d-budget-ledger.md)。M3e 增加注入来源配额（`injectionQuotas`），merge 与账本都按来源类别裁决并记账，memory recall 改为按 memory 类别剩余预算裁剪，见 [0067-m3e-injection-quotas.md](0067-m3e-injection-quotas.md)。0074 修正预算快照与最终保留注入的一致性（按最终注入记账），见 [0074-budget-snapshot-and-writer-lease.md](0074-budget-snapshot-and-writer-lease.md)。跨 history/tool/RAG 的预算统一、压缩/记忆迁入 pipeline 仍未完成。
+M3a 已让核心提供统一 `put`，并把记忆消息证据、压缩 bookmark 原文镜像进共享 Store；TVR 召回在 live session 缺失时可按 claim support 从 Store 取证据，见 [0063-m3a-shared-evidence.md](0063-m3a-shared-evidence.md)。M3b 让 `context_restore` 在兼容 bookmark store 缺失时从共享 Store 恢复，并补了 memory phase 跨会话 TVR 测试，见 [0064-m3b-restore-fallback.md](0064-m3b-restore-fallback.md)。M3c 让 Store 支持列表/过滤，补 `ContextPipeline.search` 与 `context_search` 工具，见 [0065-m3c-unified-search.md](0065-m3c-unified-search.md)。M3d 增加 pre-step 预算账本并让 memory recall 按剩余预算裁剪，见 [0066-m3d-budget-ledger.md](0066-m3d-budget-ledger.md)。M3e 增加注入来源配额（`injectionQuotas`），merge 与账本都按来源类别裁决并记账，memory recall 改为按 memory 类别剩余预算裁剪，见 [0067-m3e-injection-quotas.md](0067-m3e-injection-quotas.md)。0074 修正预算快照与最终保留注入的一致性（按最终注入记账），见 [0074-budget-snapshot-and-writer-lease.md](0074-budget-snapshot-and-writer-lease.md)。压缩摘要、记忆提取/召回和 opt-in 工具输出 Store 路径后来已迁入 core（见 M4）；跨 history/tool/RAG 的完整请求预算仍未统一，最终注入预算与完整请求预算的边界见 [migration-closure.md](../verification/migration-closure.md)。
 
 范围：
 
@@ -226,7 +226,7 @@ M3a 已让核心提供统一 `put`，并把记忆消息证据、压缩 bookmark 
 
 ### M4 · 迁移现有策略与兼容旧数据（M4a–M4d 已完成，2026-12-28）
 
-M4a 把 session 压缩的摘要生成迁入 core 的 `compression` stage 策略（`compression:digest`）；surface replacement、bookmarks、覆盖率与净省门槛仍由 DSH adapter 执行，见 [0068-m4a-compression-strategy.md](0068-m4a-compression-strategy.md)。M4b 把记忆提取迁入 core 的 `memory-extract` stage 策略（`memory:extract`）；claim store、reconcile、证据镜像与召回仍走原路径，见 [0069-m4b-memory-extract-strategy.md](0069-m4b-memory-extract-strategy.md)。M4c 把记忆召回迁入 core 的 `memory-recall` stage 策略（`memory:recall-hits`）；注入渲染、TVR 证据与 reconcile 写入仍走原路径，见 [0070-m4c-memory-recall-strategy.md](0070-m4c-memory-recall-strategy.md)。M4d 让 `ingest`/`ingestUnique` 在提取 + reconcile 写入期间占用 core 的 `memory` writer，冲突时返回 `writer-conflict`，见 [0071-m4d-memory-writer.md](0071-m4d-memory-writer.md)。0074 为 writer 增加执行期 lease（同 owner 并发执行串行化、全局与会话 claim 冲突规则），见 [0074-budget-snapshot-and-writer-lease.md](0074-budget-snapshot-and-writer-lease.md)。tool-output 尚未迁移。
+M4a 把 session 压缩的摘要生成迁入 core 的 `compression` stage 策略（`compression:digest`）；surface replacement、bookmarks、覆盖率与净省门槛仍由 DSH adapter 执行，见 [0068-m4a-compression-strategy.md](0068-m4a-compression-strategy.md)。M4b 把记忆提取迁入 core 的 `memory-extract` stage 策略（`memory:extract`）；claim store、reconcile、证据镜像与召回仍走原路径，见 [0069-m4b-memory-extract-strategy.md](0069-m4b-memory-extract-strategy.md)。M4c 把记忆召回迁入 core 的 `memory-recall` stage 策略（`memory:recall-hits`）；注入渲染、TVR 证据与 reconcile 写入仍走原路径，见 [0070-m4c-memory-recall-strategy.md](0070-m4c-memory-recall-strategy.md)。M4d 让 `ingest`/`ingestUnique` 在提取 + reconcile 写入期间占用 core 的 `memory` writer，冲突时返回 `writer-conflict`，见 [0071-m4d-memory-writer.md](0071-m4d-memory-writer.md)。0074 为 writer 增加执行期 lease（同 owner 并发执行串行化、全局与会话 claim 冲突规则），见 [0074-budget-snapshot-and-writer-lease.md](0074-budget-snapshot-and-writer-lease.md)。工具输出的 opt-in `contextStore` 已进入 core `tool-output` stage 并返回 replace proposal，旧截断/Context Mode 继续作为兼容回退，不能记为“工具输出完全未迁移”。隔离宿主三链路、兼容路径与页面验收见 [migration-closure.md](../verification/migration-closure.md)；writer 仅证实 ingest/compression attempt，手动写入入口及其语义仍待独立规格。
 
 范围：
 
@@ -242,6 +242,8 @@ M4a 把 session 压缩的摘要生成迁入 core 的 `compression` stage 策略�
 
 ### M5 · 运行面与重量级适配器
 
+M5 首期运行面/后端尚未选定。现有 Context Mode 与 HTTP embedding/rerank 接入保留为兼容 adapter，不作为新 M5 能力的完成证据；新对外运行面或后端需独立场景、scope/认证、生命周期和失败隔离验收。
+
 范围：
 
 - DSH adapter 之外的 MCP server、CLI；必要时 proxy adapter；
@@ -250,7 +252,7 @@ M4a 把 session 压缩的摘要生成迁入 core 的 `compression` stage 策略�
 
 ### M6 · 观测、缓存与反馈（M6a、M6b 部分完成，2026-12-28）
 
-M6a 增加 `core.lastBudget(sessionId)`，并在 suite 的 overview/session read model 中暴露 `budgetConfig`、最近策略 trace 摘要与会话预算快照，见 [0072-m6a-observability.md](0072-m6a-observability.md)。M6b 在会话 `Context` tab 增加 `budget` 与 `pipeline` 两张卡（zh/en 文案），见 [0073-m6b-ui-observability.md](0073-m6b-ui-observability.md)；真实浏览器验收、token 节省/成本统计、稳定前缀与反馈闭环尚未完成。
+M6a 增加 `core.lastBudget(sessionId)`，并在 suite 的 overview/session read model 中暴露 `budgetConfig`、最近策略 trace 摘要与会话预算快照，见 [0072-m6a-observability.md](0072-m6a-observability.md)。M6b 在会话 `Context` tab 增加 `budget` 与 `pipeline` 两张卡（zh/en 文案），见 [0073-m6b-ui-observability.md](0073-m6b-ui-observability.md)；2026-12-29 已在隔离宿主通过真实浏览器 1440/390×浅/深、会话切换/空态与全局 trace 标示验收，见 [migration-closure.md](../verification/migration-closure.md)。token 节省/成本统计、稳定前缀与反馈闭环仍未实现或定义。
 
 范围：
 
