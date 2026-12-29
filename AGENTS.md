@@ -1,0 +1,90 @@
+# AGENTS.md — dsh-context-engineering
+
+本仓是 DeepSeek Harness（DSH）的**上下文工程框架**，对外发行一个 bundle：`@morning-start/dsh-context-engineering`（中文名「上下文工程」）。它把共享上下文 Store、统一 pre-step 管线、压缩、记忆、Provider 中心和工具输出管线合成一个安装入口，内部按 Host row 拆分，可独立开关。
+
+本仓是旧 `dsh-context-suite` 的更名，也是早期 `dsh-context-forge`（压缩/记忆）与 `dsh-context-enhance`（Provider/工具输出）两条线的统一继任者。旧 bundle 名、旧路由、旧 service 名和旧数据目录都不是兼容入口。
+
+## 工作前先读
+
+- 框架目标与边界：[0056-context-engineering-framework.md](docs/design/0056-context-engineering-framework.md)；它修订了 0001 的长期目标，与旧文档冲突时以 0056 为准。
+- 当前验收与未完成项：[migration-closure.md](docs/verification/migration-closure.md)；状态为 **`partial`**，不要把部分实现说成整体完成。
+- 更名与数据边界：[0075-rename-to-dsh-context-engineering.md](docs/design/0075-rename-to-dsh-context-engineering.md)；旧数据不自动迁移。
+- SDK 与依赖规则：[0003-sdk-boundaries.md](docs/design/0003-sdk-boundaries.md)。
+- 改 UI、API 或安装流程时，再看 [bundle README](packages/context-engineering/README.md) 和对应 `docs/design/` 记录。
+
+## 本仓负责
+
+| 位置 | 职责 |
+| --- | --- |
+| `packages/context-core` | 注入协议、预算/配额、single-writer 与 lease、统一 `agent/pre-step` 管线、策略执行/回退/trace、共享 Context Pipeline |
+| `packages/context-compression` | 压缩算法与引擎、自动压缩、surface replace、bookmarks/restore、压缩状态 |
+| `packages/context-memory` | claim store、提取/召回、reconcile、TVR 证据、记忆工具、HTTP embedding/rerank adapter |
+| `packages/context-provider` | Provider 目录、MCP/skills 生命周期、bootstrap、direct runtime、作用域与工具可见性 |
+| `packages/context-tool-output` | 工具输出拦截、截断、Context Mode、`contextStore` 路径、pre-execute 读取拒绝 |
+| `packages/context-engineering` | 唯一安装入口 bundle：6 个 Host row、统一 API/read model、Web UI、冲突检测 |
+| `packages/context-strategy-loader`、`context-strategy-example` | 社区策略包加载与示例 |
+| `packages/context-store` | ContextItem 内存/文件 Store |
+| `sdk/context-sdk` | 公开的共享契约（ContextItem / Proposal / Strategy / Budget / Store） |
+| `sdk/*-sdk` | 压缩、记忆、Provider、工具输出四个域 SDK；当前为特化门面，均为私有包（`context-sdk` 除外） |
+
+根目录的 `package.json` 只是私有 pnpm workspace；真正可安装的包是 `packages/context-engineering`。不要把实现塞进 bundle 的入口文件。
+
+## 不要做
+
+- **不要再拆回两个仓库或两个写入者**：本仓同时拥有压缩与记忆的自动写入、Provider 生命周期和工具输出。旧 `context-forge` / `context-enhance` 是迁移来源，不是本仓依赖；不要新增对它们的 import、可选服务假设或“两边都开着”的兼容。
+- **不要让策略直接写 session 或 claim**：策略只返回 `ContextProposal`；core 做校验、预算、single-writer、commit、trace。失败必须保留原文/回退，不能因策略异常破坏已有上下文。
+- **不要新增无预算的 pre-step 注入**：压缩、记忆、Context Mode 提示都经 core 的 phase/注入管线；新增注入前确认顺序、slot、配额和会话隔离。
+- **不要让第二个插件与 bundle 抢压缩/记忆写入**：`COMPETING_CONTEXT_PLUGINS` 已列出常见冲突插件（包括旧 forge/enhance），通过冲突检测暴露，不要在业务代码里静默吞掉。
+- **不要把 Provider 生命周期搬进压缩/记忆引擎**：Provider 是控制面，只接外部 MCP、skills、direct tools 和 bootstrap；它不写 digest/claim。
+- **不要把工具输出当历史压缩**：`tools/post-execute` 只处理单次工具结果；历史窗口压缩在 pre-step。`contextStore` 是 opt-in，默认保留旧截断和 Context Mode 回退。
+- **不要发布或改版本**：`npm publish` 仍暂停，内部实现包和四个域 SDK 是私有包；bundle 的打包/发布策略与 Trusted Publisher 未定，见 0056 和 README 的“尚未完成”。不要顺手 bump 版本或新增发布 workflow。
+- **不要自动迁移用户数据**：旧 `<DSH_HOME>/context-suite` 不会搬到 `<DSH_HOME>/context-engineering`；不要擅自删除或移动用户目录。
+- **不要在 mock 证据上宣称真实模型质量/成本**：mock 只证明接线与回退；未知价格不能显示为零成本，token 估算必须标 `estimated`。
+- **不要未经授权改当前用户 profile 做测试**：用隔离沙盒；只有用户明确要求时才动 desktop profile。当前 bundle 可能是 link 安装，`client.js` 改后需要页面刷新/重新组合确认。
+
+## 契约与实现约束
+
+1. **SDK 边界**：SDK 只导出契约、校验和运行包装，不依赖 DSH、Cordis、React 或任何 engine；域 SDK 是特化门面，不要合并成一个“大 SDK”。公开扩展优先走 `context-sdk`；`context-core` 依赖共享 SDK/Store/loader，SDK 不得反向依赖实现包。
+2. **单一写入者**：压缩和记忆各自由 core 的 writer registry 管理；实现使用执行期 lease，冲突快速失败（`writer-conflict` / `writer-busy`），异常和失败要释放 lease、回滚本次操作，不删除此前已经成功的 claim。
+3. **会话隔离**：`context_retrieve` / `context_search` 只能读当前会话允许的条目；跨会话必须返回 `forbidden` 或隐藏。共享 Store 是附加证据，不替代原域数据所有权。
+4. **Store 与指针**：模型可见内容与原文/派生项用稳定 id 关联；大工具输出被替换为指针时保留非文本块，指针/检索结果不得继续无限指针化。
+5. **预算口径**：当前 `lastBudget` 只统计最终保留的 pre-step 注入；slot 替换、配额/预算丢弃不进 used，原因留在 `dropped`。它不是完整模型请求预算；不要把它称为完整请求覆盖。
+6. **历史兼容**：旧 `claims`、bookmarks、compression state、Context Mode 和既有 HTTP adapter 继续可读/可用；新 Store 先附加写入，不做破坏性迁移。
+7. **名字**：对外的包名、row id、service、HTTP 路由、数据目录、DOM 验收属性使用新名；CSS 的 `cs-` 前缀是内部样式名，不改成产品名。历史验收记录保留当时的 `suite-check`/`context-suite` 名，不用新名改写旧证据。
+
+## UI 约定
+
+- 三个表面各司其职：左侧「上下文工程」是选择面；设置页只放配置；会话 `Context` tab 只读本会话运行详情；独立只读页 `/context-engineering/detail`。
+- `packages/context-engineering/client.js` 是手写 JS，没有构建步骤；改后跑 `node --check`、bundle 测试和隔离宿主验证。读取用 `/context-engineering/api/overview` / `/session`，写入只走白名单 POST 路由，由宿主 `configEditor` / `pluginManager` 持久化，不直接改 profile 文件。
+- 选择面点选即自动保存；算法与 Provider 卡片的上半区是选择区、下半区是描述 + 「点开查看详情」；保留键盘可达性、`role=switch`/`aria-checked`、可读的 `aria-label` 和中英 locale parity。
+- 详情表单不是数值输入框：`styles.input` 的 92px 宽度只用于数值；select 和路径输入必须使用 `styles.fieldInput`（占满字段宽度，`box-sizing: border-box`），避免 Provider/算法全局设置在窄面板里截断选项。
+- 390px 宽度下必须无横向溢出；改 UI 后至少验证 1440 与 390、浅色与深色、空态、错误重试和页面刷新/切换会话。没有跑过浏览器就不要声称视觉验收通过。
+
+## 开发流程
+
+```powershell
+pnpm install
+pnpm build
+pnpm test          # 构建 + 各包 node --test；当前基线 230 pass
+pnpm typecheck
+pnpm check
+```
+
+bundle 级检查（在具备 DSH agent 工具的环境中）：
+
+```text
+dsh_plugin_check packages/context-engineering
+dsh_project_check packages/context-engineering
+```
+
+- 改代码前先保留基线：先跑 `pnpm test` 或相关包的测试，确认失败是否原本就存在；不要为了通过测试删除断言或放宽检查。
+- 新增纯函数/契约测试放各包 `test/*.test.mjs`；涉及真实宿主、页面、安装、Provider 挂载时用隔离沙盒，并记录实际执行和未验证项。
+- 改算法/策略/schema：补对应单元测试与 SDK 校验；确认 per-algorithm settings、生命周期、fallback 和 trace 仍然成立。新增设置要同步中英文 UI 标签与默认值。
+- 改 API、UI、安装、边界或迁移状态：更新相应 `docs/design/` 记录；必要时更新 `README.md`、本文件和 `docs/verification/`。不要在旧证据里重写历史名称。
+- 实施后检查 `git diff --check`、相关测试和实际页面；提交时只暂存本次改动，不要卷入用户工作区里的无关文件。
+
+## 当前范围提醒
+
+- M3-REQUEST（完整请求预算）、M4-WRITER 的手动 `remember` / `memory_mark` 语义、M5 新运行面/后端、M6 成本/稳定前缀/反馈、M2-PUBLISH 仍未完成；需要独立规格，不要从“已有实现”推断它们已经可做。
+- Provider direct tools、真实 Agent scope restrict / scoped skills、direct runtime 在线重启等仍有 E2E 缺口；涉及这些路径时先明确未验证项。
+- 数据目录迁移、npm 发布、Trusted Publisher 和私有依赖打包都要用户明确决策后再动。

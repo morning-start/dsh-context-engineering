@@ -54,4 +54,6 @@ dsh_project_check <this directory>
 
 ## 安装
 
-开发期只装沙盒；不要直接装进正在使用的宿主环境。沙盒安装与 headless 数据面验证见根 README 的「沙盒校验」；尚未迁移的部分见根 README 的「尚未完成」。
+当前 npm 尚未发布，只能本地目录安装：先在仓库根目录执行 `pnpm install && pnpm build`，再在 DSH 的 **Plugins → Add plugin** 选择本目录，或由 agent 使用插件管理工具安装。
+
+安装后旧 `dsh-context-forge` / `@morning-start/dsh-context-enhance` 会被识别为冲突插件，请在 **设置 →「上下文工程」→ 冲突处理** 中禁用它们。开发验证优先使用隔离沙盒，不要直接在用户正在使用的 profile 上调试。旧 `<DSH_HOME>/context-suite/` 数据不会自动迁移到 `<DSH_HOME>/context-engineering/`。

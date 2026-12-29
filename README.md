@@ -1,103 +1,233 @@
-# dsh-context-engineering
+# dsh-context-engineering（上下文工程）
 
-DeepSeek Harness（DSH）的上下文工程。
+DeepSeek Harness（DSH）的上下文工程框架。对外只有一个安装入口：`@morning-start/dsh-context-engineering` bundle；它把共享上下文 Store、统一 pre-step 管线、压缩、记忆、Provider 中心和工具输出管线放在同一个可独立开关的组合里。
 
-本仓库与安装入口已从 `dsh-context-suite` 更名为 `dsh-context-engineering`；中文名为 **上下文工程**。记录见 [0075](docs/design/0075-rename-to-dsh-context-engineering.md)。
+- 仓库：<https://github.com/morning-start/dsh-context-engineering>
+- 当前版本：`0.1.0`
+- DSH 要求：`^0.3.0-rc.3`（已在 `0.3.0-rc.5` 上验证）
+- 中文名：**上下文工程**
 
-目标形态：**一个上下文工程框架：宿主无关的核心服务、可插拔策略/后端、一个可安装的 DSH adapter；当前仓库的 DSH bundle 是第一个发行入口。**
+本仓库是旧 `dsh-context-suite` 的更名，也是早期 `dsh-context-forge`（压缩与记忆）和 `dsh-context-enhance`（Provider 与工具输出）两条线的统一继任者。旧名称不再作为入口，旧 `context-forge` / `context-enhance` 插件会被 bundle 识别为冲突插件；迁移细节见 [0075](docs/design/0075-rename-to-dsh-context-engineering.md)。
 
-当前阶段（2026-12-29）：**M1、M2a、M2b、M2c 已完成；M2d 外部安装已验证，真实 npm 发布阻塞；M3a–M3e 已完成，M3 仍剩跨 history/tool/RAG 的预算统一；M4a–M4d 已完成：压缩摘要、记忆提取与记忆召回进入 core 策略管线，记忆写入占用 core single-writer；M6a、M6b 已完成：预算与策略 trace 进入 bundle read model 并在 Context tab 渲染，隔离宿主真实 headless 与 1440/390×浅/深页面验收已完成，见 [migration-closure](docs/verification/migration-closure.md)**——6 个 row 已接线；新增 `context-sdk` / `context-store`，工具输出可通过 opt-in `contextStore` 配置进入 Store → 策略 → Proposal → 预算/commit 链路，并可用 `context_retrieve` 取回原文；M2a 新增可发布 `context-sdk`、策略包加载器、示例策略包与 `strategyPackages` 配置；M2b 增加设置页 `contextStore` 控件、`details.strategies` 清单，并修复 provider 的 `tools` inject；M2c 增加按策略 settings、设置页策略字段与 `strategyPackages` 配置入口；M2d 用 tarball 安装 SDK 并跑通仓库外策略包，npm 发布因当时没有 GitHub remote/Trusted Publisher 目标而暂停；M3a 让记忆消息证据与压缩 bookmark 原文进入共享 Store，TVR 可在 live session 缺失时按 support episode/seq 取证据；M3b 让 `context_restore` 在 bookmark store 缺失时从共享 Store 恢复；M3c 增加统一 `ContextPipeline.search` 与 `context_search` 工具；M3d 增加 pre-step 预算账本，memory recall 按剩余预算裁剪；M3e 增加注入来源配额 `injectionQuotas`，merge/账本按来源类别裁决并记账；M4a 让 session 压缩的 digest 生成走 core 的 `compression:digest` 策略，失败 reason 通过 trace 透传；M4b 让记忆提取走 core 的 `memory:extract` 策略，claim draft 以 `add` proposal 提交、失败 error 通过 trace 透传；M4c 让记忆召回走 core 的 `memory:recall-hits` 策略，命中以 `add` proposal 提交；M4d 让记忆 `ingest`/`ingestUnique` 在提取与 reconcile 写入期间占用 core 的 `memory` writer，冲突时返回 `writer-conflict`；M6a 增加 `core.lastBudget(sessionId)`，并在 bundle overview/session 中暴露 `budgetConfig`、最近策略 trace 与会话预算快照；M6b 在 Context tab 渲染 `budget` 与 `pipeline` 两张卡；0074 让预算快照按最终保留注入记账，并为 writer 增加执行期 lease。框架目标与后续计划见 [0056](docs/design/0056-context-engineering-framework.md)，M1 记录见 [0057](docs/design/0057-m1-context-pipeline.md)，M2a 记录见 [0058](docs/design/0058-m2-strategy-loader.md)，M2b 记录见 [0059](docs/design/0059-m2b-settings-and-provider.md)，M2c 记录见 [0060](docs/design/0060-m2c-strategy-config.md)，M2d 记录见 [0061](docs/design/0061-m2d-external-install.md)，M3a 记录见 [0063](docs/design/0063-m3a-shared-evidence.md)，M3b 记录见 [0064](docs/design/0064-m3b-restore-fallback.md)，M3c 记录见 [0065](docs/design/0065-m3c-unified-search.md)，M3d 记录见 [0066](docs/design/0066-m3d-budget-ledger.md)，M3e 记录见 [0067](docs/design/0067-m3e-injection-quotas.md)，M4a 记录见 [0068](docs/design/0068-m4a-compression-strategy.md)，M4b 记录见 [0069](docs/design/0069-m4b-memory-extract-strategy.md)，M4c 记录见 [0070](docs/design/0070-m4c-memory-recall-strategy.md)，M4d 记录见 [0071](docs/design/0071-m4d-memory-writer.md)，M6a 记录见 [0072](docs/design/0072-m6a-observability.md)，M6b 记录见 [0073](docs/design/0073-m6b-ui-observability.md)，0074 记录见 [0074](docs/design/0074-budget-snapshot-and-writer-lease.md)。
+## 当前状态
 
-## 设计原则
+| 项 | 状态 |
+| --- | --- |
+| 功能与迁移验收 | `migration-closure` 的七条验收要求通过；20/20 个必需场景、12 个迁移项有实现/验收状态；**整体迁移仍为 `partial`**，见 [迁移验收](docs/verification/migration-closure.md) |
+| 基线测试（2026-12-29） | `pnpm test`：230 pass / 0 fail；bundle 测试 11 pass；`dsh_plugin_check`：0 fail / 2 既有 warning / 20 pass；`dsh_project_check`：11 pass |
+| 安装 | **npm 尚未发布**，当前只能通过本地目录安装 |
+| 仍待完成 | 完整请求预算（M3-REQUEST）、手动记忆写入纳入 writer（M4-WRITER）、M5 新运行面/后端、M6 成本/稳定前缀/反馈、npm 发布（M2-PUBLISH） |
 
-- 对外只有一个安装入口：`dsh-context-engineering` bundle；
-- bundle 内部按 row 拆成 context-core、压缩、记忆、Provider、工具输出等小插件；
-- 框架核心与 DSH 解耦；DSH bundle 是第一个 adapter，不是框架本体；
-- 插件壳、UI、配置、生命周期和 SDK 用 TypeScript；
-- 压缩/记忆/Provider/工具输出保留域 SDK；社区统一通过公开 `context-sdk` 扩展，域 SDK 作为特化门面；
-- 未来高性能内核只替换纯计算层，不改变插件/SDK 契约；
-- 保留 single-writer、`context-enhance` / `context-forge` 的职责边界。
+验证边界：`mock` 只证明宿主接线、数据流、回退和渲染，不代表真实模型质量、tokenizer 精度或成本收益；改名后完成了构建、类型检查、全量测试和隔离宿主加载，但还没有重跑全部浏览器验收。完整逐项状态见 [migration-closure.md](docs/verification/migration-closure.md)。
 
-## 包与状态
+## 能做什么
 
-| 包 | 路径 | 角色 | v0 状态 |
-|---|---|---|---|
-| `@morning-start/dsh-context-engineering` | `packages/context-engineering` | 唯一安装入口 bundle（6 个 Host row）+ `contextEngineering` 状态/冲突检测 | 已接线；左侧边栏选算法/工具、设置页只放配置、会话 `Context` View tab 只看运行详情；统一快照 + `/overview`、`/session`、`/providers/toggle` 白名单写接口 |
-| `@morning-start/dsh-context-core` | `packages/context-core` | 注入协议/仲裁、single-writer、冲突清单、统一 `agent/pre-step` 管线、Context Pipeline | 已实现并接线；含 Host model port（`llm` + `agentDefaultModel`）；M1 增加策略注册/校验/预算/commit/trace 与 `context_retrieve` |
-| `@morning-start/dsh-context-store` | `packages/context-store` | 共享 ContextItem 原文/派生项 Store（内存、文件） | M1 新增；文件 Store 以 id 的 SHA-256 作为文件名 |
-| `@morning-start/dsh-context-strategy-loader` | `packages/context-strategy-loader` | 社区策略包 manifest/加载/注册/失败隔离 | M2a 新增；显式 specifier 加载，不扫描 node_modules |
-| `@morning-start/dsh-context-strategy-example` | `packages/context-strategy-example` | 社区策略包示例（tool-output 脱敏） | M2a 新增；独立包，不依赖 core |
-| `@morning-start/dsh-context-compression` | `packages/context-compression` | 压缩算法注册表、压力策略、内置 `window-digest` / `user-constraint-first` / `failure-first-extractive` / `tool-output-compact` / `observation-masking` / `goal-and-recent-decisions` / `goal-failure-constraint` / `model-summary` / `structured-handoff` / `recoverable-cascade` / `self-governing-context` / `self-governing-context-model` / `hierarchical-summary`、引擎；可恢复 bookmark 的 `context_restore` 工具 | 已接线：`compression:auto` phase、`context_compress_now`、`context_restore`、surface replace；已做沙盒验证；新算法为样例迁移，单测覆盖 |
-| `@morning-start/dsh-context-memory` | `packages/context-memory` | claim store（JSON 持久化）、提取/召回注册表、内置 `ruled-extractor` / `user-constraint-extractive` / `user-model-evidence-extraction` / `lexical-recall` / `rule-recency-recall` / `evidence-consensus-recall` / `hybrid-recall` / `intent-aware-recall` / `tiered-verified-recall` / `graph-anchored-recall`、召回注入 phase | 已接线：`agent/turn-stopping` 提取、`memory_search` / `memory_mark` / `memory_extract_now`；hybrid-recall v3 可消费可选 embedding / rerank 端口（默认 host 新增可配置 HTTP embedding/rerank adapter；设置页可填 URL/模型/apiKeyEnv/timeout 并提供 Test connection，也支持 DSH_CONTEXT_* env），并融合 claim 重要度与链接传播（无端口时确定性回退）；TVR 召回注入按 cite seq 取回 live session 原文证据，取不到时标「需要核对原文」；提取写入 ingest/ingestUnique 走 reconcileClaims 写侧对账（support 合并、相似更新失效旧 claim、related/supersedes links；阈值可在全局设置页配置）；写侧 importance 可由 remember / extractor draft / MEE 模型输出提供，reconcile UPDATE 继承旧 importance；已做沙盒验证；新算法为样例迁移，单测覆盖 |
-| `@morning-start/dsh-context-provider` | `packages/context-provider` | Provider 注册表 + 懒启动/空闲回收生命周期 | 已接线：MCP via `mcpClientHost`、skills（SKILL.md 目录/已存在技能名）via `skills`、内置 manifest 清单（opt-in）、首个 enter 模型步骤懒启动、拒绝步骤不启动、定时回收；direct runtime 核心已迁（validate/override/node entry/python launch/probe；driver 可用 config.direct override command/args；内置 4 个 stdio provider 的 direct 描述；context-mode 实现可在 Provider 详情选择：默认 context-mode@2.2.24（MCP）；Windows x64 / Linux x64 可选 context-moon 0.1.0（原生二进制，直接注册 9 个 ctx_* 工具））；tools.deny 对 ready provider/实例合并应用 tools.restrict（按生命周期更新；session-scoped provider 现按 session 独立实例 + 唯一 serverName，agent/disposed 释放，cwd 变化时重建实例，skills 使用 agent-scoped registry；project/global shared provider 也按 agent scoped skills 注册/释放；project-scoped provider 按归一化 projectRoot 独立实例 + 唯一 serverName；新增 per-agent tools.restrict：经 @deepseek-ai/dsh-scope createScope 隐藏其他 session 的 MCP 工具，并按 agent cwd/projectRoot 隐藏其他 project 的 MCP 工具，同时应用自身 manifest tools.deny）；bootstrap 核心已迁（codegraph/serena/cocoindex-code/sidegraph 固定命令单飞、needs-install、gated 启动；Provider 详情显示 bootstrap 状态/log，支持失败态重试与运行中取消（setup/install）；bootstrap ready TTL（10m）与 CodeGraph sync 刷新；bootstrap 根解析到最近 .git / Serena project.yml；needs-install 提供固定命令一键安装按钮（codegraph/graphify/uv），安装成功后给当前进程 PATH 前插 ~/.local/bin 与 ~/.cargo/bin；可持久化「总是自动安装」consent 并在后续 pre-step 自动装）；Provider 详情页已提供直连运行时设置（auto/node/python、解释器、Node 入口，保存前 probe，保存前后停止活动实例、下次 pre-step 重启），catalog 暴露 direct/directOverride |
-| `@morning-start/dsh-context-tool-output` | `packages/context-tool-output` | 工具输出拦截器管线 + 截断 + M1 Context Store 接入 | 已接线：`tools/post-execute` 钩子、截断 + 非文本块保留、Context Mode `ctx_index`/`ctx_search` 外置（可选）、Context Mode `tools/pre-execute` 整文件大读取拦截（readDenyBytes，默认 16 KiB，ranged/ctx_execute 建议）；Context Mode 会话 hooks：UserPromptSubmit prompt journal、SessionStart 首次 notice、compaction/end 后 SessionStart compact / ctx_resume fallback 并注入（hook runner 每次读取 provider 当前选择（context-mode 默认 / context-moon 可选））；`tools/result` observer 记录 results/errorResults（只读统计，不改结果）；运行时管线复用 tool-output SDK 契约；M1 新增 opt-in `contextStore`（默认关）：大输出入 Store 并替换为 `context_retrieve` 指针，旧截断/Context Mode 继续兜底 |
-| `@morning-start/dsh-context-compression-sdk` | `sdk/compression-sdk` | 压缩算法契约（含 `lifecycle`）+ `defineCompressionAlgorithm` + 校验 | 已完成（`private`，暂不单独发版） |
-| `@morning-start/dsh-context-sdk` | `sdk/context-sdk` | 统一 `ContextItem / Proposal / Budget / Trace / Store / Strategy` 契约 | M1 新增；M2a 改为可发布公开包；M2d 已用 tarball 做外部安装验证；npm publish 待 Trusted Publisher 与发布打包决策 |
-| `@morning-start/dsh-context-memory-sdk` | `sdk/memory-sdk` | Claim / store 端口 / 提取器 / 召回器契约（含 `lifecycle`） | 已完成（`private`，暂不单独发版） |
-| `@morning-start/dsh-context-provider-sdk` | `sdk/provider-sdk` | Provider manifest / scope×transport 规则 | 已完成（`private`，暂不单独发版） |
-| `@morning-start/dsh-context-tool-output-sdk` | `sdk/tool-output-sdk` | 工具输出拦截器单结果契约 + 校验 + 失败隔离运行包装 | 已完成（`private`，暂不单独发版） |
+### 统一管线与共享 Store
 
-详细决策见 [docs/design/0001-architecture.md](docs/design/0001-architecture.md)；框架目标、契约与迁移计划见 [docs/design/0056-context-engineering-framework.md](docs/design/0056-context-engineering-framework.md)；M1 实现记录见 [docs/design/0057-m1-context-pipeline.md](docs/design/0057-m1-context-pipeline.md)；M2a 实现记录见 [docs/design/0058-m2-strategy-loader.md](docs/design/0058-m2-strategy-loader.md)；M2b 实现记录见 [docs/design/0059-m2b-settings-and-provider.md](docs/design/0059-m2b-settings-and-provider.md)；M2c 实现记录见 [docs/design/0060-m2c-strategy-config.md](docs/design/0060-m2c-strategy-config.md)；SDK 边界见 [docs/design/0003-sdk-boundaries.md](docs/design/0003-sdk-boundaries.md)；三处 UI 管理设计见 [docs/design/0002-ui-management.md](docs/design/0002-ui-management.md)；UI 卡片化方向见 [docs/design/0004-ui-card-redesign-notes.md](docs/design/0004-ui-card-redesign-notes.md)；**最新 UI 职责划分（左侧选择 / 设置配置 / 会话运行详情）见 [docs/design/0005-ui-ia-role-split.md](docs/design/0005-ui-ia-role-split.md)**；视觉完成度见 [docs/design/0006-ui-visual-finish.md](docs/design/0006-ui-visual-finish.md)；**生命周期与推荐默认见 [docs/design/0007-algorithm-lifecycle.md](docs/design/0007-algorithm-lifecycle.md)**；样例迁移进度见 [docs/migration-status.md](docs/migration-status.md)。
+- `ContextItem / ContextProposal / ContextStrategy / ContextBudget / ContextTrace` 契约，策略只提交 proposal，`context-core` 负责校验、预算/配额、single-writer、commit 和 trace。
+- pre-step 注入由 `context-core` 统一排序、去重和计量；`injectionQuotas` 按来源类别分配配额。
+- `context_retrieve` 与 `context_search` 从共享 Store 取回原文或按条件检索；读操作按会话隔离，跨会话条目返回 `forbidden` 或不出现在搜索结果中。
+- 共享 Store 支持内存和文件实现；压缩产物、记忆证据和可恢复原文以稳定 id 关联。
 
-## 框架方向（2026-12-28）
+### 压缩
 
-- 目标：核心提供服务、内置一批策略、社区按同一契约接入；重量级能力只做 adapter。
-- 当前状态：M1 已完成“工具输出 → Store → 策略 → Proposal → 预算/commit → 文本/指针 → `context_retrieve`”切片；M2a 已完成公开 `context-sdk`、策略包加载器与示例包；M2b 已完成设置页 `contextStore` 控件、策略清单 API 和 Provider 注入修复；M2c 已完成按策略 settings、设置页策略字段和 `strategyPackages` 配置入口；M2d 已完成 tarball 外部安装验证，真实 npm 发布等待 Trusted Publisher 配置与发布打包决策；M3a–M3e 已完成共享证据、恢复 fallback、统一检索、pre-step 预算账本和注入来源配额，M3 还剩 history/tool/RAG 的预算统一；M4a 已完成压缩 digest 进入 core `compression` stage 策略，surface replacement/bookmarks/净省门槛仍在 DSH adapter；M4b 已完成记忆提取进入 core `memory-extract` stage 策略，claim store/reconcile/召回仍在原路径；M4c 已完成记忆召回进入 core `memory-recall` stage 策略，注入渲染/TVR 证据/reconcile 仍在原路径；M4d 已完成记忆写入占用 core `memory` writer，冲突快速失败；M6a 已完成 `lastBudget` 与 bundle 预算/trace 观测 read model；M6b 已在 Context tab 渲染 `budget` 与 `pipeline` 卡并完成隔离宿主真实浏览器四组验收（见 [migration-closure](docs/verification/migration-closure.md)）；0074 收口预算快照一致性与 writer 执行期 lease。
-- 不是重写现有算法：压缩、记忆、Provider、工具输出和 UI 都作为迁移资产保留。
+- 13 个内置压缩算法：`window-digest`、`user-constraint-first`、`failure-first-extractive`、`tool-output-compact`、`observation-masking`、`goal-and-recent-decisions`、`goal-failure-constraint`（默认 GFC）、`model-summary`、`structured-handoff`（已弃用，替代为 `hierarchical-summary`）、`recoverable-cascade`、`self-governing-context`、`self-governing-context-model`、`hierarchical-summary`。
+- 自动压缩在 `agent/pre-step` 按 usage 压力、触发比例、冷却和净省门槛执行 surface 原位替换；`context_compress_now` 可手动触发。
+- `recoverable-cascade` 等算法把原文写入 bookmark；`context_restore` 按 seq 或 bookmark id 取回原文，兼容 bookmark store 和共享 Store 两条路径。
+- 分层摘要维护 per-session 摘要树；摘要生成通过 core 的 `compression:digest` 策略执行，模型不可用时回退到确定性结果。
 
-## 迁移验收收口（2026-12-29）
+### 记忆
 
-- `migration-closure` 的七条验收要求已通过：12 个迁移项均有实现状态/验收状态/证据/下一步，20 个必需场景在确定性测试、隔离宿主 headless 和真实浏览器中全部通过；正式记录见 [migration-closure.md](docs/verification/migration-closure.md) 与 [migration-closure.json](docs/verification/migration-closure.json)。
-- 整体迁移仍为 **partial**：M3 完整请求预算、手动 memory 写入语义、M5 新运行面/后端、M6 成本/稳定前缀/反馈以及 npm 发布未纳入完成。当前最终注入预算（示例 `161 / 4000`，remaining `3839`）只覆盖最终保留的 pre-step 注入，不是完整模型请求预算；mock 只证明宿主集成，不代表真实模型质量或成本。
-- 已迁移与兼容职责分列：压缩摘要/记忆提取/召回/opt-in 工具输出已进 core；旧截断、Context Mode、bookmarks/claims/state、既有 HTTP embedding/rerank adapter 保留为非破坏性兼容路径。手动 `remember`/`memory_mark` 仍未被 writer 入口覆盖。
+- 10 个内置算法：3 个提取器（`ruled-extractor`、`user-constraint-extractive` 默认、`user-model-evidence-extraction`）和 7 个召回器（`lexical-recall`、`rule-recency-recall`、`evidence-consensus-recall`、`hybrid-recall` 默认、`intent-aware-recall`、`tiered-verified-recall`、`graph-anchored-recall`）。
+- `agent/turn-stopping` 自动提取，claim 持久化到 `<DSH_HOME>/context-engineering/memory/claims.json`；写入经过 reconcile（去重、相似更新、related/supersedes 链接）和 single-writer/lease 约束。
+- 召回结果在 pre-step 注入；`hybrid-recall` 可选消费 embedding / rerank 端口，支持 OpenAI 风格 HTTP adapter，失败时确定性回退。
+- 工具：`memory_search`、`memory_mark`、`memory_extract_now`。当前 `remember` / `memory_mark` 等手动入口还没有纳入 core writer，详见下方“未完成”。
 
-## 命令
+### Provider 中心
 
-```bash
-pnpm install
-pnpm build
-pnpm test
-pnpm check
-pnpm typecheck
+- 7 个内置 Provider：CodeGraph、CocoIndex Code、Serena、Sidegraph、Context Mode、Context7、DeepWiki；支持 MCP、skills 和直接注册工具（direct tools）。
+- 按 `global` / `project` / `session` 作用域隔离，另有 `skills` 纯技能模式；首次模型步骤懒启动，空闲回收，失败重试；bootstrap 支持依赖检查、固定命令安装、取消、安装后 PATH 刷新和「总是自动安装」授权。
+- Context Mode 默认走上游 `context-mode@2.2.24` MCP；Windows/Linux x64 可在 Provider 详情切换到 `context-moon@0.1.0` 的原生直注册工具。
+- Provider 可声明 `tools.deny`，由服务与应用级 scope 合并后通过宿主 `tools.restrict` 生效。
+
+### 工具输出
+
+- `tools/post-execute` 拦截器管线：head / tail / head-tail 截断、非文本块保留、Context Mode `ctx_index` / `ctx_search` 外置、Context Mode 会话 hooks、`tools/result` 统计。
+- `tools/pre-execute` 可拒绝整文件大读取（默认 16 KiB），提示改用 ranged read 或 `ctx_execute`。
+- 可选 `contextStore`（默认关闭）：大输出写入共享 Store，替换为 `context_retrieve` 指针；旧截断和 Context Mode 继续作为兼容回退。
+
+### UI 与 API
+
+- 左侧边栏「上下文工程」：算法与 Provider 选择面；算法单选、Provider 多选，点选即自动保存；卡片下半区可打开详情；支持逐算法设置与恢复默认。
+- 设置 →「上下文工程」：四个功能开关（自动压缩、记忆召回、回合结束提取、工具输出 Hook）、压缩/记忆/Provider/工具输出/Context Mode 配置，以及冲突插件处理。
+- 会话顶部 `Context` tab：本会话用量、注入预算、压缩 runs、记忆状态、Provider 归属、工具输出统计、策略管线 trace；详情可跳只读独立页 `/context-engineering/detail`。
+
+主要读写接口：
+
+```text
+GET  /context-engineering/api
+GET  /context-engineering/api/overview
+GET  /context-engineering/api/session?sessionId=
+POST /context-engineering/api/settings
+POST /context-engineering/api/config
+POST /context-engineering/api/algorithm-setting
+POST /context-engineering/api/providers/toggle
+POST /context-engineering/api/providers/direct
+POST /context-engineering/api/providers/implementation
+POST /context-engineering/api/providers/bootstrap/{retry,cancel,install,consent}
+POST /context-engineering/api/memory-adapters/test
+POST /context-engineering/api/conflicts/disable
 ```
 
-`pnpm test` 会先构建再跑各包的 `node --test`。bundle 级检查：
+写接口通过宿主 `configEditor` / `pluginManager` 持久化；路由和字段的完整说明见 [bundle README](packages/context-engineering/README.md) 与 [bundle 源码](packages/context-engineering/src/index.ts)。
+
+## 安装
+
+> npm 还没有发布 `@morning-start/dsh-context-engineering`。`pnpm add` / `npm install` 目前不可用；请使用本地目录安装。内部的实现包和四个域 SDK 仍是 `private`，只有 `context-sdk` 具备发布形态。
+
+1. 在仓库根目录构建：
+
+   ```powershell
+   pnpm install
+   pnpm build
+   ```
+
+2. 在 DSH 中打开 **Plugins → Add plugin**，选择本仓库的 bundle 目录：
+
+   ```text
+   E:\Workplace\extension\dsh\dsh-context-suite\packages\context-engineering
+   ```
+
+   也可以在当前会话里让 agent 使用插件管理工具安装这个目录。
+
+3. 确认 6 个 Host row 都已加载：`dsh-context-core`、`dsh-context-compression`、`dsh-context-memory`、`dsh-context-provider`、`dsh-context-tool-output`、`dsh-context-engineering`。
+
+4. 安装后检查冲突。旧 `dsh-context-forge` 和 `@morning-start/dsh-context-enhance` 会触发冲突提示；在 **设置 →「上下文工程」→ 冲突处理** 中禁用它们，不要同时启用多套压缩/记忆写入方。
+
+数据写入 `<DSH_HOME>/context-engineering/`。旧 `<DSH_HOME>/context-suite/` 目录不会自动搬家；如需保留旧数据，手动合并或在新的 bundle 下重新生成。
+
+## 使用
+
+### 1. 先做选择
+
+打开左侧「上下文工程」，选择压缩、记忆召回、记忆提取算法和需要的 Provider。选中即自动保存；卡片下方的「点开查看详情」可查看简介、生命周期、逐算法参数和 Provider 状态。默认组合是：
+
+- 压缩：`goal-failure-constraint`
+- 记忆召回：`hybrid-recall`
+- 记忆提取：`user-constraint-extractive`
+
+### 2. 在设置页调参数
+
+进入 **设置 →「上下文工程」**。大多数参数都在这里：自动压缩的触发/目标比例和冷却、记忆 scope/条数/预算、工具输出截断模式、Context Mode 阈值、Provider 空闲回收，以及 embedding/rerank HTTP adapter 的 URL、模型、`apiKeyEnv` 和连接测试。
+
+HTTP adapter 也支持环境变量，例如 `DSH_CONTEXT_EMBEDDING_URL`、`DSH_CONTEXT_EMBEDDING_MODEL`、`DSH_CONTEXT_EMBEDDING_API_KEY`，以及对应的 `DSH_CONTEXT_RERANK_*`；API key 不应写进仓库。
+
+### 3. 在会话里观察
+
+打开会话顶部的 `Context` tab。可以看到本会话的注入预算、压缩运行、claim 数量与最近召回/提取、Provider 归属、工具输出统计和最近策略 trace。空会话不会显示这个 tab。
+
+### 4. 模型可调用的工具
+
+| 工具 | 作用 |
+| --- | --- |
+| `context_compress_now` | 立即尝试压缩当前会话；忽略自动触发的比例/冷却，但仍走所选算法、校验与净省检查 |
+| `context_restore` | 按 bookmark 恢复原文；支持 `seq` 或 bookmark id |
+| `context_retrieve` | 按 id 从共享 Store 取回上下文项，读取操作按会话隔离 |
+| `context_search` | 按查询、source、kind、id 前缀检索共享 Store（当前会话范围） |
+| `memory_search` | 搜索记忆 claim |
+| `memory_mark` | 修改 claim 状态 |
+| `memory_extract_now` | 立即从当前会话的用户消息提取并写入 claim |
+
+这些工具由插件注册；在已有会话中没有看到时，新开一个会话。
+
+## 架构
+
+```text
+               模型请求
+                  ▲
+                  │ 注入 / 上下文
+        ┌─────────┴──────────┐
+        │     context-core   │  pre-step 阶段、预算/配额、writer、trace
+        └────┬──────┬────┬───┘
+             │      │    │
+    compression  memory  tool-output     ← DSH adapter / 策略与生命周期
+             │      │    │
+        ┌────┴──────┴────┴───┐
+        │   context-store    │  ContextItem 原文与派生内容
+        └────────────────────┘
+```
+
+- **策略不直接写 session**：压缩/记忆策略提交 `ContextProposal`；core 做校验、预算裁决、writer 和 commit，失败保留原文/回退并记录 trace。
+- **一个会话一个写入方**：compression 与 memory 各有 writer；实现使用 core 的 writer registry 和执行期 lease，冲突快速失败，异常释放。
+- **Provider 是控制面**：只负责外部 MCP / skills 的生命周期、授权和作用域，不写 digest 或 claim。
+- **工具输出与历史压缩分层**：工具输出在 `tools/post-execute` 按结果处理，可外置为 Store/指针；历史压缩在 pre-step 按会话窗口处理，两者不争用同一个 writer。
+
+### 包
+
+| 包 | 角色 |
+| --- | --- |
+| `packages/context-engineering` | 唯一安装入口 bundle：6 个 Host row、统一 API/read model、UI、冲突检测 |
+| `packages/context-core` | 注入协议、预算/配额、single-writer、统一 pre-step 管线、策略执行与 trace |
+| `packages/context-store` | 共享 ContextItem Store（内存、文件） |
+| `packages/context-compression` | 压缩算法注册表/引擎、自动压缩、surface replace、bookmarks、状态 |
+| `packages/context-memory` | claim store、提取/召回、reconcile、TVR、HTTP embedding/rerank adapter |
+| `packages/context-provider` | Provider 注册表、MCP/skills 生命周期、bootstrap、direct runtime、工具隔离 |
+| `packages/context-tool-output` | 工具输出拦截、截断、Context Mode、contextStore、pre-execute 读取拒绝 |
+| `packages/context-strategy-loader`、`packages/context-strategy-example` | 社区策略包加载器与示例包 |
+| `sdk/context-sdk` | 公开的 ContextItem / Proposal / Strategy / Budget / Store 契约 |
+| `sdk/*-sdk` | 压缩、记忆、Provider、工具输出四个域 SDK（特化门面） |
+
+依赖方向是 SDK → packages；bundle 只做安装和界面编排，不实现具体算法。SDK 不依赖 DSH 宿主或引擎；完整边界见 [0003](docs/design/0003-sdk-boundaries.md)。
+
+## 数据与配置
+
+数据目录（默认值，取决于 `DSH_HOME`）：
+
+| 路径 | 内容 |
+| --- | --- |
+| `<DSH_HOME>/context-engineering/memory/claims.json` | 记忆 claim |
+| `<DSH_HOME>/context-engineering/compression/bookmarks.json` | 可恢复原文 bookmark |
+| `<DSH_HOME>/context-engineering/compression/state.json` | 分层摘要/压缩状态 |
+| `<DSH_HOME>/context-engineering/context-store/<sha256>.json` | 共享 Context Store 的条目 |
+
+配置由 bundle 的 row config、设置页和宿主 profile patch 持久化；不要把 token、API key 或个人数据写进仓库文件。
+
+## 开发
+
+```powershell
+pnpm install
+pnpm build
+pnpm test          # 会先构建，再运行各包 node --test
+pnpm typecheck
+pnpm check
+```
+
+当前基线：**230 tests pass / 0 fail**。
+
+bundle 级检查（DSH agent 环境）：
 
 ```text
 dsh_plugin_check packages/context-engineering
 dsh_project_check packages/context-engineering
 ```
 
-## 沙盒校验（2026-12-26）
+需要真实页面或宿主行为时，优先使用隔离沙盒；不要把测试用模型/数据写进用户当前 profile。涉及 `client.js` 的改动没有构建步骤，需 `node --check`、跑 bundle 测试，并在隔离宿主验证 1440/390 宽度、浅/深主题及控制台错误。
 
-- `dsh_sandbox create engineering-check --plugin packages/context-engineering`（`link:` 安装）→ `start` 后 6 个 row 全部提供 service；`GET /context-engineering/api` 返回 `ok: true`，`phases = compression:auto@10, memory:recall@20`。
-- 用 `tmp/` 下的本地 mock OpenAI 服务 + 沙盒内 `sb-headless` profile 跑真实 headless 回合：首轮在 `agent/turn-stopping` 提取 claim 并写入 `<DSH_HOME>/context-engineering/memory/claims.json`；新会话的 pre-step 把 claim 以 `[context-memory · recall]` 注入模型请求；`--session-id` 续跑后自动压缩把旧消息折成 `[context-compression · window-digest]` digest（下一次压缩会跳过已有 digest 做增量折叠）。
-- tools/post-execute：mock 模型让 agent 调 `read` 读一个 443,889 字节 / 5000 行的文件；`context-tool-output` 把工具结果截到 40,060 字符（含 `tool output truncated: 14188 chars / 152 lines omitted` 标记），下一轮模型请求里看到的就是截断后的内容。
-- Context Mode 外置：在沙盒配置里开启 `contextMode.enabled` 并把 `serverName` 指向本地探针 MCP 后，`read` 的 54,188 字节结果经 `mcp__probe__ctx_index` 索引，下一轮模型请求里的工具结果变成 300 字符指针（指向 `mcp__probe__ctx_search`，不再携带全文）。
-- context-provider：在沙盒 headless profile 里补上 `mcp-manager` / `credentials` row 后，内联 `probe` provider 经 `mcpClientHost` 挂载本地 stdio MCP server；第 2 步模型请求的工具列表出现 `mcp__probe__echo`，agent 调用它并收到 `echo:provider-probe-ok`，随后 provider 正常 dispose。
-- context-provider skills：在沙盒 patch 加一个 skills-only `probe-skill` provider 指向本地 `SKILL.md` 目录，headless 日志出现 `registered skill provider-probe-skill`，provider 状态为 `ready`，模型请求标记 `probeSkill=true`（系统提示/工具描述中出现了该技能名）。
-- bundle 设置页：浏览器打开沙盒「设置 → 上下文工程」，页面从 `/context-engineering/api` 读到 5 个服务就绪、phase `compression:auto@10` / `memory:recall@20`、活动插件数量和生效配置；临时插入一个名为 `dsh-context-enhance` 的 dummy row 后，API 报出冲突且页面出现红色「检测到写入冲突」横幅（含 competing 插件与原因），移除后恢复无冲突。
-- bundle 设置写入：通过设置页/API 关闭再开启 `toolOutput.hook`，对应 profile patch 写入 `config.hook.enabled` 且 row 重载后状态正确；把 `memory.extract` 设为 `false` 后跨重启仍生效。行重载暴露了 memory/compression phase 未释放导致 duplicate phase 的缺陷，已改为 `service.dispose()` + `ctx.effect` 清理；随后再切回 `true` 时 memory 服务正常恢复。
-- bundle 冲突快捷操作：重新放入 dummy `dsh-context-enhance` 后调用 `POST /context-engineering/api/conflicts/disable`，经宿主 `pluginManager.setPluginEnabled()` 返回 `applied`，冲突清零并在 profile patch 持久化 `disabled: true`；随后清理 dummy 与沙盒配置。
-- bundle 设置页（2026-12-26 修订后）：只放配置——4 个功能开关，压缩触发/目标比例/冷却，记忆默认范围/条数/优先级/预算，工具输出截断模式/字数/行数、Context Mode 替换阈值/错误预览、Provider 空闲回收，以及冲突处理；不再放算法选择/工具开关/健康卡/运行详情。保存走白名单 `/context-engineering/api/config` 并由宿主 `configEditor.editRow()` 持久化。
-- 会话 `Context` tab 的卡片详情提供「在新页面打开」，跳转只读独立详情页 `/context-engineering/detail?view=session&capability=...`；overview 详情路由保留但不再从主界面链接。
-- bundle 左侧边栏（2026-12-27 逐算法设置后）：`上下文工程` 是算法与工具的选择面——23 张中文算法单选卡（中文标题/缩写、特性标签、等宽 id、`推荐` / `稳定` / `实验` / `弃用` 生命周期徽标，压缩 13 / 记忆召回 7 / 记忆提取 3）+ 7 个内置 Provider 多选卡（checkbox）。两类卡片统一样式：**上半部分是选择区**（算法单选 / Provider 多选），**下半部分是描述 + 「点开查看详情 ›」**；点详情在当前面板进入详情页（返回选择可回列表）。算法详情展示简介、生命周期、版本、标签，并按 SDK schema 提供「这个算法的设置」（number / boolean / string 字段、保存、恢复此算法默认值；按算法 id 落库），下方另设「相关配置（全局）」（压缩策略 / 召回策略 / 提取开关与默认范围）；Provider 详情展示范围、版本、运行方式、状态与 lastError，以及全局空闲回收（idleMs）；context-mode 详情可选择实现方式（默认 Context Mode 上游 MCP，Windows/Linux x64 可选 Context Moon 原生直注册工具）。active 算法按推荐→稳定→实验排序，弃用算法收进 `弃用（兼容）N 个` 折叠组（当前选中时自动展开）并给出替代/说明。未指定或「恢复默认设置」用推荐档：压缩 `goal-failure-constraint`（GFC）、记忆 `hybrid-recall`（HR）、提取 `user-constraint-extractive`（UCE）；旧显式配置不被改写。**选择任一算法即自动保存，没有单独的「保存选择」按钮**；「恢复默认设置」在页头右上角紧邻刷新；写入期间控件禁用，失败回滚并提示。设置页布尔项仍用 `role=switch`；内容根自带 `height:100%; overflow-y:auto` 滚动层。`/config` 写操作由选择/恢复/全局配置自动发起，逐算法参数走 `/algorithm-setting`（只存 override，值回默认时删除；reset 清空该算法 entry），Provider 开关走 `/providers/toggle`。沙盒 CDP 实测：生命周期计数 3 推荐 / 8 稳定 / 5 实验 / 7 弃用、23 个徽标、两处弃用折叠组、`保存选择` 按钮计数 0、23 个算法选择区 + 23 个详情入口 + 7 个 Provider checkbox + 7 个 Provider 详情入口；点选择区 `lexical-recall` 自动保存并回读 `recallerId="lexical-recall"`、不打开详情；GFC `maxQuoteChars` 200→180 保存回读 `algorithmSettingsById...`、恢复后 200 且 entry 消失；HR `evidenceWeight` 0.3→0.35→0.3；UCE 渲染 2 个 extractor 字段；值域非法/未知 field/kind 分别 400/404；SHS（structured-handoff）卡片与详情出现，per-alg 表单 4 number + 1 boolean，modelItems true→false 保存回读、reset 回 true；RC（recoverable-cascade）第 20 卡/详情出现，7 number，keepRecentToolEvents 2→1 保存回读、reset 回 2；headless 真实压缩后模型调用 context_restore，取回 2200 字符原文；SGC（self-governing-context）第 21 卡/详情出现，7 number + 3 boolean，keepRecentTurns 2→1 与 foldOldTurns true→false 保存回读、reset 恢复全部默认；SGCM（self-governing-context-model）第 22 卡/详情出现，8 number + 4 boolean，maxPlanObjects 24→12 与 useModelPlanner true→false 保存回读、reset 恢复默认；HS（hierarchical-summary）第 23 卡/详情出现（stable），5 number + 1 boolean，summaryChars 500→400 保存回读、reset 回 500；SHS 进入弃用组；HR v3 详情 10 number（embeddingWeight / minEmbeddingSimilarity / importanceWeight / linkWeight / hopWeight / maxHops），evidenceWeight 0.3→0.35 与 importanceWeight 0.2→0.3 保存回读、reset 恢复；Provider `context7` 顶部多选切换回读一致；明暗截图可读，`Runtime.exceptionThrown` 为空。视觉细节见 `docs/design/0006-ui-visual-finish.md`，生命周期见 `docs/design/0007-algorithm-lifecycle.md`，自动保存见 `docs/design/0008-auto-save-selection.md`，卡片分区与详情页见 `docs/design/0009-card-select-detail.md`，逐算法设置见 `docs/design/0010-per-algorithm-settings.md`，SHS 迁移见 `docs/design/0011-structured-handoff.md`，RC 与 `context_restore` 迁移见 `docs/design/0012-recoverable-cascade.md`，SGC 迁移见 `docs/design/0013-self-governing-context.md`，SGCM 迁移见 `docs/design/0014-self-governing-context-model.md`，HS 迁移见 `docs/design/0015-hierarchical-summary.md`，HR embedding/rerank 端口迁移见 `docs/design/0016-hybrid-embedding-rerank.md`，HR importance/链接传播迁移见 `docs/design/0017-hybrid-importance-links.md`，TVR 原文证据注入见 `docs/design/0018-tvr-evidence-injection.md`，写侧记忆对账见 `docs/design/0019-claim-reconcile.md`，Provider direct runtime 核心见 `docs/design/0020-provider-direct-runtime.md`，tools.deny 执行见 `docs/design/0021-provider-tools-deny.md`，Context Mode read deny 见 `docs/design/0022-context-mode-read-deny.md`，memory 写侧 importance 见 `docs/design/0023-write-side-importance.md`，Context Mode 会话 hooks 见 `docs/design/0024-context-mode-session-hooks.md`，Provider direct runtime 设置见 `docs/design/0025-provider-direct-settings.md`，Context Mode tools/result observer 见 `docs/design/0026-context-mode-result-observer.md`，HTTP embedding/rerank 适配器见 `docs/design/0027-host-http-embedding-rerank.md`，reconcile 阈值设置见 `docs/design/0028-reconcile-settings.md`，session provider 实例见 `docs/design/0029-session-provider-instances.md`，per-agent 工具可见性见 `docs/design/0030-provider-agent-tool-visibility.md`，project provider 实例见 `docs/design/0031-project-provider-instances.md`，project 工具可见性见 `docs/design/0032-project-agent-tool-visibility.md`，HTTP adapter 设置见 `docs/design/0033-http-adapter-settings.md`，project 路径归一化见 `docs/design/0034-project-root-normalization.md`，HTTP timeout 设置见 `docs/design/0035-http-adapter-timeouts.md`，HTTP adapter Test connection 见 `docs/design/0036-http-adapter-test-connection.md`，Provider bootstrap 核心见 `docs/design/0037-provider-bootstrap-core.md`，CocoIndex/Sidegraph bootstrap 见 `docs/design/0038-bootstrap-cocoindex-sidegraph.md`，bootstrap 状态/重试见 `docs/design/0039-bootstrap-status-retry.md`，bootstrap cancel 见 `docs/design/0040-bootstrap-cancel.md`，bootstrap refresh 见 `docs/design/0041-bootstrap-refresh.md`，bootstrap 根解析见 `docs/design/0042-bootstrap-project-roots.md`，session provider cwd 重建见 `docs/design/0043-session-provider-cwd-rebuild.md`，direct valid 保存验证见 `docs/design/0044-direct-valid-save-verification.md`，bootstrap install 见 `docs/design/0045-bootstrap-install.md`，session provider skills 见 `docs/design/0046-session-provider-skills.md`，bootstrap uv install 见 `docs/design/0047-bootstrap-uv-install.md`，bootstrap PATH 刷新见 `docs/design/0048-bootstrap-path-refresh.md`，bootstrap install consent 见 `docs/design/0049-bootstrap-install-consent.md`，install cancel 见 `docs/design/0050-bootstrap-install-cancel.md`，进程树 kill 见 `docs/design/0051-bootstrap-process-tree-kill.md`，direct runtime restart 见 `docs/design/0052-direct-runtime-restart.md`，shared provider scoped skills 见 `docs/design/0053-shared-provider-scoped-skills.md`，context-moon Provider 切换见 `docs/design/0054-context-moon-provider.md`，Provider 直接注册工具与 context-mode 实现选择见 `docs/design/0055-direct-tool-provider.md`。
-- bundle 会话 Context tab：非空会话头部出现第三个 `Context` tab（与「对话」「轨迹」并列）；点开后显示当前 sessionId、`window-digest`、记忆 Claim 3 / 算法 4 与 Provider/工具输出摘要；切换会话后 sessionId 与内容刷新，空白新会话不显示任何 View tabs。
-- bundle 会话数据源：core 记录每个 session 最近一次 pre-step 的真实 usage，memory 记录最近召回/提取，tool-output 记录按 agent/session 的处理统计；会话 tab 增加「最近召回 / 最近提取」行，390px 窄屏下无横向溢出（`scrollWidth = innerWidth = 390`）。
-- bundle Provider 归属：provider service 按 `startProvider` 的 sessionId 记录会话触达的 provider；会话快照在存在归属时只返回该会话的 provider 并标「会话范围」，否则回退全局列表并标「全局统计」。
-- bundle UI 状态与键盘：设置页、侧边栏面板、会话 `Context` tab 在注入失败请求后都显示「读取状态失败」和「重试」按钮，重试成功后恢复内容；注入延迟请求时按钮进入「刷新中…」。四个设置开关带 `aria-label`（如「自动压缩: 已启用」）和 `aria-checked`（`role=switch`），可聚焦；390px 下 `scrollWidth = innerWidth = 390`。
-- 沙盒实测暴露并修复：memory / compression / tool-output 在插件 apply 时 `tools` 服务可能尚未激活，直接 `get('tools')` 会静默漏注册工具；改用 `ctx.inject(['tools'])` 等待后，模型请求的工具列表确认出现 `context_compress_now`、`memory_search`、`memory_mark`、`memory_extract_now`。
-- 沙盒实测暴露并修复：注入的 `user/message` 与 digest 消息必须带 `id`，否则持久化的 session 在 `--session-id` 恢复时校验失败（`lacks an identified message`）。
-- 需要真实模型能力时在沙盒里配一次 model；全局测试模型目前只有 refs、没有 `magpie` 私有记录，沙盒不会自动带上真实 key。
+## 尚未完成
 
-## 尚未完成（下一步）
+1. **完整请求预算（M3-REQUEST）**：目前只有最终保留的 pre-step 注入预算，还没有统一覆盖 history/tool/memory/RAG 的请求级预算、真实 tokenizer/usage 口径和统一裁决规则。
+2. **手动记忆写入语义（M4-WRITER）**：`remember` / `memory_mark` 还没有纳入 core writer；并发时的拒绝/排队/事务策略需要单独规格。
+3. **M5 运行面/后端**：对外 MCP server/CLI/proxy、Headroom、向量库、RAG 等新运行面或后端尚未选定首期场景；现有 Context Mode 与 HTTP embedding/rerank 是兼容 adapter。
+4. **M6 未来能力**：成本、真实 token 节省、稳定前缀、评测和反馈闭环尚未定义；未知价格不能显示为零成本。
+5. **npm 发布（M2-PUBLISH）**：仓库已有 GitHub remote，但还没有发布工作流和 Trusted Publisher；内部私有依赖的打包策略也待定，当前不发布。
+6. **端到端验证边界**：Provider 直接工具、真实 Agent scope restrict/scoped skills、direct runtime 在线重启等仍缺真实 Agent E2E；改名后未重跑完整浏览器验收。
 
-1. **完整请求预算**：history/tool/memory/RAG 是否在同一请求内裁决、真实 tokenizer/usage 口径、保留区和超预算处理仍需独立规格；当前只有最终注入预算账本。
-2. **手动记忆写入语义**：`remember` / `memory_mark` 与异步提取并发时采用拒绝、排队还是事务，是否改公共 API，仍待决。
-3. **M5 运行面/后端**：对外 MCP server/CLI/proxy 与新增重量级后端尚无选定首期场景；现有 Context Mode 与 HTTP embedding/rerank 是兼容 adapter，不等待重写但也未构成新 M5 完成。
-4. **M6 未来能力**：成本/真实 token 节省、稳定前缀、评测与反馈闭环尚无计量来源、比较基线和消费者；mock 集成不能充当质量评测。
-5. **发布前打包决策**：GitHub remote 已建立；npm 发布仍暂停，等待 Trusted Publisher 配置与私有依赖内联/打包策略；本轮不发布。
+## 文档
 
-## 发布
-
-GitHub remote 已建立：`https://github.com/morning-start/dsh-context-engineering`。发布流程尚未配置：仓库仍没有 `.github/workflows`，Trusted Publisher 也尚未配置，因此首次发布流程还未完成。`@morning-start/dsh-context-sdk` 已通过 tarball 外部安装验证，但尚未 npm publish；内部实现包仍为 `private: true`。bundle 的对外发布还需要先确定如何携带内部的私有依赖。
+- [框架目标、契约与迁移计划（0056）](docs/design/0056-context-engineering-framework.md)
+- [架构基线（0001）](docs/design/0001-architecture.md)
+- [SDK 边界（0003）](docs/design/0003-sdk-boundaries.md)
+- [更名到 dsh-context-engineering（0075）](docs/design/0075-rename-to-dsh-context-engineering.md)
+- [迁移验收收口](docs/verification/migration-closure.md) / [逐项 JSON](docs/verification/migration-closure.json)
+- [迁移过程记录](docs/migration-status.md)
+- [bundle 开发与接口说明](packages/context-engineering/README.md)
