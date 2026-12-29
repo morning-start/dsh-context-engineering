@@ -219,7 +219,7 @@ export function readSandbox(name = 'suite-check', root = ROOT) {
 
 // Windows command metadata is collected via explicit files, not default child pipe.
 async function powershellJSON(run, script, label) {
-  const result = await runCommand(run, 'pwsh', ['-NoProfile', '-Command', script], { label, timeoutMs: 15000 });
+  const result = await runCommand(run, 'powershell.exe', ['-NoProfile', '-Command', script], { label, timeoutMs: 15000 });
   const text = fs.readFileSync(result.stdout, 'utf8').trim().replace(/^\uFEFF/, '');
   return text ? JSON.parse(text) : null;
 }
