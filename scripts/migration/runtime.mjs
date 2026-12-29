@@ -232,7 +232,7 @@ export async function discoverHost(run) {
   const executable = path.resolve(base, '..', '..', '..', '..', 'DeepSeek Harness.exe');
   const cli = path.resolve(base, '..', '..', '..', 'app.asar', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'cli.js');
   if (!fs.statSync(executable).isFile()) throw fail('host-launcher', 'missing installed executable');
-  const result = await runCommand(run, executable, ['--expose-internals', cli, '--version'], { label: 'host-version', env: { ELECTRON_RUN_AS_NODE: '1' }, timeoutMs: 15000 });
+  const result = await runCommand(run, executable, ['--expose-internals', cli, '--version'], { label: `host-version-${randomUUID().slice(0, 8)}`, env: { ELECTRON_RUN_AS_NODE: '1' }, timeoutMs: 15000 });
   const version = fs.readFileSync(result.stdout, 'utf8').trim();
   if (!/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(version)) throw fail('host-version', 'invalid host version output');
   return { executable, cli, version, source };
