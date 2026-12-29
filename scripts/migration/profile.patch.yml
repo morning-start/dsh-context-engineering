@@ -1,0 +1,31 @@
+# Render into the owned run directory; never overwrite a profile's own layer.
+# DSH launcher: --profile <verified-profile> --patch <rendered-file>
+- id: llm-pi-ai
+  name: "@deepseek-ai/dsh-llm-pi-ai"
+  config:
+    providers:
+      migration-mock:
+        displayName: Migration local mock (integration only)
+        apiKeyEnv: MIGRATION_MOCK_KEY
+        api: openai-completions
+        baseURL: "{{MOCK_BASE_URL}}"
+        models:
+          - id: migration-mock
+            name: migration-mock
+            contextWindow: {{CONTEXT_WINDOW}}
+            maxTokens: 2048
+            input:
+              - text
+- id: agent-default-model
+  name: "@deepseek-ai/dsh-agent-default-model"
+  config:
+    provider: migration-mock
+    model: migration-mock
+- id: dsh-context-tool-output
+  name: "@morning-start/dsh-context-tool-output"
+  config:
+    contextStore:
+      enabled: true
+      minChars: 100
+      previewChars: 80
+      maxInlineTokens: 2000
