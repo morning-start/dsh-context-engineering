@@ -5,13 +5,14 @@
  * messages; real history lives on `session.surface.nodes`. Replacing history
  * means appending a digest message with
  *   surfaceOp: { op: 'replace', startSeq, endSeq }
- * plus the shadowed seqs. This module ports the proven range selection from
- * context-forge: protect the system/developer head, protect the recent turns,
- * never cut between an assistant tool-call and its tool result, never fold a
- * digest that already is a fold boundary.
+ * plus the shadowed seqs. The range keeps the system/developer head and a
+ * token-budgeted recent tail, never cuts between an assistant tool-call and
+ * its tool result, and never folds an existing digest or a host compaction
+ * checkpoint.
  */
 
 import { randomUUID } from 'node:crypto'
+import { estimateTokens } from '@morning-start/dsh-context-core'
 
 export interface SessionEventLike {
   readonly type?: string
@@ -74,6 +75,13 @@ export function isDigestMessage(message: unknown): boolean {
   return typeof source['kind'] === 'string' && OWN_DIGEST_KINDS.includes(source['kind'])
 }
 
+/** Native DSH compaction checkpoints are hard boundaries, not ordinary user messages. */
+export function isHostCompactionMessage(message: unknown): boolean {
+  if (!isObject(message)) return false
+  const source = message['source']
+  return isObject(source) && source['kind'] === 'compact-checkpoint'
+}
+
 function rawMessageOfEvent(event: SessionEventLike): unknown {
   const data = isObject(event.data) ? event.data : null
   switch (event.type) {
@@ -119,6 +127,17 @@ export function surfaceEntries(session: SessionLike): readonly SurfaceEntry[] | 
   return out
 }
 
+/** Latest native compaction checkpoint currently visible on the session surface. */
+export function latestHostCompactionSeq(session: SessionLike): number | null {
+  const entries = surfaceEntries(session)
+  if (entries === null) return null
+  let latest: number | null = null
+  for (const entry of entries) {
+    if (isHostCompactionMessage(entry.message) && (latest === null || entry.seq > latest)) latest = entry.seq
+  }
+  return latest
+}
+
 /** Tool pairing balance at every cut: assistant tool-call +1, tool/result -1; a cut is safe only at 0. */
 export function toolCutBalance(session: SessionLike, nodes: readonly number[]): boolean[] | null {
   if (!Array.isArray(nodes) || typeof session.eventAt !== 'function') return null
@@ -149,14 +168,6 @@ export function toolCutBalance(session: SessionLike, nodes: readonly number[]): 
   return cuts
 }
 
-function isUserTurnStart(message: unknown): boolean {
-  if (!isObject(message) || message['role'] !== 'user') return false
-  const source = message['source']
-  if (!isObject(source)) return true
-  const kind = source['kind']
-  return kind === undefined || kind === null || kind === 'user'
-}
-
 function isToolMessage(message: unknown): boolean {
   if (!isObject(message)) return false
   if (message['role'] === 'tool' || message['role'] === 'toolResult' || message['role'] === 'tool-result') return true
@@ -165,11 +176,13 @@ function isToolMessage(message: unknown): boolean {
 }
 
 export interface SelectRangeOptions {
-  readonly keepRecentTurns?: number
-  readonly tailProtectMessages?: number
+  /** Estimated tokens to keep at the end of the surface. */
+  readonly tailTokens?: number
+  /** Token estimator for one derived message; defaults to the shared text heuristic. */
+  readonly tokenOfMessage?: (message: unknown) => number
 }
 
-/** H / M / T split over derived messages. H = leading system/developer; T = recent real user turns. */
+/** H / M / T split over derived messages. H = leading system/developer; T = token-budgeted recent messages. */
 export function selectReplaceRange(
   messages: readonly unknown[],
   options: SelectRangeOptions = {},
@@ -181,17 +194,18 @@ export function selectReplaceRange(
     if (role !== 'system' && role !== 'developer') break
     headLen += 1
   }
-  const userIdx: number[] = []
-  messages.forEach((message, index) => {
-    if (isUserTurnStart(message)) userIdx.push(index)
-  })
-  const keep = Math.max(0, Math.trunc(Number(options.keepRecentTurns ?? 2)))
-  const tailProtect = Math.max(1, Math.trunc(Number(options.tailProtectMessages ?? 8)))
-  let tailStart: number
-  if (userIdx.length === 0) tailStart = Math.max(headLen, messages.length - tailProtect)
-  else if (keep <= 0) tailStart = messages.length
-  else if (userIdx.length <= keep) tailStart = userIdx[0] ?? messages.length
-  else tailStart = userIdx[userIdx.length - keep] ?? messages.length
+  const tokenOf = options.tokenOfMessage ?? ((message: unknown) => estimateTokens(messageText(message)))
+  const available = Number(options.tailTokens)
+  const budget = Number.isFinite(available) && available > 0 ? Math.floor(available) : 0
+  let tailStart = messages.length
+  let retained = 0
+  while (tailStart > headLen) {
+    const candidate = tailStart - 1
+    const tokens = Math.max(0, Number(tokenOf(messages[candidate])) || 0)
+    if (tailStart < messages.length && retained + tokens > budget) break
+    retained += tokens
+    tailStart = candidate
+  }
   if (tailStart < headLen) tailStart = headLen
   while (tailStart > headLen && isToolMessage(messages[tailStart])) tailStart -= 1
   if (tailStart - headLen <= 0) return { ok: false, reason: 'nothing-to-compress', headLen, tailStart }
@@ -210,11 +224,15 @@ export function planSurfaceReplacement(session: SessionLike, options: SelectRang
     const messages = entries.map((entry) => entry.message)
     const range = selectReplaceRange(messages, options)
     if (!range.ok) return { ok: false, reason: range.reason ?? 'nothing-to-compress' }
+    let hostFloor = 0
+    for (let index = 0; index < entries.length; index += 1) {
+      if (isHostCompactionMessage(entries[index]?.message)) hostFloor = index + 1
+    }
     const nodeIndex = new Map<number, number>()
     nodes.forEach((seq, index) => nodeIndex.set(seq, index))
     const entryNodeIndex = entries.map((entry) => nodeIndex.get(entry.seq))
     if (entryNodeIndex.some((index) => index === undefined)) return { ok: false, reason: 'surface-mismatch' }
-    let start = range.headLen
+    let start = Math.max(range.headLen, hostFloor)
     let end = range.tailStart - 1
     while (start <= end && isDigestMessage(entries[start]?.message)) start += 1
     if (start > end) return { ok: false, reason: 'nothing-to-compress' }

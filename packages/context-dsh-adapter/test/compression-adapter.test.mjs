@@ -20,6 +20,7 @@ import {
   createRestoreTool,
   createCompressionService,
   compressionBookmarkContextId,
+  latestHostCompactionSeq,
   planSurfaceReplacement,
   windowDigestAlgorithm,
 } from '../dist/rows/compression.js'
@@ -82,7 +83,7 @@ test('successful recoverable-cascade compression persists bookmark sources and r
     bookmarkStore: store,
     now: () => 1000,
     config: {
-      policy: { enabled: true, triggerRatio: 0.1, cooldownMs: 60_000, targetRatio: 0.5 },
+      policy: { enabled: true, triggerRatio: 0.1, targetRatio: 0.05, retainRatio: 0.03, cooldownMs: 60_000, yieldRatio: 0.8 },
       algorithmId: 'recoverable-cascade',
       algorithmSettingsById: {
         'recoverable-cascade': {
@@ -140,7 +141,7 @@ test('failed recoverable-cascade compression does not persist bookmarks', async 
     bookmarkStore: store,
     now: () => 1000,
     config: {
-      policy: { enabled: true, triggerRatio: 0.1, cooldownMs: 60_000, targetRatio: 0.5 },
+      policy: { enabled: true, triggerRatio: 0.1, targetRatio: 0.05, retainRatio: 0.03, cooldownMs: 60_000, yieldRatio: 0.8 },
       algorithmId: 'recoverable-cascade',
       algorithmSettingsById: { 'recoverable-cascade': { keepRecentToolEvents: 1, recentDecisions: 1, budgetTokens: 2000 } },
       minNetSavingTokens: 1_000_000,
@@ -168,7 +169,7 @@ test('successful self-governing-context compression persists bookmark sources fo
     bookmarkStore: store,
     now: () => 1000,
     config: {
-      policy: { enabled: true, triggerRatio: 0.1, cooldownMs: 60_000, targetRatio: 0.5 },
+      policy: { enabled: true, triggerRatio: 0.1, targetRatio: 0.05, retainRatio: 0.03, cooldownMs: 60_000, yieldRatio: 0.8 },
       algorithmId: 'self-governing-context',
       algorithmSettingsById: {
         'self-governing-context': {
@@ -320,7 +321,7 @@ function fakeRcSession() {
 
 test('per-algorithm compression settings apply at runtime', async () => {
   const baseConfig = {
-    policy: { enabled: true, triggerRatio: 0.1, cooldownMs: 60_000, targetRatio: 0.5 },
+    policy: { enabled: true, triggerRatio: 0.1, targetRatio: 0.05, retainRatio: 0.03, cooldownMs: 60_000, yieldRatio: 0.8 },
     minNetSavingTokens: 0,
     minNetSavingRatio: 0,
     keepRecentTurns: 1,
@@ -355,7 +356,7 @@ test('auto compression digests the planned range and replaces it in place with c
     core,
     now: () => 1000,
     config: {
-      policy: { enabled: true, triggerRatio: 0.1, cooldownMs: 60_000, targetRatio: 0.5 },
+      policy: { enabled: true, triggerRatio: 0.1, targetRatio: 0.05, retainRatio: 0.03, cooldownMs: 60_000, yieldRatio: 0.8 },
       minNetSavingTokens: 0,
       minNetSavingRatio: 0,
       keepRecentTurns: 1,
@@ -390,7 +391,7 @@ test('auto compression phase runs through contextCore.applyPreStep', async () =>
     core,
     now: () => 1000,
     config: {
-      policy: { enabled: true, triggerRatio: 0.1, cooldownMs: 60_000, targetRatio: 0.5 },
+      policy: { enabled: true, triggerRatio: 0.1, targetRatio: 0.05, retainRatio: 0.03, cooldownMs: 60_000, yieldRatio: 0.8 },
       minNetSavingTokens: 0,
       minNetSavingRatio: 0,
       keepRecentTurns: 1,
@@ -426,7 +427,7 @@ test('M4a: session compression runs through the core compression strategy and tr
     core,
     now: () => 1000,
     config: {
-      policy: { enabled: true, triggerRatio: 0.1, cooldownMs: 60_000, targetRatio: 0.5 },
+      policy: { enabled: true, triggerRatio: 0.1, targetRatio: 0.05, retainRatio: 0.03, cooldownMs: 60_000, yieldRatio: 0.8 },
       minNetSavingTokens: 0,
       minNetSavingRatio: 0,
       keepRecentTurns: 1,
@@ -469,7 +470,7 @@ test('M4a: a failing compression algorithm surfaces its engine reason through th
     registry,
     config: {
       algorithmId: 'exploding',
-      policy: { enabled: true, triggerRatio: 0.1, cooldownMs: 0, targetRatio: 0.5 },
+      policy: { enabled: true, triggerRatio: 0.1, targetRatio: 0.05, retainRatio: 0.03, cooldownMs: 0, yieldRatio: 0.8 },
       minNetSavingTokens: 0,
       minNetSavingRatio: 0,
       keepRecentTurns: 1,
@@ -510,7 +511,7 @@ test('manual compression tool reads tokenMeter usage and ignores the disabled po
   const service = createCompressionService({
     core,
     now: () => 1,
-    config: { policy: { enabled: false }, minNetSavingTokens: 0, minNetSavingRatio: 0, keepRecentTurns: 1 },
+    config: { policy: { enabled: false, retainRatio: 0.03 }, minNetSavingTokens: 0, minNetSavingRatio: 0, keepRecentTurns: 1 },
   })
   const { session, appends } = fakeSession()
   const withMeter = {
@@ -536,9 +537,50 @@ test('surface planning never cuts between a tool call and its result', () => {
     [4, { type: 'assistant/message', seq: 4, data: { message: { role: 'assistant', content: [{ type: 'text', text: 'a4' }] } } }],
   ])
   const session = { surface: { nodes: [0, 1, 2, 3, 4] }, eventAt: (seq) => events.get(seq) }
-  const plan = planSurfaceReplacement(session, { keepRecentTurns: 1 })
+  const plan = planSurfaceReplacement(session, { tailTokens: 3, tokenOfMessage: () => 1 })
   assert.equal(plan.ok, true)
-  if (plan.ok) assert.deepEqual(plan.shadowedSeqs, [0, 1, 2])
+  if (plan.ok) assert.deepEqual(plan.shadowedSeqs, [0])
+})
+
+test('surface planning compresses older messages inside one user turn with a token tail', () => {
+  const events = new Map()
+  const nodes = []
+  const add = (type, data) => {
+    const seq = nodes.length
+    nodes.push(seq)
+    events.set(seq, { type, seq, data })
+  }
+  add('user/message', { role: 'user', content: [{ type: 'text', text: 'one user turn' }], source: { kind: 'user' } })
+  for (let index = 0; index < 3; index += 1) {
+    add('assistant/message', { message: { role: 'assistant', content: [{ type: 'tool-call', id: `c${index}`, name: 'read' }] } })
+    add('tool/result', { message: { role: 'tool', content: [{ type: 'text', text: `tool result ${index}` }] } })
+  }
+  const session = { surface: { nodes }, eventAt: (seq) => events.get(seq) }
+  const plan = planSurfaceReplacement(session, { tailTokens: 3, tokenOfMessage: () => 1 })
+  assert.equal(plan.ok, true)
+  if (plan.ok) {
+    assert.deepEqual(plan.shadowedSeqs, [0, 1, 2])
+    assert.deepEqual(plan.middleEntries.map((entry) => entry.seq), [0, 1, 2])
+  }
+})
+
+test('surface planning treats a native compaction checkpoint as a hard boundary', () => {
+  const events = new Map([
+    [0, { type: 'user/message', seq: 0, data: { role: 'user', content: [{ type: 'text', text: 'old question' }], source: { kind: 'user' } } }],
+    [1, { type: 'user/message', seq: 1, data: { role: 'user', id: 'ckpt', content: [{ type: 'text', text: '<compacted-summary>old history</compacted-summary>' }], source: { kind: 'compact-checkpoint', compactionId: 'c1' } } }],
+    [2, { type: 'assistant/message', seq: 2, data: { message: { role: 'assistant', content: [{ type: 'tool-call', id: 'c1', name: 'read' }] } } }],
+    [3, { type: 'tool/result', seq: 3, data: { message: { role: 'tool', content: [{ type: 'text', text: 'result after checkpoint' }] } } }],
+    [4, { type: 'user/message', seq: 4, data: { role: 'user', content: [{ type: 'text', text: 'next question' }], source: { kind: 'user' } } }],
+    [5, { type: 'assistant/message', seq: 5, data: { message: { role: 'assistant', content: [{ type: 'text', text: 'next answer' }] } } }],
+  ])
+  const session = { surface: { nodes: [0, 1, 2, 3, 4, 5] }, eventAt: (seq) => events.get(seq) }
+  assert.equal(latestHostCompactionSeq(session), 1)
+  const plan = planSurfaceReplacement(session, { tailTokens: 0, tokenOfMessage: () => 1 })
+  assert.equal(plan.ok, true)
+  if (plan.ok) {
+    assert.deepEqual(plan.shadowedSeqs, [2, 3, 4])
+    assert.ok(!plan.shadowedSeqs.includes(1))
+  }
 })
 
 test('compress tool waits for a tools service that activates after the row', () => {
@@ -597,7 +639,7 @@ test('legacy state and bookmarks are readable without shared Store data and keep
 test('apply and planning exceptions release attempt leases and preserve pre-existing ownership', async () => {
   for (const failure of ['apply', 'plan']) {
     const core = createContextCore()
-    const service = createCompressionService({ core, config: { policy: { enabled: true, triggerRatio: 0.1, cooldownMs: 0, targetRatio: 0.5 }, minNetSavingTokens: 0, minNetSavingRatio: 0, keepRecentTurns: 1 } })
+    const service = createCompressionService({ core, config: { policy: { enabled: true, triggerRatio: 0.1, targetRatio: 0.05, retainRatio: 0.03, cooldownMs: 0, yieldRatio: 0.8 }, minNetSavingTokens: 0, minNetSavingRatio: 0, keepRecentTurns: 1 } })
     try {
       assert.equal(core.writers.acquire('compression', COMPRESSION_OWNER, { sessionId: 'failure' }).ok, true)
       const { session } = fakeSession()

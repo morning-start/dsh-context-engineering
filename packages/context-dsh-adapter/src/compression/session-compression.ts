@@ -252,9 +252,11 @@ export function createSessionCompressionController(options: SessionCompressionCo
   async function attemptBody(input: SessionCompressionInput, manual: boolean): Promise<SessionCompressionOutcome> {
     const session = asSessionLike(input.session)
     if (session === null) return record(input.sessionId, manual, failure('session-invalid'))
+    const tailTokens = Number.isFinite(input.usage.windowTokens) && input.usage.windowTokens > 0
+      ? Math.max(1, Math.floor(input.usage.windowTokens * config.policy.retainRatio))
+      : 0
     const plan = planSurfaceReplacement(session, {
-      keepRecentTurns: config.keepRecentTurns,
-      tailProtectMessages: config.tailProtectMessages,
+      tailTokens,
     })
     if (!plan.ok) return record(input.sessionId, manual, failure(`plan:${plan.reason}`))
     const algorithm = registry.select(config.algorithmId)
