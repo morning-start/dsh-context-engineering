@@ -36,6 +36,14 @@ export interface SessionCompressionOutcome {
   readonly replacedSeqs?: readonly number[]
   readonly removedTokens?: number
   readonly digestTokens?: number
+  /** Estimated prompt pressure before this attempt. */
+  readonly pressureBefore?: number
+  /** Estimated prompt pressure after a successful replacement. */
+  readonly pressureAfter?: number
+  /** Estimated post-compression pressure is at or below policy.targetRatio. */
+  readonly targetMet?: boolean
+  /** Estimated tokens selected as the protected recent tail for this attempt. */
+  readonly tailTokens?: number
 }
 
 export interface CompressionRunRecord {
@@ -50,6 +58,8 @@ export interface SessionCompressionController {
   auto(input: SessionCompressionInput): Promise<SessionCompressionOutcome>
   /** Manual "compress once now": skips policy and cooldown, still validates and checks net saving. */
   compressNow(input: SessionCompressionInput): Promise<SessionCompressionOutcome>
+  /** Drop this session's in-memory cooldown after a host compaction epoch change. */
+  resetSession(sessionId: string): void
   recentRuns(): readonly CompressionRunRecord[]
 }
 
@@ -63,6 +73,8 @@ export interface SessionCompressionControllerOptions {
   readonly bookmarkStore?: CompressionBookmarkStore
   /** Run the digest step through the core strategy pipeline (M4a). Off keeps the direct engine path. */
   readonly usePipeline?: boolean
+  /** True only when a live host compaction service is available. */
+  readonly hostCompaction?: boolean
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -137,6 +149,7 @@ export function createSessionCompressionController(options: SessionCompressionCo
   const { core, engine, registry, config, owner, bookmarkStore } = options
   const now = options.now ?? (() => Date.now())
   const usePipeline = options.usePipeline === true
+  const hostCompaction = options.hostCompaction === true
   const lastCompressedAt = new Map<string, number>()
   const runs: CompressionRunRecord[] = []
 
@@ -255,6 +268,9 @@ export function createSessionCompressionController(options: SessionCompressionCo
     const tailTokens = Number.isFinite(input.usage.windowTokens) && input.usage.windowTokens > 0
       ? Math.max(1, Math.floor(input.usage.windowTokens * config.policy.retainRatio))
       : 0
+    const pressureBefore = Number.isFinite(input.usage.windowTokens) && input.usage.windowTokens > 0
+      ? input.usage.promptTokens / input.usage.windowTokens
+      : undefined
     const plan = planSurfaceReplacement(session, {
       tailTokens,
     })
@@ -281,7 +297,13 @@ export function createSessionCompressionController(options: SessionCompressionCo
     const dropped = removedTokens - digestTokens
     const threshold = Math.max(config.minNetSavingTokens, Math.ceil(input.usage.windowTokens * config.minNetSavingRatio))
     if (!(dropped > 0 && dropped >= threshold)) {
-      return record(input.sessionId, manual, failure('not-enough-net-saving', { algorithm: outcome.algorithm, removedTokens, digestTokens }))
+      return record(input.sessionId, manual, failure('not-enough-net-saving', {
+        algorithm: outcome.algorithm,
+        removedTokens,
+        digestTokens,
+        ...(pressureBefore !== undefined ? { pressureBefore } : {}),
+        tailTokens,
+      }))
     }
     try {
       applySurfaceReplacement(session, outcome.result.digest, plan)
@@ -296,6 +318,9 @@ export function createSessionCompressionController(options: SessionCompressionCo
       }
     }
     lastCompressedAt.set(input.sessionId, now())
+    const pressureAfter = Number.isFinite(input.usage.windowTokens) && input.usage.windowTokens > 0
+      ? Math.max(0, input.usage.promptTokens - dropped) / input.usage.windowTokens
+      : undefined
     return record(input.sessionId, manual, {
       ok: true,
       reason: 'compressed',
@@ -303,6 +328,10 @@ export function createSessionCompressionController(options: SessionCompressionCo
       replacedSeqs: middleSeqs,
       removedTokens,
       digestTokens,
+      ...(pressureBefore !== undefined ? { pressureBefore } : {}),
+      ...(pressureAfter !== undefined ? { pressureAfter } : {}),
+      ...(pressureAfter !== undefined ? { targetMet: pressureAfter <= config.policy.targetRatio } : {}),
+      tailTokens,
     })
   }
 
@@ -313,13 +342,22 @@ export function createSessionCompressionController(options: SessionCompressionCo
         policy: config.policy,
         lastCompressedAt: lastCompressedAt.get(input.sessionId) ?? null,
         now: now(),
+        hostCompaction,
       })
-      if (!decision.compress) return record(input.sessionId, false, failure(decision.reason))
+      if (!decision.compress) {
+        return record(input.sessionId, false, failure(decision.reason, {
+          ...(decision.pressure !== null ? { pressureBefore: decision.pressure } : {}),
+        }))
+      }
       return attempt(input, false)
     },
 
     async compressNow(input: SessionCompressionInput): Promise<SessionCompressionOutcome> {
       return attempt(input, true)
+    },
+
+    resetSession(sessionId: string): void {
+      lastCompressedAt.delete(sessionId)
     },
 
     recentRuns(): readonly CompressionRunRecord[] {

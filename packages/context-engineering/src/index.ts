@@ -1465,6 +1465,10 @@ export function buildEngineeringSessionSnapshot(ctx: DshPluginContext, sessionId
         algorithm: typeof result['algorithm'] === 'string' ? result['algorithm'] : null,
         removedTokens: typeof result['removedTokens'] === 'number' ? result['removedTokens'] : null,
         digestTokens: typeof result['digestTokens'] === 'number' ? result['digestTokens'] : null,
+        pressureBefore: typeof result['pressureBefore'] === 'number' ? result['pressureBefore'] : null,
+        pressureAfter: typeof result['pressureAfter'] === 'number' ? result['pressureAfter'] : null,
+        targetMet: typeof result['targetMet'] === 'boolean' ? result['targetMet'] : null,
+        tailTokens: typeof result['tailTokens'] === 'number' ? result['tailTokens'] : null,
       }
     })
     .slice(-5)

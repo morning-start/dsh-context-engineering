@@ -13,6 +13,7 @@ import {
   COMPRESSION_OWNER,
   FileCompressionBookmarkStore,
   FileCompressionStateStore,
+  HOST_COMPACTION_EPOCH_STATE_KEY,
   HIERARCHY_TREE_STATE_KEY,
   InMemoryCompressionBookmarkStore,
   InMemoryCompressionStateStore,
@@ -293,6 +294,27 @@ function fakeSession() {
   }
 }
 
+function fakeHostCheckpointSession(seq = 1) {
+  const events = new Map([
+    [seq, {
+      type: 'user/message',
+      seq,
+      data: {
+        role: 'user',
+        id: `ckpt-${seq}`,
+        content: [{ type: 'text', text: '<compacted-summary>host checkpoint</compacted-summary>' }],
+        source: { kind: 'compact-checkpoint', compactionId: `c-${seq}` },
+      },
+    }],
+  ])
+  return {
+    id: 'checkpoint-session',
+    surface: { nodes: [seq] },
+    eventAt: (at) => events.get(at),
+    append: () => {},
+  }
+}
+
 function fakeRcSession() {
   const nodes = [0, 1, 2, 3, 4, 5, 6]
   const text = (label) => `${label} `.repeat(40).trim()
@@ -368,6 +390,10 @@ test('auto compression digests the planned range and replaces it in place with c
   assert.equal(first.reason, 'compressed')
   assert.equal(first.algorithm, 'goal-failure-constraint')
   assert.deepEqual(first.replacedSeqs, [0, 1, 2, 3])
+  assert.equal(typeof first.pressureBefore, 'number')
+  assert.equal(typeof first.pressureAfter, 'number')
+  assert.equal(first.targetMet, first.pressureAfter <= 0.05)
+  assert.equal(first.tailTokens, 300)
   assert.equal(appends.length, 1)
   const call = appends[0]
   assert.equal(call.type, 'user/message')
@@ -383,6 +409,146 @@ test('auto compression digests the planned range and replaces it in place with c
   assert.equal(second.reason, 'cooldown')
   assert.equal(appends.length, 1)
   assert.equal(service.recentRuns().length, 2)
+})
+
+test('automatic compression yields to a live host compaction only at the high watermark', async () => {
+  const policy = { enabled: true, triggerRatio: 0.1, targetRatio: 0.05, retainRatio: 0.03, cooldownMs: 0, yieldRatio: 0.8 }
+  const config = { policy, minNetSavingTokens: 0, minNetSavingRatio: 0 }
+  const withHost = createCompressionService({
+    core: createContextCore(),
+    config,
+    now: () => 1000,
+    hostCompaction: true,
+  })
+  try {
+    const { session, appends } = fakeSession()
+    const outcome = await withHost.autoCompressSession({
+      sessionId: 'yield-session',
+      session,
+      usage: { promptTokens: 9000, windowTokens: 10000 },
+    })
+    assert.equal(outcome.ok, false)
+    assert.equal(outcome.reason, 'yield-to-host-compaction')
+    assert.equal(typeof outcome.pressureBefore, 'number')
+    assert.equal(appends.length, 0)
+    assert.equal(withHost.status().hostCompaction, true)
+
+    const belowYield = fakeSession()
+    const compressedBelowYield = await withHost.autoCompressSession({
+      sessionId: 'yield-session-low',
+      session: belowYield.session,
+      usage: { promptTokens: 4000, windowTokens: 10000 },
+    })
+    assert.equal(compressedBelowYield.ok, true)
+    assert.equal(compressedBelowYield.reason, 'compressed')
+    assert.equal(belowYield.appends.length, 1)
+
+    const withoutHost = createCompressionService({
+      core: createContextCore(),
+      config,
+      now: () => 1000,
+      hostCompaction: false,
+    })
+    try {
+      const other = fakeSession()
+      const compressed = await withoutHost.autoCompressSession({
+        sessionId: 'compress-session',
+        session: other.session,
+        usage: { promptTokens: 9000, windowTokens: 10000 },
+      })
+      assert.equal(compressed.ok, true)
+      assert.equal(compressed.reason, 'compressed')
+      assert.equal(other.appends.length, 1)
+    } finally {
+      withoutHost.dispose()
+    }
+  } finally {
+    withHost.dispose()
+  }
+})
+
+test('a new host compaction epoch clears the hierarchy tree and resets cooldown', async () => {
+  const stateStore = new InMemoryCompressionStateStore()
+  const tree = [{ id: 'old-tree', level: 2, text: 'legacy hierarchy', covers: { startSeq: 0, endSeq: 1 }, children: [] }]
+  const service = createCompressionService({
+    core: createContextCore(),
+    stateStore,
+    registerPhase: false,
+    config: {
+      algorithmId: 'hierarchical-summary',
+      policy: { enabled: false },
+      minNetSavingTokens: 0,
+      minNetSavingRatio: 0,
+    },
+  })
+  try {
+    stateStore.save('epoch-session', HIERARCHY_TREE_STATE_KEY, tree)
+    await service.autoCompressSession({
+      sessionId: 'epoch-session',
+      session: fakeHostCheckpointSession(1),
+      usage: { promptTokens: 100, windowTokens: 10000 },
+    })
+    assert.deepEqual(stateStore.load('epoch-session', HIERARCHY_TREE_STATE_KEY), [])
+    assert.equal(stateStore.load('epoch-session', HOST_COMPACTION_EPOCH_STATE_KEY), 1)
+    assert.deepEqual(service.hierarchyInjections('epoch-session'), [])
+
+    stateStore.save('epoch-session', HIERARCHY_TREE_STATE_KEY, tree)
+    await service.autoCompressSession({
+      sessionId: 'epoch-session',
+      session: fakeHostCheckpointSession(1),
+      usage: { promptTokens: 100, windowTokens: 10000 },
+    })
+    assert.deepEqual(stateStore.load('epoch-session', HIERARCHY_TREE_STATE_KEY), tree)
+
+    await service.autoCompressSession({
+      sessionId: 'epoch-session',
+      session: fakeHostCheckpointSession(7),
+      usage: { promptTokens: 100, windowTokens: 10000 },
+    })
+    assert.deepEqual(stateStore.load('epoch-session', HIERARCHY_TREE_STATE_KEY), [])
+    assert.equal(stateStore.load('epoch-session', HOST_COMPACTION_EPOCH_STATE_KEY), 7)
+  } finally {
+    service.dispose()
+  }
+})
+
+test('the first host compaction checkpoint resets the session cooldown', async () => {
+  const config = {
+    policy: { enabled: true, triggerRatio: 0.1, targetRatio: 0.05, retainRatio: 0.03, cooldownMs: 60_000, yieldRatio: 0.8 },
+    minNetSavingTokens: 0,
+    minNetSavingRatio: 0,
+  }
+  const service = createCompressionService({
+    core: createContextCore(),
+    stateStore: new InMemoryCompressionStateStore(),
+    registerPhase: false,
+    now: () => 1000,
+    config,
+  })
+  try {
+    const session = fakeSession()
+    const first = await service.autoCompressSession({
+      sessionId: 'cooldown-epoch',
+      session: session.session,
+      usage: { promptTokens: 9000, windowTokens: 10000 },
+    })
+    assert.equal(first.ok, true)
+    const cooldown = await service.autoCompressSession({
+      sessionId: 'cooldown-epoch',
+      session: session.session,
+      usage: { promptTokens: 9000, windowTokens: 10000 },
+    })
+    assert.equal(cooldown.reason, 'cooldown')
+
+    const afterCheckpoint = await service.autoCompressSession({
+      sessionId: 'cooldown-epoch',
+      session: fakeHostCheckpointSession(3),
+      usage: { promptTokens: 9000, windowTokens: 10000 },
+    })
+    assert.notEqual(afterCheckpoint.reason, 'cooldown')
+  } finally {
+    service.dispose()
+  }
 })
 
 test('auto compression phase runs through contextCore.applyPreStep', async () => {
@@ -672,6 +838,7 @@ test('compression row keeps its name/inject and ctx.effect/ctx.inject cleanup se
 
   const core = createContextCore()
   const services = new Map([['contextCore', core]])
+  services.set('compaction', { compactIfNeeded: () => null })
   const effects = []
   const deferred = []
   const tools = []
@@ -685,6 +852,7 @@ test('compression row keeps its name/inject and ctx.effect/ctx.inject cleanup se
   const service = services.get('contextCompression')
   assert.ok(service)
   assert.equal(service.policy.enabled, true)
+  assert.equal(service.status().hostCompaction, true)
   assert.deepEqual(effects.map((entry) => entry.label), ['context-compression: phase'])
   assert.deepEqual(core.listPhases().map((phase) => phase.id), ['compression:auto', 'compression:hierarchy'])
 

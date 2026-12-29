@@ -34,6 +34,9 @@ import {
   type SessionCompressionInput,
   type SessionCompressionOutcome,
 } from './session-compression.js'
+import { latestHostCompactionSeq, type SessionLike } from './session-adapter.js'
+
+export const HOST_COMPACTION_EPOCH_STATE_KEY = 'host-compaction-seq:v1'
 
 export interface CompressionService {
   readonly version: string
@@ -64,6 +67,7 @@ export interface CompressionService {
     readonly algorithmId: string | null
     readonly algorithms: readonly AlgorithmSummary[]
     readonly policy: CompressionPolicy
+    readonly hostCompaction: boolean
     readonly config: CompressionServiceConfig
     readonly writers: readonly WriterClaim[]
     readonly runs: readonly CompressionRunRecord[]
@@ -86,6 +90,8 @@ export interface CreateCompressionServiceOptions {
   readonly bookmarkStore?: CompressionBookmarkStore
   /** Override the default DSH_HOME per-session algorithm state store (tests/custom hosts). */
   readonly stateStore?: CompressionStateStore
+  /** True only when the host composition exposes a working compaction service. */
+  readonly hostCompaction?: boolean
 }
 
 export function createCompressionService(options: CreateCompressionServiceOptions): CompressionService {
@@ -138,7 +144,22 @@ export function createCompressionService(options: CreateCompressionServiceOption
     ...(options.now !== undefined ? { now: options.now } : {}),
     bookmarkStore,
     usePipeline,
+    ...(options.hostCompaction === true ? { hostCompaction: true } : {}),
   })
+
+  const syncHostCompactionEpoch = (sessionId: string, session: unknown): void => {
+    if (sessionId === '') return
+    try {
+      const latest = latestHostCompactionSeq(session as SessionLike)
+      if (latest === null) return
+      if (stateStore.load(sessionId, HOST_COMPACTION_EPOCH_STATE_KEY) === latest) return
+      stateStore.save(sessionId, HIERARCHY_TREE_STATE_KEY, [])
+      stateStore.save(sessionId, HOST_COMPACTION_EPOCH_STATE_KEY, latest)
+      controller.resetSession(sessionId)
+    } catch {
+      /* Host epoch observation is additive; never break compression when a host session is unreadable. */
+    }
+  }
 
   const service: CompressionService = {
     version: COMPRESSION_VERSION,
@@ -151,7 +172,10 @@ export function createCompressionService(options: CreateCompressionServiceOption
     listAlgorithms: () => registry.summaries(),
     compressNow: (request, compressOptions) => engine.compress(request, compressOptions),
     compressSession: (input) => controller.compressNow(input),
-    autoCompressSession: (input) => controller.auto(input),
+    autoCompressSession: (input) => {
+      syncHostCompactionEpoch(input.sessionId, input.session)
+      return controller.auto(input)
+    },
     recentRuns: () => controller.recentRuns(),
     restoreBookmark: (sessionId, seq) => bookmarkStore.restore(sessionId, seq),
     restoreOriginal: async (sessionId, seq) => {
@@ -184,6 +208,7 @@ export function createCompressionService(options: CreateCompressionServiceOption
       algorithmId: config.algorithmId,
       algorithms: registry.summaries(),
       policy: config.policy,
+      hostCompaction: options.hostCompaction === true,
       config,
       writers: core.writers.snapshot().filter((claim) => claim.kind === 'compression'),
       runs: controller.recentRuns(),
@@ -203,12 +228,15 @@ export function createCompressionService(options: CreateCompressionServiceOption
       id: COMPRESSION_PHASE_ID,
       order: 10,
       async run(context) {
+        if (context.session !== null && context.session !== undefined) {
+          syncHostCompactionEpoch(context.sessionId, context.session)
+        }
         const missing = context.usage === null || context.session === null || context.session === undefined
         if (missing) {
           if (config.debug) log(`[dsh-context-compression] skip session=${context.sessionId}: usage/session unavailable`)
           return {}
         }
-        const outcome = await service.autoCompressSession({ sessionId: context.sessionId, session: context.session, usage: context.usage })
+        const outcome = await controller.auto({ sessionId: context.sessionId, session: context.session, usage: context.usage })
         if (config.debug) {
           log(
             `[dsh-context-compression] auto session=${context.sessionId} usage=${context.usage.promptTokens}/${context.usage.windowTokens} result=${JSON.stringify(outcome)}`,
@@ -221,6 +249,9 @@ export function createCompressionService(options: CreateCompressionServiceOption
       id: COMPRESSION_HIERARCHY_PHASE_ID,
       order: 30,
       run(context) {
+        if (context.session !== null && context.session !== undefined) {
+          syncHostCompactionEpoch(context.sessionId, context.session)
+        }
         return { injections: service.hierarchyInjections(context.sessionId) }
       },
     })

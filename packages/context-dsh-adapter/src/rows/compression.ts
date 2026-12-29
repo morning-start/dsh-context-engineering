@@ -34,10 +34,12 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
   }
   try {
     const model = createHostModelPort(ctx)
+    const hostCompaction = getService<{ compactIfNeeded?: unknown }>(ctx, 'compaction')
     const service = createCompressionService({
       core,
       ...(config !== undefined ? { config } : {}),
       ...(model !== undefined ? { ports: { model } } : {}),
+      hostCompaction: hostCompaction !== undefined && typeof hostCompaction.compactIfNeeded === 'function',
       logger: ctx.logger,
     })
     provideService(ctx, CONTEXT_COMPRESSION_SERVICE, service)

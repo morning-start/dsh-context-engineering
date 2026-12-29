@@ -5,7 +5,7 @@ import { apply as applyCompression } from '@morning-start/dsh-context-engineerin
 import { apply as applyMemory } from '@morning-start/dsh-context-engineering/memory'
 import { apply as applyProvider } from '@morning-start/dsh-context-engineering/provider'
 import { apply as applyToolOutput } from '@morning-start/dsh-context-engineering/tool-output'
-import { apply as applyEngineering, CONTEXT_ENGINEERING_SERVICE, createEngineeringStatusHandler, ENGINEERING_API_PATH } from '@morning-start/dsh-context-engineering'
+import { apply as applyEngineering, buildEngineeringSessionSnapshot, CONTEXT_ENGINEERING_SERVICE, createEngineeringStatusHandler, ENGINEERING_API_PATH } from '@morning-start/dsh-context-engineering'
 import { CONTEXT_SDK_VERSION } from '@morning-start/dsh-context-engineering/sdk'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -245,6 +245,48 @@ test('session endpoint exposes real usage, memory activity and per-session tool-
   assert.ok(payload.toolOutput.stats.processed >= 1)
   assert.equal(payload.provider.sessionScoped, true)
   assert.deepEqual(payload.provider.providers.map((provider) => provider.id), ['probe'])
+})
+
+test('session read model exposes estimated compression outcome fields', () => {
+  const host = createHost()
+  applyCore(host.ctx)
+  host.services.set('contextCompression', {
+    status: () => ({
+      algorithmId: 'goal-failure-constraint',
+      policy: { enabled: true },
+      config: {},
+      runs: [{
+        sessionId: 's1',
+        at: 10,
+        manual: false,
+        result: {
+          ok: true,
+          reason: 'compressed',
+          algorithm: 'goal-failure-constraint',
+          removedTokens: 400,
+          digestTokens: 100,
+          pressureBefore: 0.9,
+          pressureAfter: 0.45,
+          targetMet: false,
+          tailTokens: 160,
+        },
+      }],
+    }),
+  })
+  const snapshot = buildEngineeringSessionSnapshot(host.ctx, 's1')
+  assert.deepEqual(snapshot.compression.runs[0], {
+    at: 10,
+    manual: false,
+    ok: true,
+    reason: 'compressed',
+    algorithm: 'goal-failure-constraint',
+    removedTokens: 400,
+    digestTokens: 100,
+    pressureBefore: 0.9,
+    pressureAfter: 0.45,
+    targetMet: false,
+    tailTokens: 160,
+  })
 })
 
 test('settings write and conflict disable update row config/disabled through the loader', async () => {
