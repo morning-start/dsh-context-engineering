@@ -374,13 +374,24 @@ export async function codeRevision(run) {
   return fs.readFileSync(result.stdout, 'utf8').trim();
 }
 /** Caller must first obtain successful preflight. No implicit host start or profile creation. */
-export async function runCLI(context, args, { profile, patch, timeoutMs = 120000, label = 'headless', ...options } = {}) {
+export async function runCLI(context, args, { profile, patch, timeoutMs = 120000, label = 'headless', dshHome, cwd, ...options } = {}) {
   if (!context?.summary?.healthy || context.sandbox?.id !== 'suite-check') throw fail('preflight-required', 'successful real preflight required');
   const selected = profile ?? context.sandbox.profile;
-  if (!/^[a-zA-Z0-9_-]+$/.test(selected) || !fs.existsSync(path.join(context.sandbox.home, 'profiles', selected, 'package.json'))) throw fail('profile-missing', 'requested isolated profile does not exist');
+  const home = dshHome ? path.resolve(dshHome) : context.sandbox.home;
+  if (dshHome) {
+    assertWithin(context.run.directory, home, { allowRoot: true });
+    if (!fs.existsSync(home) || !fs.statSync(home).isDirectory()) throw fail('profile-missing', 'copied home does not exist inside the run');
+  }
+  if (!/^[a-zA-Z0-9_-]+$/.test(selected) || !fs.existsSync(path.join(home, 'profiles', selected, 'package.json'))) throw fail('profile-missing', 'requested isolated profile does not exist');
   if (patch) assertWithin(context.run.directory, patch);
+  const workDir = cwd ? path.resolve(cwd) : context.sandbox.workspace;
+  let insideWorkspace = false
+  let insideRun = false
+  try { assertWithin(context.sandbox.workspace, workDir, { allowRoot: true }); insideWorkspace = true } catch { /* checked below */ }
+  try { assertWithin(context.run.directory, workDir, { allowRoot: true }); insideRun = true } catch { /* checked below */ }
+  if (!insideWorkspace && !insideRun) throw fail('directory-boundary', 'CLI cwd must stay inside the sandbox workspace or this run');
   const launcherArgs = ['--expose-internals', context.host.cli, '--profile', selected, ...(patch ? ['--patch', patch] : []), ...args];
-  return runCommand(context.run, context.host.executable, launcherArgs, { ...options, label, timeoutMs, cwd: context.run.root, env: { ...options.env, ELECTRON_RUN_AS_NODE: '1', DSH_HOME: context.sandbox.home, MIGRATION_MOCK_KEY: DUMMY_KEY } });
+  return runCommand(context.run, context.host.executable, launcherArgs, { ...options, label, timeoutMs, cwd: workDir, env: { ...options.env, ELECTRON_RUN_AS_NODE: '1', DSH_HOME: home, MIGRATION_MOCK_KEY: DUMMY_KEY } });
 }
 
 export async function selfTest() {
