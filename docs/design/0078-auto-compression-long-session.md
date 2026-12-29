@@ -37,7 +37,7 @@
 
 读路径会把旧配置修到满足 `0 < retainRatio < targetRatio < triggerRatio < yieldRatio <= 1`。写接口先用读路径规范旧 policy，再应用新值；关系不合法时返回 400，不调用 `editRow`。用户在旧配置上保存任一压缩设置时，规范化后的 policy 会一并写回。
 
-`yieldRatio` 只有在宿主有可用的 compaction 服务时才生效。存在时，压力达到该比例返回 `yield-to-host-compaction` 并不写 session；不存在时不启用让路，继续走本插件压缩。手动 `context_compress_now` 继续跳过压力与冷却，但仍受 token 尾部、net-saving 与 checkpoint 边界约束。
+`yieldRatio` 只有在宿主有可用的 compaction 服务时才生效。存在时，压力达到该比例返回 `yield-to-host-compaction` 并不写 session；不存在时不启用让路，继续走本插件压缩。可用性按**发起本次 pre-step 的 agent scope** 检测：`payload.agent.ctx.get('compaction')` 上存在 `compactIfNeeded` 才算有，结果同时回写到 service 的 `hostCompaction` 只读状态；不只看根 context，也不假设默认组合一定有。手动 `context_compress_now` 继续跳过压力与冷却，但仍受 token 尾部、net-saving 与 checkpoint 边界约束。
 
 ## 3. 高水位交给宿主 compaction，HS 重新建树
 
@@ -47,7 +47,9 @@ DSH 0.3.0-rc.5 的 `dsh-compaction-basic` 已提供 token 保留尾部、单 che
 - 以 `host-compaction-seq:v1` 作为每会话 epoch 标记；新 epoch 清空 `hierarchical-summary:tree:v1` 并清空内存冷却。相同 seq 不重复清空。
 - 只清派生摘要树，不清 digest、bookmarks、claims 或 session 日志。host checkpoint 之后的摘要会重新建树，旧 checkpoint 之前的树节点不再重注入。
 
-因此长期摘要栈由宿主原生 compaction 收拢；本插件只负责 35%–80% 区间的增量压缩。没有宿主 compaction backend 的部署里，这个兜底不存在，旧 digest 的硬底仍保留，不能被宣称为已解决。
+因此，只要宿主组合里启用了 compaction，长期摘要栈就由宿主原生 compaction 收拢；本插件只负责 35%–80% 区间的增量压缩。没有宿主 compaction backend 的部署里，这个兜底不存在，旧 digest 的硬底仍保留，不能被宣称为已解决。
+
+**默认 DSH Web 组合就是后一种。** 实测 `@deepseek-ai/dsh-web-app` 以 `disabled: true` 禁用 `compaction-basic`，该组合下 overview 的 `details.compression.hostCompaction` 为 `false`，`yieldRatio` gate 不触发，本插件继续做中段压缩，旧 digest 摘要栈没有宿主收拢。只有启用原生 compaction 的 profile（例如 headless）才走已验证的交接路径。要让默认 Web 也具备兜底，需要在宿主侧决定是否启用 `compaction-basic`；本插件不替用户改 profile，也不重写摘要合并来代替它。
 
 ## 4. Bundle 配置面
 
@@ -71,7 +73,8 @@ DSH 0.3.0-rc.5 的 `dsh-compaction-basic` 已提供 token 保留尾部、单 che
 - 不完整移植旧 forge 自动策略（增长闸、硬顶、最小步数、每算法 autoTrigger、自动状态）。
 - 不实现插件自己的旧摘要合并/再压缩，不实现 M3-REQUEST、M6-FUTURE、稳定前缀或成本统计。
 - 若宿主自定义了本体 compaction 阈值，应把 `yieldRatio` 调到与之衔接；默认按 DSH 的 0.80。
+- 默认 DSH Web 不提供 `compaction-basic`，因此默认 Web 下的交接兜底不可用；这一点是按宿主组合的实际配置记录的限制，不是本插件可以选择关闭的能力。
 
 ## 验证
 
-确定性测试在 `context-compression`、`context-dsh-adapter` 和 `context-engineering` 的测试文件中；真实隔离宿主与浏览器验收记录见后续 verification / caption。真实模型摘要质量与成本收益不在本轮保证范围。
+确定性测试在 `context-compression`、`context-dsh-adapter` 和 `context-engineering` 的测试文件中；真实隔离宿主与浏览器验收记录见后续 verification / caption。已实测两条隔离路径：禁用 `compaction-basic` 的 headless profile 出现 token 尾部中段压缩与本插件 digest；启用 `compaction-basic` 的 headless profile 出现 `yield-to-host-compaction`、18 个原生 `compact-checkpoint` 且本插件 digest 为 0。默认 Web profile 的 `hostCompaction` 为 `false`，不是已验证的交接路径。真实模型摘要质量与成本收益不在本轮保证范围。

@@ -22,7 +22,7 @@ Context Engineering 的压缩域核心（host-independent）：只包含算法�
 - 区间经 `CompressionEngine` 摘要并校验后，通过 `session.append('user/message', digestMessage, { surfaceOp: { op: 'replace', startSeq, endSeq }, sourceEventSeqs })` 原位替换历史；digest 同时写入共享 Store；未注册策略时回退 `engine.compress()` 直连；
 - single-writer：`claimWriter()` / `releaseWriter()` 通过 `contextCore.writers` 占用压缩 writer；执行期 lease 在每次 attempt 在 owner claim 之外申请 `compression` lease，同 owner 并发 attempt 返回 `writer-busy`，`finally` 只结束 lease、不改动 claim；
 - 净省门槛：`droppedTokens = removedTokens - digestTokens` 必须 ≥ `max(minNetSavingTokens, ceil(windowTokens × minNetSavingRatio))`；冷却按会话记录在进程内，重启后清空；
-- 宿主 compaction：row 只在 `ctx.compaction.compactIfNeeded` 可用时打开 `yieldRatio` gate；达到阈值不写 session。新原生 `compact-checkpoint` 的 seq 作为每会话 epoch（`host-compaction-seq:v1`），变化时清空 `hierarchical-summary:tree:v1` 与内存冷却，相同 seq 幂等；长期摘要栈由宿主 compaction 收拢。
+- 宿主 compaction：每次 pre-step 按发起该步的 agent scope 检测 `compaction.compactIfNeeded`，可用时才打开 `yieldRatio` gate；达到阈值不写 session。默认 DSH Web 组合禁用 `compaction-basic`，该组合下 gate 不打开。新原生 `compact-checkpoint` 的 seq 作为每会话 epoch（`host-compaction-seq:v1`），变化时清空 `hierarchical-summary:tree:v1` 与内存冷却，相同 seq 幂等；启用宿主 compaction 的部署里长期摘要栈由它收拢。
 - 工具 `context_compress_now`（手动，跳过压力与冷却，仍走同一算法/校验/净省）通过 `tokenMeter` 读 usage，`context_restore` 读 bookmark / 共享 Store；`tools` 缺失时只是不注册工具，不影响 phase；
 - 算法拿到的 `keepRecent` 在自动路径默认置 0（尾部保护由 `retainRatio` 负责），因此自动路径要求算法覆盖整个被选中区间；`keepRecentTurns` / `tailProtectMessages` 已弃用，仅为旧配置解析兼容；
 - 策略失败会抛 `compression-failed:<reason>[:<message>]`，controller 从 trace 的 `strategy-error` 事件恢复旧 `reason` 语义；digest 超过窗口预算时返回 `over-budget`。
