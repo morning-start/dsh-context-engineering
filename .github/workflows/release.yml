@@ -1,0 +1,115 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.11.2
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          registry-url: https://registry.npmjs.org
+          cache: pnpm
+
+      - name: npm must be new enough for trusted publishing
+        run: |
+          npm install -g npm@latest
+          npm --version
+          node -e "const v=require('child_process').execSync('npm --version').toString().trim(); const [a,b]=v.split('.').map(Number); if (a<11||(a===11&&b<5)) { console.error('npm '+v+' cannot use trusted publishing; 11.5.1 or newer is required'); process.exit(1) }"
+
+      - name: The tag must match the bundle package version
+        run: |
+          version=$(node -p "require('./packages/context-engineering/package.json').version")
+          tag="${GITHUB_REF_NAME#v}"
+          if [ "$version" != "$tag" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match packages/context-engineering/package.json version $version"
+            exit 1
+          fi
+          echo "releasing $version"
+
+      - name: Install and build the workspace
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: Test and typecheck
+        run: |
+          pnpm test
+          pnpm typecheck
+
+      - name: The package must be installable
+        run: |
+          node -e "const m=require('./packages/context-engineering/package.json'); if(!m.dsh?.bundle?.patch) { console.error('no dsh.bundle.patch: dsh plugin add would refuse this'); process.exit(1) }"
+
+      - name: Pack
+        run: |
+          mkdir -p release-asset
+          pnpm --dir packages/context-engineering pack --pack-destination "$GITHUB_WORKSPACE/release-asset"
+          asset=$(node -p "require('./packages/context-engineering/package.json').name.replace(/^@[^/]+\\//, '')")
+          version=$(node -p "require('./packages/context-engineering/package.json').version")
+          tarball="$GITHUB_WORKSPACE/release-asset/${asset}-${version}.tgz"
+          test -f "$tarball"
+          cp "$tarball" "release-asset/${asset}.tgz"
+          echo "TARBALL=$tarball" >> "$GITHUB_ENV"
+          echo "ASSET=release-asset/${asset}.tgz" >> "$GITHUB_ENV"
+
+      - name: Publish to the registry
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if node -e "process.exit(require('./packages/context-engineering/package.json').private === true ? 0 : 1)"; then
+            echo "package.json is private: skipping npm publish"
+            echo "SKIPPED_PUBLISH=1" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          if [ -n "$NPM_TOKEN" ]; then
+            echo "publishing with the NPM_TOKEN secret"
+            export NODE_AUTH_TOKEN="$NPM_TOKEN"
+          else
+            echo "no NPM_TOKEN secret: publishing with OIDC trusted publishing"
+            if [ -f "${NPM_CONFIG_USERCONFIG:-$HOME/.npmrc}" ]; then
+              sed -i '/_authToken/d' "${NPM_CONFIG_USERCONFIG:-$HOME/.npmrc}"
+            fi
+          fi
+          set +e
+          npm publish "$TARBALL" --provenance --access public > /tmp/publish.log 2>&1
+          status=$?
+          set -e
+          cat /tmp/publish.log
+          if [ "$status" -eq 0 ]; then
+            echo "published @morning-start/dsh-context-engineering@$GITHUB_REF_NAME"
+            exit 0
+          fi
+          if grep -qi 'cannot publish over the previously published versions' /tmp/publish.log; then
+            echo "::error::this version is already in the registry. A published version cannot be overwritten: bump packages/context-engineering/package.json and push a NEW tag."
+          elif [ -n "$NPM_TOKEN" ]; then
+            echo "::error::publishing with the NPM_TOKEN secret failed; the token may be expired or lack publish rights for @morning-start/dsh-context-engineering."
+          else
+            echo "::error::the registry did not accept this job's OIDC identity. Configure a Trusted Publisher on npmjs.com for @morning-start/dsh-context-engineering, workflow filename release.yml."
+          fi
+          exit 1
+
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
+            && echo "release $GITHUB_REF_NAME already exists" \
+            || gh release create "$GITHUB_REF_NAME" "$ASSET" --title "$GITHUB_REF_NAME" --generate-notes

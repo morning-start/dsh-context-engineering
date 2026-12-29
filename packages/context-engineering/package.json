@@ -3,6 +3,11 @@
   "version": "0.1.0",
   "type": "module",
   "description": "Context enhancement, compression and memory for DeepSeek Harness: one bundle with independently toggleable internal plugins.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/morning-start/dsh-context-engineering.git",
+    "directory": "packages/context-engineering"
+  },
   "engines": {
     "dsh": "^0.3.0-rc.3"
   },
