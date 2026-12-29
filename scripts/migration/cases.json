@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "requirements": ["status", "budget", "responsibilities", "host", "compatibility", "ui", "future"],
+  "items": [
+    {"id":"M3-EVIDENCE","milestone":"M3","implementationStatus":"已实现","requirements":["status","host"],"cases":["tool-retrieve","tool-search-scope","memory-store-fallback","compression-store-fallback"]},
+    {"id":"M3-INJECTION","milestone":"M3","implementationStatus":"已实现","requirements":["budget"],"cases":["budget-final"]},
+    {"id":"M3-REQUEST","milestone":"M3","implementationStatus":"待决","requirements":["budget","future"],"cases":[],"openDecisions":["完整请求覆盖、计量与裁决语义"]},
+    {"id":"M4-COMPRESSION","milestone":"M4","implementationStatus":"已实现","requirements":["responsibilities","host","compatibility"],"cases":["compression-stage","compression-restore-resume","compression-missing","legacy-data"],"compatibilityResponsibilities":["surface/bookmarks/state 与净省门槛保留于 adapter"]},
+    {"id":"M4-MEMORY","milestone":"M4","implementationStatus":"已实现","requirements":["responsibilities","host"],"cases":["memory-extract-recall","memory-missing"],"compatibilityResponsibilities":["claim/reconcile/渲染保留域职责"]},
+    {"id":"M4-TOOL","milestone":"M4","implementationStatus":"已实现","requirements":["responsibilities","host","compatibility"],"cases":["tool-pointer","tool-retrieve","tool-search-scope","tool-fallback"],"compatibilityResponsibilities":["旧截断与 Context Mode 回退；非文本保留；retrieve 排除"]},
+    {"id":"M4-WRITER","milestone":"M4","implementationStatus":"部分实现","requirements":["responsibilities","compatibility"],"cases":["writer-conflict-busy-release"],"openDecisions":["remember/memory_mark 手动入口未纳管，语义需独立规格"]},
+    {"id":"M5-EXISTING","milestone":"M5","implementationStatus":"兼容保留","requirements":["responsibilities","future"],"cases":["existing-adapters"],"compatibilityResponsibilities":["已有 Context Mode 与 HTTP embedding/rerank"]},
+    {"id":"M5-NEW","milestone":"M5","implementationStatus":"未来扩展","requirements":["future"],"cases":[],"openDecisions":["新运行面/后端首期场景、scope、认证、生命周期"]},
+    {"id":"M6-CARDS","milestone":"M6","implementationStatus":"已实现","requirements":["ui"],"cases":["ui-session-empty","ui-1440-light","ui-1440-dark","ui-390-light","ui-390-dark"]},
+    {"id":"M6-FUTURE","milestone":"M6","implementationStatus":"未来扩展","requirements":["future"],"cases":[],"openDecisions":["成本来源/比较基线、稳定前缀、反馈消费者"]},
+    {"id":"M2-PUBLISH","milestone":"M2","implementationStatus":"待决","requirements":["future"],"cases":[],"openDecisions":["npm 发布暂停，不在本轮授权"]}
+  ],
+  "wiring": [
+    {"path":"packages/context-suite/cordis.patch.yml","contains":["id: dsh-context-core","id: dsh-context-compression","id: dsh-context-memory","id: dsh-context-provider","id: dsh-context-tool-output","id: dsh-context-suite"]},
+    {"path":"packages/context-core/src/index.ts","contains":["registry.register(createContextRetrieveTool(core.context))","registry.register(createContextSearchTool(core.context))","ctx.on('agent/pre-step'"]},
+    {"path":"packages/context-tool-output/src/index.ts","contains":["registerStrategy(createToolOutputContextStrategy"]},
+    {"path":"packages/context-memory/src/service.ts","contains":["registerStrategy(createMemoryExtractStrategy","registerStrategy(createMemoryRecallStrategy"]},
+    {"path":"packages/context-compression/src/service.ts","contains":["registerStrategy(createCompressionDigestStrategy"]},
+    {"path":"packages/context-suite/client.js","contains":["budget","pipeline"]}
+  ],
+  "cases": [
+    {"id":"budget-final","kind":"test"},
+    {"id":"writer-conflict-busy-release","kind":"test"},
+    {"id":"tool-fallback","kind":"test"},
+    {"id":"legacy-data","kind":"test"},
+    {"id":"existing-adapters","kind":"test"},
+    {"id":"tool-pointer","kind":"host","scope":"session"},
+    {"id":"tool-retrieve","kind":"host","scope":"session"},
+    {"id":"tool-search-scope","kind":"host","scope":"session"},
+    {"id":"memory-extract-recall","kind":"host","scope":"project"},
+    {"id":"memory-store-fallback","kind":"host","scope":"project"},
+    {"id":"memory-missing","kind":"host","scope":"project"},
+    {"id":"compression-stage","kind":"host","scope":"session"},
+    {"id":"compression-restore-resume","kind":"host","scope":"session"},
+    {"id":"compression-store-fallback","kind":"host","scope":"session"},
+    {"id":"compression-missing","kind":"host","scope":"session"},
+    {"id":"ui-session-empty","kind":"ui","scope":"session"},
+    {"id":"ui-1440-light","kind":"ui","scope":"session"},
+    {"id":"ui-1440-dark","kind":"ui","scope":"session"},
+    {"id":"ui-390-light","kind":"ui","scope":"session"},
+    {"id":"ui-390-dark","kind":"ui","scope":"session"}
+  ]
+}

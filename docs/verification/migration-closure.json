@@ -1,0 +1,218 @@
+{
+  "schemaVersion": 1,
+  "status": "partial",
+  "budgetScope": "final injections only; not full model request; estimates are not real usage",
+  "modelMode": "mock",
+  "items": [
+    {
+      "id": "M3-EVIDENCE",
+      "milestone": "M3",
+      "implementationStatus": "已实现",
+      "requirements": [
+        "status",
+        "host"
+      ],
+      "cases": [
+        "tool-retrieve",
+        "tool-search-scope",
+        "memory-store-fallback",
+        "compression-store-fallback"
+      ],
+      "acceptanceStatus": "未验证",
+      "evidence": [],
+      "nextStep": "执行全部映射验收场景"
+    },
+    {
+      "id": "M3-INJECTION",
+      "milestone": "M3",
+      "implementationStatus": "已实现",
+      "requirements": [
+        "budget"
+      ],
+      "cases": [
+        "budget-final"
+      ],
+      "acceptanceStatus": "未验证",
+      "evidence": [],
+      "nextStep": "执行全部映射验收场景"
+    },
+    {
+      "id": "M3-REQUEST",
+      "milestone": "M3",
+      "implementationStatus": "待决",
+      "requirements": [
+        "budget",
+        "future"
+      ],
+      "cases": [],
+      "openDecisions": [
+        "完整请求覆盖、计量与裁决语义"
+      ],
+      "acceptanceStatus": "未验证",
+      "evidence": [],
+      "nextStep": "保留待决/未来边界，不纳入本次完成"
+    },
+    {
+      "id": "M4-COMPRESSION",
+      "milestone": "M4",
+      "implementationStatus": "已实现",
+      "requirements": [
+        "responsibilities",
+        "host",
+        "compatibility"
+      ],
+      "cases": [
+        "compression-stage",
+        "compression-restore-resume",
+        "compression-missing",
+        "legacy-data"
+      ],
+      "compatibilityResponsibilities": [
+        "surface/bookmarks/state 与净省门槛保留于 adapter"
+      ],
+      "acceptanceStatus": "未验证",
+      "evidence": [],
+      "nextStep": "执行全部映射验收场景"
+    },
+    {
+      "id": "M4-MEMORY",
+      "milestone": "M4",
+      "implementationStatus": "已实现",
+      "requirements": [
+        "responsibilities",
+        "host"
+      ],
+      "cases": [
+        "memory-extract-recall",
+        "memory-missing"
+      ],
+      "compatibilityResponsibilities": [
+        "claim/reconcile/渲染保留域职责"
+      ],
+      "acceptanceStatus": "未验证",
+      "evidence": [],
+      "nextStep": "执行全部映射验收场景"
+    },
+    {
+      "id": "M4-TOOL",
+      "milestone": "M4",
+      "implementationStatus": "已实现",
+      "requirements": [
+        "responsibilities",
+        "host",
+        "compatibility"
+      ],
+      "cases": [
+        "tool-pointer",
+        "tool-retrieve",
+        "tool-search-scope",
+        "tool-fallback"
+      ],
+      "compatibilityResponsibilities": [
+        "旧截断与 Context Mode 回退；非文本保留；retrieve 排除"
+      ],
+      "acceptanceStatus": "未验证",
+      "evidence": [],
+      "nextStep": "执行全部映射验收场景"
+    },
+    {
+      "id": "M4-WRITER",
+      "milestone": "M4",
+      "implementationStatus": "部分实现",
+      "requirements": [
+        "responsibilities",
+        "compatibility"
+      ],
+      "cases": [
+        "writer-conflict-busy-release"
+      ],
+      "openDecisions": [
+        "remember/memory_mark 手动入口未纳管，语义需独立规格"
+      ],
+      "acceptanceStatus": "未验证",
+      "evidence": [],
+      "nextStep": "执行全部映射验收场景"
+    },
+    {
+      "id": "M5-EXISTING",
+      "milestone": "M5",
+      "implementationStatus": "兼容保留",
+      "requirements": [
+        "responsibilities",
+        "future"
+      ],
+      "cases": [
+        "existing-adapters"
+      ],
+      "compatibilityResponsibilities": [
+        "已有 Context Mode 与 HTTP embedding/rerank"
+      ],
+      "acceptanceStatus": "未验证",
+      "evidence": [],
+      "nextStep": "执行全部映射验收场景"
+    },
+    {
+      "id": "M5-NEW",
+      "milestone": "M5",
+      "implementationStatus": "未来扩展",
+      "requirements": [
+        "future"
+      ],
+      "cases": [],
+      "openDecisions": [
+        "新运行面/后端首期场景、scope、认证、生命周期"
+      ],
+      "acceptanceStatus": "未验证",
+      "evidence": [],
+      "nextStep": "保留待决/未来边界，不纳入本次完成"
+    },
+    {
+      "id": "M6-CARDS",
+      "milestone": "M6",
+      "implementationStatus": "已实现",
+      "requirements": [
+        "ui"
+      ],
+      "cases": [
+        "ui-session-empty",
+        "ui-1440-light",
+        "ui-1440-dark",
+        "ui-390-light",
+        "ui-390-dark"
+      ],
+      "acceptanceStatus": "未验证",
+      "evidence": [],
+      "nextStep": "执行全部映射验收场景"
+    },
+    {
+      "id": "M6-FUTURE",
+      "milestone": "M6",
+      "implementationStatus": "未来扩展",
+      "requirements": [
+        "future"
+      ],
+      "cases": [],
+      "openDecisions": [
+        "成本来源/比较基线、稳定前缀、反馈消费者"
+      ],
+      "acceptanceStatus": "未验证",
+      "evidence": [],
+      "nextStep": "保留待决/未来边界，不纳入本次完成"
+    },
+    {
+      "id": "M2-PUBLISH",
+      "milestone": "M2",
+      "implementationStatus": "待决",
+      "requirements": [
+        "future"
+      ],
+      "cases": [],
+      "openDecisions": [
+        "npm 发布暂停，不在本轮授权"
+      ],
+      "acceptanceStatus": "未验证",
+      "evidence": [],
+      "nextStep": "保留待决/未来边界，不纳入本次完成"
+    }
+  ]
+}
