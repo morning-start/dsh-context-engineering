@@ -422,3 +422,40 @@ test('plugin registers the tool-output context strategy when contextStore is ena
   assert.equal(service.config.contextStore.enabled, true)
   assert.equal(core.context.listStrategies('tool-output')[0].id, TOOL_OUTPUT_CONTEXT_STRATEGY_ID)
 })
+
+test('contextStore opt-out never calls the new pipeline and failures use legacy truncation', async () => {
+  let calls = 0
+  const contextPipeline = { run: async () => { calls += 1; throw new Error('Store unavailable') } }
+  const text = 'x'.repeat(500)
+  const disabled = createToolOutputService({ contextPipeline, config: { contextStore: { enabled: false, minChars: 10 }, truncate: { maxChars: 10, mode: 'tail' } } })
+  const legacy = await disabled.process({ toolName: 'read', text })
+  assert.equal(calls, 0)
+  assert.match(legacy.text, /truncated/)
+  const enabled = createToolOutputService({ contextPipeline, config: { contextStore: { enabled: true, minChars: 10 }, truncate: { maxChars: 10, mode: 'tail' } } })
+  const fallback = await enabled.process({ toolName: 'read', text })
+  assert.equal(calls, 1)
+  assert.equal(fallback.text, legacy.text)
+  assert.equal(fallback.changed, true)
+  assert.doesNotMatch(fallback.text, /context-store/)
+})
+
+test('Store pointers preserve interleaved non-text blocks and retrieved originals never loop', async () => {
+  const core = createContextCore()
+  core.context.registerStrategy(createToolOutputContextStrategy({ minChars: 20, previewChars: 8 }))
+  const service = createToolOutputService({ contextPipeline: core.context, config: { contextStore: { enabled: true, minChars: 20, previewChars: 8, maxInlineTokens: 100 }, truncate: { enabled: false } } })
+  const hook = createToolPostExecuteHook({ service })
+  const image = { type: 'image', data: 'image-data', mimeType: 'image/png' }
+  const audio = { type: 'audio', data: 'audio-data' }
+  const text = 'raw original '.repeat(50)
+  const content = [image, { type: 'text', text }, audio]
+  const decision = { kind: 'accept', content }
+  const out = await hook({ name: 'read', callId: 'mixed', agent: { id: 'mixed-session' } }, { content }, async () => decision)
+  assert.equal(out.content[0], image)
+  assert.equal(out.content[2], audio)
+  assert.match(out.content[1].text, /context_retrieve/)
+  const traceCount = core.context.traces().length
+  const retrieved = await hook({ name: 'context_retrieve', agent: { id: 'mixed-session' } }, { content }, async () => decision)
+  assert.equal(retrieved, decision)
+  assert.equal(core.context.traces().length, traceCount)
+  assert.equal(retrieved.content[1].text, text)
+})

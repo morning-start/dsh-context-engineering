@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { createContextCore } from '@morning-start/dsh-context-core'
 import {
   apply,
@@ -1229,4 +1230,53 @@ test('goal-failure-constraint keeps the goal, failure line and recent user messa
   assert.match(result.digest, /\[seq 2 · failure\] Error: ENOENT not found/)
   assert.match(result.digest, /\[seq 3 · user\] Please keep the change small\./)
   assert.doesNotMatch(result.digest, /Unrelated chatter/)
+})
+
+test('legacy state and bookmarks are readable without shared Store data and keep session scope', async () => {
+  const dir = mkdtempSync(join(fileURLToPath(new URL('../../../tmp/', import.meta.url)), 'b1-legacy-compression-'))
+  try {
+    const stateFile = join(dir, 'state.json')
+    const bookmarkFile = join(dir, 'bookmarks.json')
+    const tree = [{ id: 'old-tree', level: 2, text: 'legacy hierarchy', covers: { startSeq: 1, endSeq: 7 }, children: [] }]
+    writeFileSync(stateFile, JSON.stringify({ version: 1, sessions: { legacy: { [HIERARCHY_TREE_STATE_KEY]: tree } } }))
+    writeFileSync(bookmarkFile, JSON.stringify({ version: 1, sessions: { legacy: { 7: { seq: 7, role: 'tool', text: 'legacy full original', bookmark: 'p7.t', capturedAt: 1 } } } }))
+    const core = createContextCore()
+    const service = createCompressionService({ core, stateStore: new FileCompressionStateStore(stateFile), bookmarkStore: new FileCompressionBookmarkStore(bookmarkFile), registerPhase: false, config: { algorithmId: 'hierarchical-summary', policy: { enabled: false } } })
+    try {
+      assert.deepEqual(new FileCompressionStateStore(stateFile).load('legacy', HIERARCHY_TREE_STATE_KEY), tree)
+      assert.equal(service.hierarchyInjections('legacy').length, 1)
+      assert.match(service.hierarchyInjections('legacy')[0].text, /legacy hierarchy/)
+      assert.equal((await service.restoreOriginal('legacy', 7)).text, 'legacy full original')
+      assert.equal(await core.context.retrieve(compressionBookmarkContextId('legacy', 7)), undefined)
+      assert.equal(await service.restoreOriginal('other-session', 7), null)
+      assert.equal(await service.restoreOriginal('legacy', 999), null)
+      assert.deepEqual(await createRestoreTool(service).execute({ seq: 7 }, { agent: { id: 'other-session', session: {} } }), { ok: false, reason: 'not-found', seq: 7 })
+      assert.deepEqual(service.hierarchyInjections('other-session'), [])
+    } finally { service.dispose() }
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('apply and planning exceptions release attempt leases and preserve pre-existing ownership', async () => {
+  for (const failure of ['apply', 'plan']) {
+    const core = createContextCore()
+    const service = createCompressionService({ core, config: { policy: { enabled: true, triggerRatio: 0.1, cooldownMs: 0, targetRatio: 0.5 }, minNetSavingTokens: 0, minNetSavingRatio: 0, keepRecentTurns: 1 } })
+    try {
+      assert.equal(core.writers.acquire('compression', COMPRESSION_OWNER, { sessionId: 'failure' }).ok, true)
+      const { session } = fakeSession()
+      if (failure === 'apply') session.append = () => { throw new Error('append failed') }
+      else Object.defineProperty(session, 'surface', { get() { throw new Error('snapshot failed') } })
+      const input = { sessionId: 'failure', session, usage: { promptTokens: 9000, windowTokens: 10000 } }
+      {
+        const outcome = await service.autoCompressSession(input)
+        assert.equal(outcome.ok, false)
+        assert.equal(outcome.reason, failure === 'apply' ? 'apply-failed' : 'plan:surface-read-failed')
+      }
+      assert.equal(core.writers.leasesSnapshot().length, 0)
+      assert.equal(core.writers.hasOwner('compression', COMPRESSION_OWNER), true)
+      const retry = await service.autoCompressSession({ ...input, session: fakeSession().session })
+      assert.equal(retry.ok, true)
+      assert.equal(core.writers.leasesSnapshot().length, 0)
+      assert.equal(core.writers.hasOwner('compression', COMPRESSION_OWNER), true)
+    } finally { service.dispose() }
+  }
 })

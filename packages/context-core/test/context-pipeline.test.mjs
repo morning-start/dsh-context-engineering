@@ -177,3 +177,50 @@ test('strategy-specific settings override stage settings for that strategy only'
   assert.equal(result.changed, true)
   assert.equal(result.items[0].content, 'specific')
 })
+
+test('strategy failure preserves the original and later strategies still commit', async () => {
+  const pipeline = createContextPipeline({ store: new InMemoryContextStore() })
+  pipeline.registerStrategy({ ...pointerStrategy(), id: 'broken', order: 0, plan: async () => { throw new Error('strategy unavailable') } })
+  const failed = await pipeline.run({ stage: 'tool-output', item: original })
+  assert.equal(failed.reason, 'strategy-failed')
+  assert.equal(failed.changed, false)
+  assert.deepEqual(failed.items, [original])
+  assert.equal(failed.trace.decision, 'fallback')
+  assert.ok(failed.trace.events.some((event) => event.type === 'strategy-error' && /strategy unavailable/.test(event.message)))
+  assert.equal((await pipeline.retrieve(original.id)).content, original.content)
+  pipeline.registerStrategy(pointerStrategy())
+  const recovered = await pipeline.run({ stage: 'tool-output', item: original })
+  assert.equal(recovered.reason, 'committed')
+  assert.equal(recovered.items[0].kind, 'pointer')
+  assert.deepEqual(recovered.trace.strategyIds, ['broken', 'pointer'])
+})
+
+test('Store write failures fall back before strategy execution or derived commit', async () => {
+  for (const failedKind of ['tool-output', 'pointer']) {
+    const backing = new InMemoryContextStore()
+    let plans = 0
+    const pipeline = createContextPipeline({ store: {
+      put(item) { if (item.kind === failedKind) throw new Error(`cannot write ${failedKind}`); backing.put(item) },
+      get: (id) => backing.get(id),
+      list: (query) => backing.list(query),
+    } })
+    const strategy = pointerStrategy()
+    pipeline.registerStrategy({ ...strategy, plan(input) { plans += 1; return strategy.plan(input) } })
+    const result = await pipeline.run({ stage: 'tool-output', item: original })
+    assert.equal(result.reason, 'store-failed')
+    assert.equal(result.changed, false)
+    assert.deepEqual(result.items, [original])
+    assert.equal(result.trace.decision, 'fallback')
+    assert.equal(result.trace.outputTokens, original.tokens)
+    assert.ok(result.trace.events.some((event) => event.type === 'fallback' && /cannot write/.test(event.message)))
+    assert.equal(plans, failedKind === 'tool-output' ? 0 : 1)
+    assert.equal(await pipeline.retrieve(`${original.id}:pointer`), undefined)
+    assert.equal((await pipeline.retrieve(original.id))?.content, failedKind === 'pointer' ? original.content : undefined)
+  }
+})
+
+test('retrieve handles failed Store reads without exposing content to another session', async () => {
+  const pipeline = createContextPipeline({ store: { put() {}, get() { throw new Error('offline') } } })
+  assert.equal(await pipeline.retrieve(original.id), undefined)
+  assert.deepEqual(await createContextRetrieveTool(pipeline).execute({ id: original.id }, { agent: { id: 'session-2' } }), { ok: false, reason: 'not-found' })
+})

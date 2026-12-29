@@ -501,3 +501,26 @@ test('core remembers the last real usage for each session', async () => {
   assert.equal(typeof record.at, 'number')
   assert.equal(core.lastUsage('other'), null)
 })
+
+test('final quota snapshot discards earlier reservations and is isolated per session', async () => {
+  const core = createContextCore({ config: { injectionBudgetTokens: 100, injectionQuotas: { memory: 30 } } })
+  core.registerPhase({ id: 'early', order: 10, run: () => ({ injections: [
+    makeInjection({ slot: 'shared', kind: 'dsh-context-memory', text: 'early', tokens: 20, priority: 1 }),
+  ] }) })
+  core.registerPhase({ id: 'late', order: 20, run: () => ({ injections: [
+    makeInjection({ slot: 'shared', kind: 'dsh-context-memory', text: 'winner', tokens: 25, priority: 20 }),
+    makeInjection({ slot: 'overflow', kind: 'dsh-context-memory', text: 'drop', tokens: 10, priority: 10 }),
+  ] }) })
+  const report = await core.runPhases({ sessionId: 'quota-final', session: null, payload: null, claimed: null, decisionMessages: [], query: '', usage: null })
+  assert.deepEqual(report.injections.map((item) => item.message.content[0].text), ['winner'])
+  assert.equal(report.tokensEstimate, 25)
+  assert.equal(report.budget.usedTokens, 25)
+  assert.equal(report.budget.remainingTokens, 75)
+  assert.deepEqual(report.budget.bySource, { late: 25 })
+  assert.deepEqual(report.budget.byCategory, { memory: 25 })
+  assert.equal(report.budget.quotas.memory, 30)
+  assert.ok(report.dropped.some((item) => item.slot === 'overflow' && item.reason === 'quota'))
+  assert.ok(report.dropped.some((item) => item.slot === 'shared' && item.reason === 'duplicate-slot'))
+  assert.deepEqual(core.lastBudget('quota-final').budget, report.budget)
+  assert.equal(core.lastBudget('unrelated'), null)
+})
