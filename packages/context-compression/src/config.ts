@@ -18,7 +18,9 @@ export interface CompressionServiceConfig {
   readonly algorithmSettings: Readonly<Record<string, unknown>>
   /** Per-algorithm settings overrides keyed by algorithm id and field key. */
   readonly algorithmSettingsById: Readonly<Record<string, Readonly<Record<string, unknown>>>>
+  /** @deprecated Accepted for compatibility; automatic range selection uses policy.retainRatio instead. */
   readonly keepRecentTurns: number
+  /** @deprecated Accepted for compatibility; automatic range selection uses policy.retainRatio instead. */
   readonly tailProtectMessages: number
   readonly minNetSavingTokens: number
   readonly minNetSavingRatio: number

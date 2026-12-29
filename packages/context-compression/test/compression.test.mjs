@@ -27,6 +27,7 @@ import {
   userConstraintFirstAlgorithm,
   windowDigestAlgorithm,
   toolOutputCompactAlgorithm,
+  validateCompressionPolicyInput,
 } from '../dist/index.js'
 
 const messages = Array.from({ length: 8 }, (_, index) => ({
@@ -538,8 +539,48 @@ test('policy: disabled / no usage / below trigger / cooldown / triggered', () =>
   assert.equal(evaluateCompressionPolicy({ usage, policy: DEFAULT_COMPRESSION_POLICY, lastCompressedAt: 1000, now: 2000 }).reason, 'cooldown')
   const hit = evaluateCompressionPolicy({ usage, policy: DEFAULT_COMPRESSION_POLICY, lastCompressedAt: 1000, now: 61_001 })
   assert.equal(hit.compress, true)
-  assert.equal(hit.targetTokens, 5000)
+  assert.equal(hit.targetTokens, 3000)
   assert.equal(readCompressionPolicy({ triggerRatio: 9, targetRatio: 'x' }).triggerRatio, DEFAULT_COMPRESSION_POLICY.triggerRatio)
+})
+
+test('policy: legal defaults, normalized relations and host-compaction handoff', () => {
+  assert.equal(DEFAULT_COMPRESSION_POLICY.targetRatio, 0.3)
+  assert.equal(DEFAULT_COMPRESSION_POLICY.retainRatio, 0.16)
+  assert.equal(DEFAULT_COMPRESSION_POLICY.yieldRatio, 0.8)
+  assert.ok(DEFAULT_COMPRESSION_POLICY.retainRatio < DEFAULT_COMPRESSION_POLICY.targetRatio)
+  assert.ok(DEFAULT_COMPRESSION_POLICY.targetRatio < DEFAULT_COMPRESSION_POLICY.triggerRatio)
+  assert.ok(DEFAULT_COMPRESSION_POLICY.triggerRatio < DEFAULT_COMPRESSION_POLICY.yieldRatio)
+
+  const normalized = readCompressionPolicy({
+    triggerRatio: 0.35,
+    targetRatio: 0.5,
+    retainRatio: 0.4,
+    yieldRatio: 0.2,
+  })
+  assert.ok(normalized.retainRatio > 0 && normalized.retainRatio < normalized.targetRatio)
+  assert.ok(normalized.targetRatio < normalized.triggerRatio)
+  assert.ok(normalized.yieldRatio > normalized.triggerRatio)
+
+  assert.deepEqual(validateCompressionPolicyInput({}), [])
+  assert.ok(validateCompressionPolicyInput({ triggerRatio: 0.35, targetRatio: 0.5 }).some((issue) => issue.path === 'targetRatio'))
+  assert.ok(validateCompressionPolicyInput({ triggerRatio: 0.35, targetRatio: 0.3, retainRatio: 0.4 }).some((issue) => issue.path === 'retainRatio'))
+  assert.ok(validateCompressionPolicyInput({ triggerRatio: 0.35, yieldRatio: 0.2 }).some((issue) => issue.path === 'yieldRatio'))
+  assert.deepEqual(validateCompressionPolicyInput({
+    triggerRatio: 0.35,
+    targetRatio: 0.3,
+    retainRatio: 0.16,
+    yieldRatio: 0.8,
+  }), [])
+
+  const high = { promptTokens: 9000, windowTokens: 10000 }
+  assert.equal(
+    evaluateCompressionPolicy({ usage: high, policy: DEFAULT_COMPRESSION_POLICY, now: 0, hostCompaction: false }).reason,
+    'triggered',
+  )
+  assert.equal(
+    evaluateCompressionPolicy({ usage: high, policy: DEFAULT_COMPRESSION_POLICY, now: 0, hostCompaction: true }).reason,
+    'yield-to-host-compaction',
+  )
 })
 
 test('registry validates, rejects duplicate ids, selects preferred or first', () => {

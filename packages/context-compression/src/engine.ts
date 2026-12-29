@@ -33,6 +33,7 @@ export interface CompressionPlanInput {
   readonly messages: CompressionRequest['messages']
   readonly usage: UsageSnapshot | null
   readonly lastCompressedAt?: number | null
+  readonly hostCompaction?: boolean
   readonly algorithmId?: string | null
   readonly settings?: CompressionRequest['settings']
 }
@@ -82,12 +83,13 @@ export class CompressionEngine {
     return { ok: true, algorithm: algorithm.id, result: outcome.result }
   }
 
-  evaluatePolicy(input: { usage: UsageSnapshot | null; lastCompressedAt?: number | null }): PolicyDecision {
+  evaluatePolicy(input: { usage: UsageSnapshot | null; lastCompressedAt?: number | null; hostCompaction?: boolean }): PolicyDecision {
     return evaluateCompressionPolicy({
       usage: input.usage,
       policy: this.policy,
       lastCompressedAt: input.lastCompressedAt ?? null,
       now: this.now(),
+      ...(input.hostCompaction !== undefined ? { hostCompaction: input.hostCompaction } : {}),
     })
   }
 
