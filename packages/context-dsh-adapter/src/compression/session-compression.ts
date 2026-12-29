@@ -27,6 +27,8 @@ export interface SessionCompressionInput {
   readonly sessionId: string
   readonly session: unknown
   readonly usage: UsageSnapshot
+  /** Per-step host capability, for example read from the initiating agent's scope. */
+  readonly hostCompaction?: boolean
 }
 
 export interface SessionCompressionOutcome {
@@ -342,7 +344,7 @@ export function createSessionCompressionController(options: SessionCompressionCo
         policy: config.policy,
         lastCompressedAt: lastCompressedAt.get(input.sessionId) ?? null,
         now: now(),
-        hostCompaction,
+        hostCompaction: input.hostCompaction !== undefined ? input.hostCompaction : hostCompaction,
       })
       if (!decision.compress) {
         return record(input.sessionId, false, failure(decision.reason, {

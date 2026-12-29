@@ -146,6 +146,7 @@ export function createCompressionService(options: CreateCompressionServiceOption
     usePipeline,
     ...(options.hostCompaction === true ? { hostCompaction: true } : {}),
   })
+  let observedHostCompaction = options.hostCompaction === true
 
   const syncHostCompactionEpoch = (sessionId: string, session: unknown): void => {
     if (sessionId === '') return
@@ -174,7 +175,10 @@ export function createCompressionService(options: CreateCompressionServiceOption
     compressSession: (input) => controller.compressNow(input),
     autoCompressSession: (input) => {
       syncHostCompactionEpoch(input.sessionId, input.session)
-      return controller.auto(input)
+      return controller.auto({
+        ...input,
+        hostCompaction: input.hostCompaction !== undefined ? input.hostCompaction : observedHostCompaction,
+      })
     },
     recentRuns: () => controller.recentRuns(),
     restoreBookmark: (sessionId, seq) => bookmarkStore.restore(sessionId, seq),
@@ -208,7 +212,7 @@ export function createCompressionService(options: CreateCompressionServiceOption
       algorithmId: config.algorithmId,
       algorithms: registry.summaries(),
       policy: config.policy,
-      hostCompaction: options.hostCompaction === true,
+      hostCompaction: observedHostCompaction,
       config,
       writers: core.writers.snapshot().filter((claim) => claim.kind === 'compression'),
       runs: controller.recentRuns(),
@@ -228,6 +232,9 @@ export function createCompressionService(options: CreateCompressionServiceOption
       id: COMPRESSION_PHASE_ID,
       order: 10,
       async run(context) {
+        const payloadHostCompaction = hostCompactionFromPayload(context.payload)
+        const hostCompaction = payloadHostCompaction !== null ? payloadHostCompaction : options.hostCompaction === true
+        observedHostCompaction = hostCompaction
         if (context.session !== null && context.session !== undefined) {
           syncHostCompactionEpoch(context.sessionId, context.session)
         }
@@ -236,7 +243,12 @@ export function createCompressionService(options: CreateCompressionServiceOption
           if (config.debug) log(`[dsh-context-compression] skip session=${context.sessionId}: usage/session unavailable`)
           return {}
         }
-        const outcome = await controller.auto({ sessionId: context.sessionId, session: context.session, usage: context.usage })
+        const outcome = await controller.auto({
+          sessionId: context.sessionId,
+          session: context.session,
+          usage: context.usage,
+          hostCompaction,
+        })
         if (config.debug) {
           log(
             `[dsh-context-compression] auto session=${context.sessionId} usage=${context.usage.promptTokens}/${context.usage.windowTokens} result=${JSON.stringify(outcome)}`,
@@ -270,6 +282,23 @@ export function createCompressionService(options: CreateCompressionServiceOption
     } catch {
       /* ignore */
     }
+  }
+}
+
+function hostCompactionFromPayload(payload: unknown): boolean | null {
+  if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) return null
+  const agent = (payload as Record<string, unknown>)['agent']
+  if (agent === null || typeof agent !== 'object' || Array.isArray(agent)) return null
+  const agentCtx = (agent as Record<string, unknown>)['ctx']
+  if (agentCtx === null || typeof agentCtx !== 'object' || Array.isArray(agentCtx)) return null
+  const get = (agentCtx as Record<string, unknown>)['get']
+  if (typeof get !== 'function') return null
+  try {
+    const service = (get as (name: string) => unknown).call(agentCtx, 'compaction')
+    if (service === null || service === undefined || typeof service !== 'object') return false
+    return typeof (service as Record<string, unknown>)['compactIfNeeded'] === 'function'
+  } catch {
+    return null
   }
 }
 

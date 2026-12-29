@@ -467,6 +467,47 @@ test('automatic compression yields to a live host compaction only at the high wa
   }
 })
 
+test('the compression phase reads compaction availability from the initiating agent scope', async () => {
+  const config = {
+    policy: { enabled: true, triggerRatio: 0.1, targetRatio: 0.05, retainRatio: 0.03, cooldownMs: 0, yieldRatio: 0.8 },
+    minNetSavingTokens: 0,
+    minNetSavingRatio: 0,
+  }
+  const core = createContextCore()
+  const service = createCompressionService({ core, config, now: () => 1000 })
+  try {
+    const withCompaction = {
+      get: (name) => (name === 'compaction' ? { compactIfNeeded: () => null } : undefined),
+    }
+    const first = fakeSession()
+    await core.applyPreStep({
+      sessionId: 'agent-scope-host',
+      session: first.session,
+      decisionMessages: [],
+      usage: { promptTokens: 9000, windowTokens: 10000 },
+      payload: { agent: { id: 'agent-scope-host', ctx: withCompaction } },
+    })
+    assert.equal(first.appends.length, 0)
+    assert.equal(service.recentRuns().at(-1)?.result.reason, 'yield-to-host-compaction')
+    assert.equal(service.status().hostCompaction, true)
+
+    const withoutCompaction = { get: () => undefined }
+    const second = fakeSession()
+    await core.applyPreStep({
+      sessionId: 'agent-scope-plain',
+      session: second.session,
+      decisionMessages: [],
+      usage: { promptTokens: 9000, windowTokens: 10000 },
+      payload: { agent: { id: 'agent-scope-plain', ctx: withoutCompaction } },
+    })
+    assert.equal(second.appends.length, 1)
+    assert.equal(service.recentRuns().at(-1)?.result.reason, 'compressed')
+    assert.equal(service.status().hostCompaction, false)
+  } finally {
+    service.dispose()
+  }
+})
+
 test('a new host compaction epoch clears the hierarchy tree and resets cooldown', async () => {
   const stateStore = new InMemoryCompressionStateStore()
   const tree = [{ id: 'old-tree', level: 2, text: 'legacy hierarchy', covers: { startSeq: 0, endSeq: 1 }, children: [] }]
