@@ -13,7 +13,7 @@ Forge 源：`dsh-context-forge/algorithms/compression-self-governing-context.mjs
 - tool span：一个 tool/result 事件；
 - skill state：由 skill 注入事件识别。
 
-Suite 的 `CompressionRequest.messages` 只有 `seq/role/text`，所以本轮用 message-level 适配：
+Engineering 的 `CompressionRequest.messages` 只有 `seq/role/text`，所以本轮用 message-level 适配：
 
 - turn：由 `role==='user'` 的消息起始，累积直到下一条 user；
 - tool span：`isToolMessage(message)`；
@@ -53,7 +53,7 @@ settings 预设有 `foldOldTurns=true`、`maskOldTools=true`、`pruneDuplicates=
 - `user`：最近两条 user（跳过 goal）；
 - `decision`：最近两条 assistant 的 `quoteLineOf` 前缀。
 
-kept tool 对象（action=keep）按新→旧用 `keyLinesForMessage` 取关键行（错误/退出码/摘要/头尾），最多 `maxLinesPerTool` 行。所有项逐项装入 token 预算，超出记入 `dropped`；`budgetTokens` 为 suite 显式 setting（forge 由引擎传 budget）。
+kept tool 对象（action=keep）按新→旧用 `keyLinesForMessage` 取关键行（错误/退出码/摘要/头尾），最多 `maxLinesPerTool` 行。所有项逐项装入 token 预算，超出记入 `dropped`；`budgetTokens` 为 bundle 显式 setting（forge 由引擎传 budget）。
 
 bookmark 候选顺序与 forge 一致：maskedTools（含 prune，新→旧）→ keptToolObjects（新→旧）→ foldedAssistants（新→旧）；`rcBookmarksWithinBudget` 去重并按 `maxBookmarks`/预算截断，按 seq 排序输出 `[bookmarks] p<seq>.<kind>=<seq> ...`。
 
@@ -89,7 +89,7 @@ digest 头：
 
 - `packages/context-compression/src/algorithms.ts`：`SGC_SCHEMA`、`sgcSnapshot`、`sgcPlan`、`selfGoverningContextAlgorithm`、built-in 注册。
 - `packages/context-compression/test/compression.test.mjs`：两条 SGC 算法单测 + 一条 SGC session 持久化/restore 测试 + built-in id 列表。
-- `packages/context-suite/client.js`：SGC 中文卡与 7 个 setting 标签。
+- `packages/context-engineering/client.js`：SGC 中文卡与 7 个 setting 标签。
 - 文档：本文件、migration-status、README。
 
 ## 7. 验证

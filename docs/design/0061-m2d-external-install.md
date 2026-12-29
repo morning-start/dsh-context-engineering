@@ -65,7 +65,7 @@ git remote -v        # 无输出
 2. 添加 SDK 的 release workflow（例如 `.github/workflows/release.yml`），并在 `sdk/context-sdk/package.json` 补 `repository`；
 3. 登录 npm（网页授权 / 2FA）；
 4. 执行 `npm-publish` 的 `first-release`：本地发 0.1.0 + 配 Trusted Publisher；
-5. 另做 `@morning-start/dsh-context-suite` 的 bundle 发布策略：当前内部依赖仍是 `private` + `workspace:^`，不能直接把 bundle 发到 npm。
+5. 另做 `@morning-start/dsh-context-engineering` 的 bundle 发布策略：当前内部依赖仍是 `private` + `workspace:^`，不能直接把 bundle 发到 npm。
 
 ## 4. 结论
 

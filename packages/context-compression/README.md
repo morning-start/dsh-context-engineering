@@ -1,6 +1,6 @@
 # @morning-start/dsh-context-compression
 
-Context Suite 的 row 2，提供 `contextCompression` 服务：
+Context Engineering 的 row 2，提供 `contextCompression` 服务：
 
 - `CompressionAlgorithmRegistry`：校验 + 去重 + 选择（优先指定 id，否则第一个注册的）
 - `CompressionPolicy`：`enabled` / `triggerRatio`（默认 0.35）/ `cooldownMs`（默认 60000）/ `targetRatio`（默认 0.5）

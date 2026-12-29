@@ -3,7 +3,7 @@
 - 日期：2026-12-27
 - 状态：已实现、单测与沙盒 UI 验证通过
 - 触发：继续迁移 lighten 会话级工具管线；本轮先迁 Context Mode `tools/pre-execute` 的整文件大读取拒绝，属于会话工具管线的一个切片。
-- 关系：suite 已有 Context Mode `tools/post-execute` 大输出索引拦截；本轮补 `tools/pre-execute` read deny 与设置项。lighten 的 prompt journal / SessionStart / compaction 重注入 / 工具管线的其余 session hooks 仍未迁。
+- 关系：bundle 已有 Context Mode `tools/post-execute` 大输出索引拦截；本轮补 `tools/pre-execute` read deny 与设置项。lighten 的 prompt journal / SessionStart / compaction 重注入 / 工具管线的其余 session hooks 仍未迁。
 
 ## 1. 行为（对齐 lighten `preExecute`）
 
@@ -26,7 +26,7 @@
 
 `ToolOutputConfig.contextMode` 增加 `readDenyBytes`（readToolOutputConfig 默认 16384；输入 int clamp 到 1024–1,048,576，低于 1024 用默认）。
 
-- suite `CONFIG_PATCHES` 新增 `toolOutput.contextReadDenyBytes`（row=dsh-context-tool-output；min 1024/max 1,048,576/integer；apply 到 `contextMode.readDenyBytes`）。
+- bundle `CONFIG_PATCHES` 新增 `toolOutput.contextReadDenyBytes`（row=dsh-context-tool-output；min 1024/max 1,048,576/integer；apply 到 `contextMode.readDenyBytes`）。
 - client.js：中英 `contextReadDenyBytes` 标签；设置页 Context Mode 数字设置新增一项，默认显示 16384，保存后写 config。
 - 只有 `contextMode.enabled === true` 才注册 `tools/pre-execute` listener；不依赖 `hook.enabled`（后者控制 post-execute/output hook）。
 - 监听器通过既有 effect 注册/释放（与 post-execute 相同模式）。
@@ -37,8 +37,8 @@
 - `packages/context-tool-output/src/service.ts`：contextMode.readDenyBytes 默认/schema reading。
 - `packages/context-tool-output/src/index.ts`：import/注册 `tools/pre-execute` hook。
 - `packages/context-tool-output/test/tool-output.test.mjs`：read deny 单测（大/小文件、相对/绝对路径、ranged read、非 read、无 agent、字符串 args、下游已 deny、missing 文件）；插件注册测试断言 pre-execute listener。
-- `packages/context-suite/src/index.ts`：CONFIG_PATCHES contextReadDenyBytes。
-- `packages/context-suite/client.js`：中英标签 + NumberSetting。
+- `packages/context-engineering/src/index.ts`：CONFIG_PATCHES contextReadDenyBytes。
+- `packages/context-engineering/client.js`：中英标签 + NumberSetting。
 - 文档：本文件、README、migration-status。
 
 ## 4. 验证

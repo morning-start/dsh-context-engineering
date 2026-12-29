@@ -2,7 +2,7 @@
   "name": "@morning-start/dsh-context-strategy-example",
   "version": "0.1.0",
   "private": true,
-  "description": "Example community context strategy package for the Context Suite loader.",
+  "description": "Example community context strategy package for the Context Engineering loader.",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",

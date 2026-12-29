@@ -1,6 +1,6 @@
 # @morning-start/dsh-context-core
 
-Context Suite 的 row 1，提供 `contextCore` 服务：
+Context Engineering 的 row 1，提供 `contextCore` 服务：
 
 - 注入契约：`Injection` / `makeInjection` / `mergeInjections` / `applyInjections`
     - 合并规则与旧 context-forge 一致：priority 降序（稳定）→ slot 去重 → 共享预算截断（整条丢弃，不切半条）

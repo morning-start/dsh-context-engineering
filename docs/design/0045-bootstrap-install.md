@@ -3,7 +3,7 @@
 - 日期：2026-12-27
 - 状态：已实现并通过单测
 - 触发：补 [0039](0039-bootstrap-status-retry.md) 后 bootstrap 安装授权问答的替代方案（无 userQuestions，改为 needs-install 状态下显式按钮）。
-- 关系：SetupResult/BootstrapProgress 增 structured install command；BootstrapService.install；suite API + Provider 详情按钮。无 schema/算法变更。
+- 关系：SetupResult/BootstrapProgress 增 structured install command；BootstrapService.install；bundle API + Provider 详情按钮。无 schema/算法变更。
 
 ## 1. Install command 数据
 
@@ -31,12 +31,12 @@
 ## 3. ProviderService/API/UI
 
 - `ProviderService.installBootstrap(providerId, root)`（无 bootstrap resolved undefined）。
-- `POST /context-suite/api/providers/bootstrap/install?providerId=&root=`：
+- `POST /context-engineering/api/providers/bootstrap/install?providerId=&root=`：
   - 参数缺失 400；service 不可用 503；
   - progress undefined → 404 bootstrap-unsupported；
   - 200 `{ok:true,progress}`；同步等待安装+setup（可能长）。
 - Provider 详情 bootstrap row：
-  - state=`needs-install` 且 row.install 存在 → 显示「安装依赖后重试 / Install dependency and retry」按钮 (`data-suite-bootstrap-install=true`)；
+  - state=`needs-install` 且 row.install 存在 → 显示「安装依赖后重试 / Install dependency and retry」按钮 (`data-engineering-bootstrap-install=true`)；
   - POST install API，busy=`bootstrap-install:<root>`，之后 load；
   - 原有 retry 按钮在 needs-install 也仍显示（手动安装后可重试）。
 
@@ -44,8 +44,8 @@
 
 - `packages/context-provider/src/bootstrap.ts`：install field、codegraph/sidegraph install commands、BootstrapProgress.install、ProviderBootstrap.install。
 - `packages/context-provider/src/service.ts`：installBootstrap。
-- `packages/context-suite/src/index.ts`：POST install route + handler。
-- `packages/context-suite/client.js`：bootstrapInstall label + needs-install install 按钮。
+- `packages/context-engineering/src/index.ts`：POST install route + handler。
+- `packages/context-engineering/client.js`：bootstrapInstall label + needs-install install 按钮。
 - `packages/context-provider/test/provider.test.mjs`：install 流程单测（codegraph 缺命令→needs-install 带 install→install() 执行 npm→marker→ready）。
 - 文档：本文件、README、migration-status。
 

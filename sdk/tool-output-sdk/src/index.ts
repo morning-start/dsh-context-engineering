@@ -1,7 +1,7 @@
 /**
  * @morning-start/dsh-context-tool-output-sdk
  *
- * Contract for tool-output interceptors. The suite runtime owns the hook,
+ * Contract for tool-output interceptors. The bundle runtime owns the hook,
  * registration, ordering and truncation configuration; an interceptor only
  * transforms one tool result at a time.
  */

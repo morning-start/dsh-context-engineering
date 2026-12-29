@@ -3,7 +3,7 @@
 - 日期：2026-12-27
 - 状态：已实现并通过单测
 - 触发：继续迁移 memory 写侧生命周期；承接 [0018](0018-tvr-evidence-injection.md) 后 migration-status 中的 reconcile/consolidate。
-- 关系：在 [0017](0017-hybrid-importance-links.md) 提供的 Claim importance/links 基础上，把 forge 的确定性写侧对账迁入 suite；本轮不改 recall、默认算法或 UI。
+- 关系：在 [0017](0017-hybrid-importance-links.md) 提供的 Claim importance/links 基础上，把 forge 的确定性写侧对账迁入 bundle；本轮不改 recall、默认算法或 UI。
 
 ## 1. 缺口
 

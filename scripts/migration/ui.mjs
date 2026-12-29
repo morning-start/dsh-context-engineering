@@ -1,4 +1,4 @@
-// Real browser acceptance against the isolated suite-check host. No production or desktop GUI is touched.
+// Real browser acceptance against the isolated engineering-check host. No production or desktop GUI is touched.
 import fs from 'node:fs'
 import path from 'node:path'
 import assert from 'node:assert/strict'
@@ -99,7 +99,7 @@ function uiYaml(storagePath, scopeId) {
 }
 
 function parseHostUrl(text) {
-  const matches = [...text.matchAll(/dsh web: (http:\/\/127\.0\.0\.1:3101\/\?token=[^\s]+)/g)]
+  const matches = [...text.matchAll(/dsh web: (http:\/\/127\.0\.0\.1:3100\/\?token=[^\s]+)/g)]
   if (!matches.length) return null
   const url = matches.at(-1)[1]
   return { url, token: new URL(url).searchParams.get('token') }
@@ -130,7 +130,7 @@ async function login(cookieState) {
 async function apiJson(cookieState, resource) {
   const response = await sandboxFetch(cookieState.sb, resource, { headers: { cookie: cookieState.cookie }, timeoutMs: 8000 })
   const text = await response.text()
-  if (!response.ok) throw new Error(`suite API ${resource} failed (${response.status}): ${text.slice(0, 200)}`)
+  if (!response.ok) throw new Error(`bundle API ${resource} failed (${response.status}): ${text.slice(0, 200)}`)
   return JSON.parse(text)
 }
 
@@ -287,11 +287,11 @@ async function sendPrompt(cdp, text) {
 
 async function snapshotUi(cdp, cookieState, sessionId, width, height) {
   const dom = await cdp.evaluate(`(() => {
-    const cards = Object.fromEntries(Array.from(document.querySelectorAll('[data-suite-card]')).map(el => [el.getAttribute('data-suite-card'), el.innerText]));
+    const cards = Object.fromEntries(Array.from(document.querySelectorAll('[data-engineering-card]')).map(el => [el.getAttribute('data-engineering-card'), el.innerText]));
     const root = document.querySelector('.cs-ui-root');
     const rootRect = root ? root.getBoundingClientRect() : null;
-    const budget = document.querySelector('[data-suite-card="budget"]');
-    const pipeline = document.querySelector('[data-suite-card="pipeline"]');
+    const budget = document.querySelector('[data-engineering-card="budget"]');
+    const pipeline = document.querySelector('[data-engineering-card="pipeline"]');
     const budgetRect = budget ? budget.getBoundingClientRect() : null;
     const pipelineRect = pipeline ? pipeline.getBoundingClientRect() : null;
     return {
@@ -309,17 +309,17 @@ async function snapshotUi(cdp, cookieState, sessionId, width, height) {
       },
       rootWidth: rootRect ? rootRect.width : null, budgetWidth: budgetRect ? budgetRect.width : null,
       pipelineWidth: pipelineRect ? pipelineRect.width : null,
-      hasSuiteView: Boolean(root),
+      hasEngineeringView: Boolean(root),
     };
   })()`)
-  const session = await apiJson(cookieState, `/context-suite/api/session?sessionId=${encodeURIComponent(sessionId)}`)
+  const session = await apiJson(cookieState, `/context-engineering/api/session?sessionId=${encodeURIComponent(sessionId)}`)
   return { dom, api: session, width, height }
 }
 
 async function main() {
   const runInput = arg('--run')
-  if (!runInput) throw new Error('usage: node scripts/migration/ui.mjs --sandbox suite-check --run tmp/migration-closure/<run-id>')
-  const sandboxName = arg('--sandbox') ?? 'suite-check'
+  if (!runInput) throw new Error('usage: node scripts/migration/ui.mjs --sandbox engineering-check --run tmp/migration-closure/<run-id>')
+  const sandboxName = arg('--sandbox') ?? 'engineering-check'
   const run = openRun(runInput)
   const ctx = await preflight({ sandbox: sandboxName, run })
   ctx.sandbox = readSandbox(sandboxName, run.root)
@@ -362,7 +362,7 @@ async function main() {
     const hostLabel = `ui-web-host-${randomUUID().slice(0, 8)}`
     hostChild = spawnOwned(run, ctx.host.executable, [
       '--expose-internals', ctx.host.cli, '--profile', ctx.sandbox.profile,
-      '--patch', overlay, '--no-open', '--port', '3101',
+      '--patch', overlay, '--no-open', '--port', '3100',
     ], {
       label: hostLabel, cwd: ctx.sandbox.workspace,
       env: { DSH_HOME: ctx.sandbox.home, ELECTRON_RUN_AS_NODE: '1', MIGRATION_MOCK_KEY: DUMMY_KEY },
@@ -396,13 +396,13 @@ async function main() {
     cdp = await connectCdp(port)
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
     await cdp.send('Page.navigate', { url: hostUrl.url })
-    await cdp.waitFor('suite page boot', () => cdp.evaluate(`document.readyState === 'complete' && Boolean(document.querySelector('button[aria-label="新建会话"]'))`), 30000)
+    await cdp.waitFor('bundle page boot', () => cdp.evaluate(`document.readyState === 'complete' && Boolean(document.querySelector('button[aria-label="新建会话"]'))`), 30000)
     await cdp.waitFor('session rows', () => cdp.evaluate(`Boolean(document.querySelector('[data-row-key^="session:"]'))`), 30000)
     await setTheme(cdp, '浅色')
 
     await openSession(cdp, workspaceId, targetSessionId)
     await clickContextTab(cdp)
-    const before = await apiJson(cookieState, `/context-suite/api/session?sessionId=${encodeURIComponent(targetSessionId)}`)
+    const before = await apiJson(cookieState, `/context-engineering/api/session?sessionId=${encodeURIComponent(targetSessionId)}`)
     assert.equal(before.budget, null, 'fresh web host should not inherit another process budget')
     await clickConversationTab(cdp)
     await sendPrompt(cdp, `UI_CONTEXT_PROBE 请核对 src/app.ts 的迁移验收 MIGRATION_MEMORY_SOURCE_${run.runId}`)
@@ -410,7 +410,7 @@ async function main() {
     let uiApproved = false
     for (let attempt = 0; attempt < 200; attempt += 1) {
       await sleep(150)
-      after = await apiJson(cookieState, `/context-suite/api/session?sessionId=${encodeURIComponent(targetSessionId)}`)
+      after = await apiJson(cookieState, `/context-engineering/api/session?sessionId=${encodeURIComponent(targetSessionId)}`)
       if (after.budget && after.budget.usedTokens > 0 && after.pipeline?.global === true && after.pipeline.traces.length > 0) { uiApproved = true; break }
       if (after.budget && after.budget.usedTokens >= 0 && after.pipeline?.traces?.length > 0) uiApproved = true
       if (await cdp.evaluate(`document.body.innerText.includes('UI_MOCK_CONTEXT_FINAL')`) && after.budget) { uiApproved = true; break }
@@ -429,7 +429,7 @@ async function main() {
     assert.ok(dataSnapshot.dom.budgetText?.includes(String(dataSnapshot.api.budget.remainingTokens)), 'budget DOM does not match API remaining')
     assert.ok(dataSnapshot.dom.pipelineText?.includes('全局统计'), 'pipeline card does not label global scope')
     assert.ok(dataSnapshot.dom.pipelineText?.includes(String(dataSnapshot.api.pipeline.traces.length)))
-    assert.ok(dataSnapshot.dom.hasSuiteView)
+    assert.ok(dataSnapshot.dom.hasEngineeringView)
     assert.ok(dataSnapshot.dom.rootWidth > 0)
     writeEvidence(run, 'ui/data-session.json', dataSnapshot)
 
@@ -445,12 +445,12 @@ async function main() {
     await cdp.clickExpression(`Array.from(document.querySelectorAll('button')).find(b => b.getAttribute('aria-label') === '新建会话')`)
     await sleep(900)
     const blank = await cdp.evaluate(`(() => ({
-      hasSuiteView: Boolean(document.querySelector('.cs-ui-root')),
-      hasCard: Boolean(document.querySelector('[data-suite-card]')),
+      hasEngineeringView: Boolean(document.querySelector('.cs-ui-root')),
+      hasCard: Boolean(document.querySelector('[data-engineering-card]')),
       oldMarker: document.body.innerText.includes('注入预算') && document.body.innerText.includes('最近一次 pre-step 注入预算'),
       tabs: Array.from(document.querySelectorAll('button[role="tab"]')).map(b => b.innerText.trim()),
     }))()`)
-    assert.equal(blank.hasSuiteView, false, 'blank session leaked Context view')
+    assert.equal(blank.hasEngineeringView, false, 'blank session leaked Context view')
     assert.equal(blank.hasCard, false, 'blank session leaked cards')
     writeEvidence(run, 'ui/blank-session.json', blank)
     const sessionEmptyEvidence = ['ui/data-session.json', 'ui/empty-session.json', 'ui/blank-session.json']
@@ -462,7 +462,7 @@ async function main() {
     sessionEmptyEvidence.push('ui/session-empty-summary.json')
     emitCase(ctx, {
       caseId: 'ui-session-empty', kind: 'ui', scope: 'session', status: '通过',
-      command: `dedicated Chrome/CDP against suite-check / session ${targetSessionId} and ${emptySessionId}`,
+      command: `dedicated Chrome/CDP against engineering-check / session ${targetSessionId} and ${emptySessionId}`,
       expected: 'Context 卡读取当前会话最新预算；切换空会话显示真实空态；全局 trace 标为全局；新空白会话不泄漏旧卡片',
       actual: {
         targetSessionId, emptySessionId, beforeBudgetNull: before.budget === null,
@@ -512,7 +512,7 @@ async function main() {
         const evidencePaths = [shotRel, `ui/${tag}-dom.json`]
         const result = {
           caseId, kind: 'ui', scope: 'session', status: '通过',
-          command: `dedicated Chrome/CDP ${width}x${width === 390 ? 900 : 1000} ${theme} on suite-check`,
+          command: `dedicated Chrome/CDP ${width}x${width === 390 ? 900 : 1000} ${theme} on engineering-check`,
           expected: 'Context 卡片可读且 DOM 与 API 预算一致；全局 trace 标示；实际浅/深主题生效；无横向溢出与未捕获异常',
           actual: {
             width, height: width === 390 ? 900 : 1000, themeSource: snap.dom.themeSource,
@@ -554,7 +554,7 @@ async function main() {
       const kind = caseId === 'ui-session-empty' ? 'session-switch' : 'viewport-theme'
       emitCase(ctx, {
         caseId, kind: 'ui', scope: 'session', status: '失败',
-        command: `dedicated Chrome/CDP ${caseId} on suite-check`,
+        command: `dedicated Chrome/CDP ${caseId} on engineering-check`,
         expected: '真实浏览器验收通过且提供截图、DOM 与 API 证据',
         actual: { error: String(error?.stack ?? error) },
         operations: [{ name: `ui:${kind}`, executed: true, status: 'failed' }],

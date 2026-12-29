@@ -2,7 +2,7 @@
   "name": "@morning-start/dsh-context-memory-sdk",
   "version": "0.1.0",
   "private": true,
-  "description": "Memory extraction/recall contract SDK for dsh-context-suite: Claim shape, store port, extractor and recaller contracts. No host, no engine, no built-in algorithm.",
+  "description": "Memory extraction/recall contract SDK for dsh-context-engineering: Claim shape, store port, extractor and recaller contracts. No host, no engine, no built-in algorithm.",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",

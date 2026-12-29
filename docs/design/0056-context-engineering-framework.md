@@ -26,7 +26,7 @@ context-compression        压缩策略与实现
 context-memory             claim memory + 证据层
 context-tool-output        工具输出策略与实现
 context-runtime            运行面：DSH hooks、MCP server、CLI、proxy adapter
-context-suite              当前 DSH adapter、UI、bundle
+context-engineering              当前 DSH adapter、UI、bundle
 ```
 
 `context-runtime` 不在第一里程碑实现；先让核心与 DSH adapter 解耦。MCP server、CLI、proxy 是后续运行面，不是 `context-core` 的前置依赖。
@@ -59,7 +59,7 @@ context-suite              当前 DSH adapter、UI、bundle
 |---|---|
 | 没有统一上下文模型 | `context-core` 只有 phase/injection；压缩是 messages→digest，记忆是 Claim，工具输出是 text→text |
 | 没有全局预算 | 核心只有 `injectionBudgetTokens`；压缩按 usage 触发；工具输出按字节截断 |
-| 没有共享 Store | claims、bookmarks、compression state 各自 JSON 持久化；工具输出没有 suite 级原文存储 |
+| 没有共享 Store | claims、bookmarks、compression state 各自 JSON 持久化；工具输出没有 bundle 级原文存储 |
 | 策略不可组合 | 四类生命周期各自运行，缺少统一的 `plan → core commit` 模型 |
 | 社区接入未成形 | 四个 SDK 全为 `private`；内置算法静态注册；没有策略包 manifest/loader/示例/conformance |
 | 运行面单一 | 只有 DSH 插件；MCP 目前只是 client，不是 server；没有 CLI/proxy |
@@ -252,7 +252,7 @@ M5 首期运行面/后端尚未选定。现有 Context Mode 与 HTTP embedding/r
 
 ### M6 · 观测、缓存与反馈（M6a、M6b 部分完成，2026-12-28）
 
-M6a 增加 `core.lastBudget(sessionId)`，并在 suite 的 overview/session read model 中暴露 `budgetConfig`、最近策略 trace 摘要与会话预算快照，见 [0072-m6a-observability.md](0072-m6a-observability.md)。M6b 在会话 `Context` tab 增加 `budget` 与 `pipeline` 两张卡（zh/en 文案），见 [0073-m6b-ui-observability.md](0073-m6b-ui-observability.md)；2026-12-29 已在隔离宿主通过真实浏览器 1440/390×浅/深、会话切换/空态与全局 trace 标示验收，见 [migration-closure.md](../verification/migration-closure.md)。token 节省/成本统计、稳定前缀与反馈闭环仍未实现或定义。
+M6a 增加 `core.lastBudget(sessionId)`，并在 bundle 的 overview/session read model 中暴露 `budgetConfig`、最近策略 trace 摘要与会话预算快照，见 [0072-m6a-observability.md](0072-m6a-observability.md)。M6b 在会话 `Context` tab 增加 `budget` 与 `pipeline` 两张卡（zh/en 文案），见 [0073-m6b-ui-observability.md](0073-m6b-ui-observability.md)；2026-12-29 已在隔离宿主通过真实浏览器 1440/390×浅/深、会话切换/空态与全局 trace 标示验收，见 [migration-closure.md](../verification/migration-closure.md)。token 节省/成本统计、稳定前缀与反馈闭环仍未实现或定义。
 
 范围：
 

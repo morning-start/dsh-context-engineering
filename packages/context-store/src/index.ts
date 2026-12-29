@@ -20,9 +20,9 @@ function defaultHome(): string {
     : join(homedir(), '.dsh')
 }
 
-/** Default suite path: `<DSH_HOME>/context-suite/context-store`. */
+/** Default bundle path: `<DSH_HOME>/context-engineering/context-store`. */
 export function defaultContextStorePath(): string {
-  return join(defaultHome(), 'context-suite', 'context-store')
+  return join(defaultHome(), 'context-engineering', 'context-store')
 }
 
 function checkedItem(item: ContextItem): ContextItem {

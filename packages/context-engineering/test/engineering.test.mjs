@@ -5,7 +5,7 @@ import { apply as applyCompression } from '@morning-start/dsh-context-compressio
 import { apply as applyMemory } from '@morning-start/dsh-context-memory'
 import { apply as applyProvider } from '@morning-start/dsh-context-provider'
 import { apply as applyToolOutput } from '@morning-start/dsh-context-tool-output'
-import { apply as applySuite, CONTEXT_SUITE_SERVICE, createSuiteStatusHandler, SUITE_API_PATH } from '../dist/index.js'
+import { apply as applyEngineering, CONTEXT_ENGINEERING_SERVICE, createEngineeringStatusHandler, ENGINEERING_API_PATH } from '../dist/index.js'
 
 function createHost() {
   const services = new Map()
@@ -21,20 +21,20 @@ function createHost() {
   }
 }
 
-test('all six rows load and the suite reports a complete, healthy set', () => {
+test('all six rows load and the bundle reports a complete, healthy set', () => {
   const host = createHost()
   applyCore(host.ctx, { injectionBudgetTokens: 300 })
   applyCompression(host.ctx, {})
   applyMemory(host.ctx, { persist: false })
   applyProvider(host.ctx, {})
   applyToolOutput(host.ctx, {})
-  applySuite(host.ctx)
+  applyEngineering(host.ctx)
 
-  for (const service of ['contextCore', 'contextCompression', 'contextMemory', 'contextProvider', 'contextToolOutput', 'contextSuite']) {
+  for (const service of ['contextCore', 'contextCompression', 'contextMemory', 'contextProvider', 'contextToolOutput', 'contextEngineering']) {
     assert.ok(host.services.get(service), `${service} should be provided`)
   }
-  const suite = host.services.get(CONTEXT_SUITE_SERVICE)
-  const status = suite.status([])
+  const bundle = host.services.get(CONTEXT_ENGINEERING_SERVICE)
+  const status = bundle.status([])
   assert.equal(status.ok, true)
   assert.deepEqual(status.missing, [])
   assert.deepEqual(
@@ -50,12 +50,12 @@ test('all six rows load and the suite reports a complete, healthy set', () => {
   assert.deepEqual(status.writers, [])
 })
 
-test('suite reports competing plugins and a missing optional row is not fatal', () => {
+test('bundle reports competing plugins and a missing optional row is not fatal', () => {
   const host = createHost()
   applyCore(host.ctx)
-  applySuite(host.ctx)
-  const suite = host.services.get(CONTEXT_SUITE_SERVICE)
-  const status = suite.status(['@morning-start/dsh-context-forge', 'dsh-headroom'])
+  applyEngineering(host.ctx)
+  const bundle = host.services.get(CONTEXT_ENGINEERING_SERVICE)
+  const status = bundle.status(['@morning-start/dsh-context-forge', 'dsh-headroom'])
   assert.equal(status.ok, true)
   assert.deepEqual(status.missing, [])
   assert.deepEqual(status.services.filter((entry) => !entry.present).map((entry) => entry.id), ['compression', 'memory', 'provider', 'tool-output'])
@@ -66,7 +66,7 @@ test('memory recall flows end to end through the unified pre-step pipeline', asy
   const host = createHost()
   applyCore(host.ctx)
   applyMemory(host.ctx, { persist: false })
-  applySuite(host.ctx)
+  applyEngineering(host.ctx)
   const memory = host.services.get('contextMemory')
   memory.remember({ text: '必须用 pnpm 跑测试', kind: 'rule', pinned: true })
   const payload = {
@@ -80,22 +80,22 @@ test('memory recall flows end to end through the unified pre-step pipeline', asy
   assert.equal(typeof out.messages[1].id, 'string')
   assert.notEqual(out.messages[1].id, '')
 
-  const suite = host.services.get(CONTEXT_SUITE_SERVICE)
-  assert.equal(suite.status([]).ok, true)
+  const bundle = host.services.get(CONTEXT_ENGINEERING_SERVICE)
+  assert.equal(bundle.status([]).ok, true)
 })
 
 test('status handler returns the row summary, phases and details; non-GET is 405', async () => {
   const host = createHost()
   applyCore(host.ctx)
   applyMemory(host.ctx, { persist: false })
-  applySuite(host.ctx)
-  const handler = createSuiteStatusHandler(host.services.get(CONTEXT_SUITE_SERVICE), host.ctx)
+  applyEngineering(host.ctx)
+  const handler = createEngineeringStatusHandler(host.services.get(CONTEXT_ENGINEERING_SERVICE), host.ctx)
 
   const call = (method) => {
     const res = { statusCode: 0, headers: {}, body: '' }
     res.setHeader = (name, value) => { res.headers[name] = value }
     res.end = (body) => { res.body = body }
-    handler({ method, url: SUITE_API_PATH }, res)
+    handler({ method, url: ENGINEERING_API_PATH }, res)
     return res
   }
   const ok = call('GET')
@@ -108,13 +108,13 @@ test('status handler returns the row summary, phases and details; non-GET is 405
 
   const rejected = call('POST')
   assert.equal(rejected.statusCode, 405)
-  assert.equal(JSON.parse(rejected.body).error.code, 'suite/method-not-allowed')
+  assert.equal(JSON.parse(rejected.body).error.code, 'engineering/method-not-allowed')
 })
 
 test('status handler reads active plugins from the loader and reports conflicts', () => {
   const host = createHost()
   applyCore(host.ctx)
-  applySuite(host.ctx)
+  applyEngineering(host.ctx)
   host.services.set('loader', {
     entries: () => [
       { options: { id: 'old-headroom', name: '@acme/dsh-headroom' }, fiber: {} },
@@ -123,9 +123,9 @@ test('status handler reads active plugins from the loader and reports conflicts'
       { options: { id: 'not-running', name: 'dsh-gokifu-compact' } },
     ],
   })
-  const handler = createSuiteStatusHandler(host.services.get(CONTEXT_SUITE_SERVICE), host.ctx)
+  const handler = createEngineeringStatusHandler(host.services.get(CONTEXT_ENGINEERING_SERVICE), host.ctx)
   const res = { statusCode: 0, headers: {}, body: '', setHeader(name, value) { this.headers[name] = value }, end(body) { this.body = body } }
-  handler({ method: 'GET', url: SUITE_API_PATH }, res)
+  handler({ method: 'GET', url: ENGINEERING_API_PATH }, res)
   const payload = JSON.parse(res.body)
   assert.deepEqual(payload.activePlugins, ['@acme/dsh-headroom', 'dsh-context-forge'])
   assert.deepEqual(payload.conflicts.map((hit) => hit.known), ['dsh-headroom', 'dsh-context-forge'])
@@ -138,16 +138,16 @@ test('overview and session endpoints expose the unified read model', async () =>
   applyMemory(host.ctx, { persist: false })
   applyProvider(host.ctx, {})
   applyToolOutput(host.ctx, {})
-  applySuite(host.ctx)
+  applyEngineering(host.ctx)
   host.services.get('contextMemory').remember({ text: '必须使用 pnpm', kind: 'rule' })
-  const handler = createSuiteStatusHandler(host.services.get(CONTEXT_SUITE_SERVICE), host.ctx)
+  const handler = createEngineeringStatusHandler(host.services.get(CONTEXT_ENGINEERING_SERVICE), host.ctx)
   const call = async (method, url) => {
     const res = { statusCode: 0, headers: {}, body: '', setHeader(name, value) { this.headers[name] = value }, end(body) { this.body = body } }
     await handler({ method, url }, res)
     return { res, payload: JSON.parse(res.body) }
   }
 
-  const overview = await call('GET', `${SUITE_API_PATH}/overview`)
+  const overview = await call('GET', `${ENGINEERING_API_PATH}/overview`)
   assert.equal(overview.res.statusCode, 200)
   assert.equal(overview.payload.ok, true)
   assert.equal(overview.payload.features.length, 5)
@@ -158,7 +158,7 @@ test('overview and session endpoints expose the unified read model', async () =>
   assert.deepEqual(overview.payload.details.budgetConfig.injectionQuotas, {})
   assert.deepEqual(overview.payload.details.traces, [])
 
-  const session = await call('GET', `${SUITE_API_PATH}/session?sessionId=s-1`)
+  const session = await call('GET', `${ENGINEERING_API_PATH}/session?sessionId=s-1`)
   assert.equal(session.res.statusCode, 200)
   assert.equal(session.payload.sessionId, 's-1')
   assert.equal(session.payload.usage, null)
@@ -175,9 +175,9 @@ test('overview and session endpoints expose the unified read model', async () =>
   assert.equal(session.payload.pipeline.global, true)
   assert.deepEqual(session.payload.pipeline.traces, [])
 
-  const missingId = await call('GET', `${SUITE_API_PATH}/session`)
+  const missingId = await call('GET', `${ENGINEERING_API_PATH}/session`)
   assert.equal(missingId.res.statusCode, 400)
-  assert.equal(missingId.payload.error.code, 'suite/session-id-required')
+  assert.equal(missingId.payload.error.code, 'engineering/session-id-required')
 })
 
 test('session endpoint exposes real usage, memory activity and per-session tool-output stats', async () => {
@@ -190,7 +190,7 @@ test('session endpoint exposes real usage, memory activity and per-session tool-
     providers: [{ id: 'probe', title: 'Probe', scope: 'session', mcp: { transport: 'stdio', command: 'node' } }],
   })
   applyToolOutput(host.ctx, {})
-  applySuite(host.ctx)
+  applyEngineering(host.ctx)
   host.services.set('tokenMeter', { contextPressure: () => ({ pressureTokens: 120, contextWindow: 1000 }) })
   const core = host.services.get('contextCore')
   await core.applyPreStep({ agent: { id: 's1', session: {} }, messages: [] }, { kind: 'enter', messages: [] })
@@ -214,9 +214,9 @@ test('session endpoint exposes real usage, memory activity and per-session tool-
   })
   await host.services.get('contextProvider').startProvider('probe', { scope: 'session', sessionId: 's1' })
 
-  const handler = createSuiteStatusHandler(host.services.get(CONTEXT_SUITE_SERVICE), host.ctx)
+  const handler = createEngineeringStatusHandler(host.services.get(CONTEXT_ENGINEERING_SERVICE), host.ctx)
   const res = { statusCode: 0, headers: {}, body: '', setHeader(name, value) { this.headers[name] = value }, end(body) { this.body = body } }
-  await handler({ method: 'GET', url: `${SUITE_API_PATH}/session?sessionId=s1` }, res)
+  await handler({ method: 'GET', url: `${ENGINEERING_API_PATH}/session?sessionId=s1` }, res)
   const payload = JSON.parse(res.body)
   assert.equal(res.statusCode, 200)
   assert.equal(payload.usage.promptTokens, 120)
@@ -242,12 +242,12 @@ test('session endpoint exposes real usage, memory activity and per-session tool-
 test('settings write and conflict disable update row config/disabled through the loader', async () => {
   const host = createHost()
   applyCore(host.ctx)
-  applySuite(host.ctx)
+  applyEngineering(host.ctx)
   host.services.get('contextCore').context.registerStrategy({
-    id: 'suite-test-strategy',
+    id: 'engineering-test-strategy',
     version: 1,
     stage: 'tool-output',
-    title: 'Suite test strategy',
+    title: 'Engineering test strategy',
     deterministic: true,
     usesModel: false,
     settings: { fields: { replacement: { type: 'string', default: '[REDACTED]' } } },
@@ -333,14 +333,14 @@ test('settings write and conflict disable update row config/disabled through the
       return { application: 'applied' }
     },
   })
-  const handler = createSuiteStatusHandler(host.services.get(CONTEXT_SUITE_SERVICE), host.ctx)
+  const handler = createEngineeringStatusHandler(host.services.get(CONTEXT_ENGINEERING_SERVICE), host.ctx)
   const call = async (method, url) => {
     const res = { statusCode: 0, headers: {}, body: '', setHeader(name, value) { this.headers[name] = value }, end(body) { this.body = body } }
     await handler({ method, url }, res)
     return res
   }
 
-  const recall = await call('POST', `${SUITE_API_PATH}/settings?setting=memory.recall&value=false`)
+  const recall = await call('POST', `${ENGINEERING_API_PATH}/settings?setting=memory.recall&value=false`)
   assert.equal(recall.statusCode, 200)
   assert.equal(JSON.parse(recall.body).value, false)
   assert.deepEqual(updates[0], {
@@ -348,11 +348,11 @@ test('settings write and conflict disable update row config/disabled through the
     config: { recall: { limit: 7, enabled: false }, extractOnTurnEnd: true },
   })
 
-  const hook = await call('POST', `${SUITE_API_PATH}/settings?setting=toolOutput.hook&value=false`)
+  const hook = await call('POST', `${ENGINEERING_API_PATH}/settings?setting=toolOutput.hook&value=false`)
   assert.equal(hook.statusCode, 200)
   assert.deepEqual(updates[1], { entryId: 'dsh-context-tool-output', config: { hook: { enabled: false } } })
 
-  const recallLimit = await call('POST', `${SUITE_API_PATH}/config?setting=memory.recallLimit&value=12`)
+  const recallLimit = await call('POST', `${ENGINEERING_API_PATH}/config?setting=memory.recallLimit&value=12`)
   assert.equal(recallLimit.statusCode, 200)
   assert.equal(JSON.parse(recallLimit.body).value, 12)
   assert.deepEqual(updates[2], {
@@ -360,175 +360,175 @@ test('settings write and conflict disable update row config/disabled through the
     config: { recall: { limit: 12 }, extractOnTurnEnd: true },
   })
 
-  const maxChars = await call('POST', `${SUITE_API_PATH}/config?setting=toolOutput.maxChars&value=12345`)
+  const maxChars = await call('POST', `${ENGINEERING_API_PATH}/config?setting=toolOutput.maxChars&value=12345`)
   assert.equal(maxChars.statusCode, 200)
   assert.deepEqual(updates[3], { entryId: 'dsh-context-tool-output', config: { truncate: { maxChars: 12345 } } })
 
-  const idle = await call('POST', `${SUITE_API_PATH}/config?setting=provider.idleMs&value=45000`)
+  const idle = await call('POST', `${ENGINEERING_API_PATH}/config?setting=provider.idleMs&value=45000`)
   assert.equal(idle.statusCode, 200)
   assert.deepEqual(updates[4], { entryId: 'dsh-context-provider', config: { idleMs: 45000 } })
 
-  const badAlgorithm = await call('POST', `${SUITE_API_PATH}/config?setting=compression.algorithmId&value=not-real`)
+  const badAlgorithm = await call('POST', `${ENGINEERING_API_PATH}/config?setting=compression.algorithmId&value=not-real`)
   assert.equal(badAlgorithm.statusCode, 400)
-  assert.equal(JSON.parse(badAlgorithm.body).error.code, 'suite/invalid-value')
+  assert.equal(JSON.parse(badAlgorithm.body).error.code, 'engineering/invalid-value')
 
-  const algorithm = await call('POST', `${SUITE_API_PATH}/config?setting=compression.algorithmId&value=model-summary`)
+  const algorithm = await call('POST', `${ENGINEERING_API_PATH}/config?setting=compression.algorithmId&value=model-summary`)
   assert.equal(algorithm.statusCode, 200)
   assert.deepEqual(updates[5], { entryId: 'dsh-context-compression', config: { algorithmId: 'model-summary' } })
 
-  const scopeKey = await call('POST', `${SUITE_API_PATH}/config?setting=memory.scopeKey&value=project:p1`)
+  const scopeKey = await call('POST', `${ENGINEERING_API_PATH}/config?setting=memory.scopeKey&value=project:p1`)
   assert.equal(scopeKey.statusCode, 200)
   assert.deepEqual(updates[6], {
     entryId: 'dsh-context-memory',
     config: { recall: { limit: 7 }, extractOnTurnEnd: true, scopeKey: 'project:p1' },
   })
 
-  const badRecaller = await call('POST', `${SUITE_API_PATH}/config?setting=memory.recallerId&value=not-real`)
+  const badRecaller = await call('POST', `${ENGINEERING_API_PATH}/config?setting=memory.recallerId&value=not-real`)
   assert.equal(badRecaller.statusCode, 400)
-  assert.equal(JSON.parse(badRecaller.body).error.code, 'suite/invalid-value')
+  assert.equal(JSON.parse(badRecaller.body).error.code, 'engineering/invalid-value')
 
-  const recaller = await call('POST', `${SUITE_API_PATH}/config?setting=memory.recallerId&value=hybrid-recall`)
+  const recaller = await call('POST', `${ENGINEERING_API_PATH}/config?setting=memory.recallerId&value=hybrid-recall`)
   assert.equal(recaller.statusCode, 200)
   assert.deepEqual(updates[7], {
     entryId: 'dsh-context-memory',
     config: { recall: { limit: 7 }, extractOnTurnEnd: true, recallerId: 'hybrid-recall' },
   })
 
-  const resetRecaller = await call('POST', `${SUITE_API_PATH}/config?setting=memory.recallerId&value=`)
+  const resetRecaller = await call('POST', `${ENGINEERING_API_PATH}/config?setting=memory.recallerId&value=`)
   assert.equal(resetRecaller.statusCode, 200)
   assert.deepEqual(updates[8], {
     entryId: 'dsh-context-memory',
     config: { recall: { limit: 7 }, extractOnTurnEnd: true, recallerId: '' },
   })
 
-  const extractor = await call('POST', `${SUITE_API_PATH}/config?setting=memory.extractorId&value=user-constraint-extractive`)
+  const extractor = await call('POST', `${ENGINEERING_API_PATH}/config?setting=memory.extractorId&value=user-constraint-extractive`)
   assert.equal(extractor.statusCode, 200)
   assert.deepEqual(updates[9], {
     entryId: 'dsh-context-memory',
     config: { recall: { limit: 7 }, extractOnTurnEnd: true, extractorId: 'user-constraint-extractive' },
   })
 
-  const truncateMode = await call('POST', `${SUITE_API_PATH}/config?setting=toolOutput.truncateMode&value=tail`)
+  const truncateMode = await call('POST', `${ENGINEERING_API_PATH}/config?setting=toolOutput.truncateMode&value=tail`)
   assert.equal(truncateMode.statusCode, 200)
   assert.deepEqual(updates[10], { entryId: 'dsh-context-tool-output', config: { truncate: { mode: 'tail' } } })
 
-  const badExtractor = await call('POST', `${SUITE_API_PATH}/config?setting=memory.extractorId&value=not-real`)
+  const badExtractor = await call('POST', `${ENGINEERING_API_PATH}/config?setting=memory.extractorId&value=not-real`)
   assert.equal(badExtractor.statusCode, 400)
-  assert.equal(JSON.parse(badExtractor.body).error.code, 'suite/invalid-value')
+  assert.equal(JSON.parse(badExtractor.body).error.code, 'engineering/invalid-value')
 
-  const badTruncateMode = await call('POST', `${SUITE_API_PATH}/config?setting=toolOutput.truncateMode&value=middle`)
+  const badTruncateMode = await call('POST', `${ENGINEERING_API_PATH}/config?setting=toolOutput.truncateMode&value=middle`)
   assert.equal(badTruncateMode.statusCode, 400)
-  assert.equal(JSON.parse(badTruncateMode.body).error.code, 'suite/invalid-value')
+  assert.equal(JSON.parse(badTruncateMode.body).error.code, 'engineering/invalid-value')
 
-  const priority = await call('POST', `${SUITE_API_PATH}/config?setting=memory.recallPriority&value=-5`)
+  const priority = await call('POST', `${ENGINEERING_API_PATH}/config?setting=memory.recallPriority&value=-5`)
   assert.equal(priority.statusCode, 200)
   assert.deepEqual(updates.at(-1), {
     entryId: 'dsh-context-memory',
     config: { recall: { limit: 7, priority: -5 }, extractOnTurnEnd: true },
   })
 
-  const badPriority = await call('POST', `${SUITE_API_PATH}/config?setting=memory.recallPriority&value=10001`)
+  const badPriority = await call('POST', `${ENGINEERING_API_PATH}/config?setting=memory.recallPriority&value=10001`)
   assert.equal(badPriority.statusCode, 400)
-  assert.equal(JSON.parse(badPriority.body).error.code, 'suite/invalid-value')
+  assert.equal(JSON.parse(badPriority.body).error.code, 'engineering/invalid-value')
 
-  const replaceTrigger = await call('POST', `${SUITE_API_PATH}/config?setting=toolOutput.contextReplaceTriggerBytes&value=8192`)
+  const replaceTrigger = await call('POST', `${ENGINEERING_API_PATH}/config?setting=toolOutput.contextReplaceTriggerBytes&value=8192`)
   assert.equal(replaceTrigger.statusCode, 200)
   assert.deepEqual(updates.at(-1), {
     entryId: 'dsh-context-tool-output',
     config: { contextMode: { replaceTriggerBytes: 8192 } },
   })
 
-  const errorPreview = await call('POST', `${SUITE_API_PATH}/config?setting=toolOutput.contextErrorPreviewChars&value=0`)
+  const errorPreview = await call('POST', `${ENGINEERING_API_PATH}/config?setting=toolOutput.contextErrorPreviewChars&value=0`)
   assert.equal(errorPreview.statusCode, 200)
   assert.deepEqual(updates.at(-1), {
     entryId: 'dsh-context-tool-output',
     config: { contextMode: { errorPreviewChars: 0 } },
   })
 
-  const badTrigger = await call('POST', `${SUITE_API_PATH}/config?setting=toolOutput.contextReplaceTriggerBytes&value=0`)
+  const badTrigger = await call('POST', `${ENGINEERING_API_PATH}/config?setting=toolOutput.contextReplaceTriggerBytes&value=0`)
   assert.equal(badTrigger.statusCode, 400)
-  assert.equal(JSON.parse(badTrigger.body).error.code, 'suite/invalid-value')
+  assert.equal(JSON.parse(badTrigger.body).error.code, 'engineering/invalid-value')
 
-  const badPreview = await call('POST', `${SUITE_API_PATH}/config?setting=toolOutput.contextErrorPreviewChars&value=-1`)
+  const badPreview = await call('POST', `${ENGINEERING_API_PATH}/config?setting=toolOutput.contextErrorPreviewChars&value=-1`)
   assert.equal(badPreview.statusCode, 400)
-  assert.equal(JSON.parse(badPreview.body).error.code, 'suite/invalid-value')
+  assert.equal(JSON.parse(badPreview.body).error.code, 'engineering/invalid-value')
 
-  const unknownConfig = await call('POST', `${SUITE_API_PATH}/config?setting=memory.unknown&value=1`)
+  const unknownConfig = await call('POST', `${ENGINEERING_API_PATH}/config?setting=memory.unknown&value=1`)
   assert.equal(unknownConfig.statusCode, 400)
-  assert.equal(JSON.parse(unknownConfig.body).error.code, 'suite/unknown-config')
+  assert.equal(JSON.parse(unknownConfig.body).error.code, 'engineering/unknown-config')
 
-  const fractional = await call('POST', `${SUITE_API_PATH}/config?setting=toolOutput.maxLines&value=1.5`)
+  const fractional = await call('POST', `${ENGINEERING_API_PATH}/config?setting=toolOutput.maxLines&value=1.5`)
   assert.equal(fractional.statusCode, 400)
-  assert.equal(JSON.parse(fractional.body).error.code, 'suite/invalid-value')
+  assert.equal(JSON.parse(fractional.body).error.code, 'engineering/invalid-value')
 
-  const unknown = await call('POST', `${SUITE_API_PATH}/settings?setting=memory.unknown&value=false`)
+  const unknown = await call('POST', `${ENGINEERING_API_PATH}/settings?setting=memory.unknown&value=false`)
   assert.equal(unknown.statusCode, 400)
-  assert.equal(JSON.parse(unknown.body).error.code, 'suite/unknown-setting')
+  assert.equal(JSON.parse(unknown.body).error.code, 'engineering/unknown-setting')
 
-  const invalid = await call('POST', `${SUITE_API_PATH}/settings?setting=memory.recall&value=yes`)
+  const invalid = await call('POST', `${ENGINEERING_API_PATH}/settings?setting=memory.recall&value=yes`)
   assert.equal(invalid.statusCode, 400)
-  assert.equal(JSON.parse(invalid.body).error.code, 'suite/invalid-value')
+  assert.equal(JSON.parse(invalid.body).error.code, 'engineering/invalid-value')
 
-  const disable = await call('POST', `${SUITE_API_PATH}/conflicts/disable?plugin=${encodeURIComponent('@acme/dsh-headroom')}`)
+  const disable = await call('POST', `${ENGINEERING_API_PATH}/conflicts/disable?plugin=${encodeURIComponent('@acme/dsh-headroom')}`)
   assert.equal(disable.statusCode, 200)
   assert.equal(JSON.parse(disable.body).application, 'applied')
   assert.deepEqual(managerCalls, [{ id: 'headroom-entry', enabled: false }])
 
-  const notConflict = await call('POST', `${SUITE_API_PATH}/conflicts/disable?plugin=${encodeURIComponent('@acme/not-competing')}`)
+  const notConflict = await call('POST', `${ENGINEERING_API_PATH}/conflicts/disable?plugin=${encodeURIComponent('@acme/not-competing')}`)
   assert.equal(notConflict.statusCode, 409)
-  assert.equal(JSON.parse(notConflict.body).error.code, 'suite/not-a-conflict')
+  assert.equal(JSON.parse(notConflict.body).error.code, 'engineering/not-a-conflict')
 
-  const algorithmSetting = await call('POST', `${SUITE_API_PATH}/algorithm-setting?kind=compression&id=window-digest&field=keepRecent&value=3`)
+  const algorithmSetting = await call('POST', `${ENGINEERING_API_PATH}/algorithm-setting?kind=compression&id=window-digest&field=keepRecent&value=3`)
   assert.equal(algorithmSetting.statusCode, 200)
   assert.deepEqual(updates.at(-1), {
     entryId: 'dsh-context-compression',
     config: { algorithmSettingsById: { 'window-digest': { keepRecent: 3 } } },
   })
 
-  const recallerSetting = await call('POST', `${SUITE_API_PATH}/algorithm-setting?kind=recaller&id=hybrid-recall&field=evidenceWeight&value=0.35`)
+  const recallerSetting = await call('POST', `${ENGINEERING_API_PATH}/algorithm-setting?kind=recaller&id=hybrid-recall&field=evidenceWeight&value=0.35`)
   assert.equal(recallerSetting.statusCode, 200)
   assert.equal(updates.at(-1).entryId, 'dsh-context-memory')
   assert.equal(updates.at(-1).config.recallerSettingsById['hybrid-recall'].evidenceWeight, 0.35)
 
-  const resetRecallerSetting = await call('POST', `${SUITE_API_PATH}/algorithm-setting?kind=recaller&id=hybrid-recall&reset=true`)
+  const resetRecallerSetting = await call('POST', `${ENGINEERING_API_PATH}/algorithm-setting?kind=recaller&id=hybrid-recall&reset=true`)
   assert.equal(resetRecallerSetting.statusCode, 200)
   assert.equal(updates.at(-1).entryId, 'dsh-context-memory')
   assert.deepEqual(updates.at(-1).config.recallerSettingsById, {})
 
-  const invalidAlgorithmSetting = await call('POST', `${SUITE_API_PATH}/algorithm-setting?kind=compression&id=window-digest&field=keepRecent&value=-1`)
+  const invalidAlgorithmSetting = await call('POST', `${ENGINEERING_API_PATH}/algorithm-setting?kind=compression&id=window-digest&field=keepRecent&value=-1`)
   assert.equal(invalidAlgorithmSetting.statusCode, 400)
-  assert.equal(JSON.parse(invalidAlgorithmSetting.body).error.code, 'suite/invalid-value')
+  assert.equal(JSON.parse(invalidAlgorithmSetting.body).error.code, 'engineering/invalid-value')
 
-  const unknownAlgorithmField = await call('POST', `${SUITE_API_PATH}/algorithm-setting?kind=compression&id=window-digest&field=missing&value=1`)
+  const unknownAlgorithmField = await call('POST', `${ENGINEERING_API_PATH}/algorithm-setting?kind=compression&id=window-digest&field=missing&value=1`)
   assert.equal(unknownAlgorithmField.statusCode, 400)
-  assert.equal(JSON.parse(unknownAlgorithmField.body).error.code, 'suite/unknown-algorithm-field')
+  assert.equal(JSON.parse(unknownAlgorithmField.body).error.code, 'engineering/unknown-algorithm-field')
 
-  const unknownAlgorithm = await call('POST', `${SUITE_API_PATH}/algorithm-setting?kind=compression&id=not-real&field=keepRecent&value=1`)
+  const unknownAlgorithm = await call('POST', `${ENGINEERING_API_PATH}/algorithm-setting?kind=compression&id=not-real&field=keepRecent&value=1`)
   assert.equal(unknownAlgorithm.statusCode, 404)
-  assert.equal(JSON.parse(unknownAlgorithm.body).error.code, 'suite/unknown-algorithm')
+  assert.equal(JSON.parse(unknownAlgorithm.body).error.code, 'engineering/unknown-algorithm')
 
-  const contextStore = await call('POST', `${SUITE_API_PATH}/settings?setting=toolOutput.contextStore&value=true`)
+  const contextStore = await call('POST', `${ENGINEERING_API_PATH}/settings?setting=toolOutput.contextStore&value=true`)
   assert.equal(contextStore.statusCode, 200)
   assert.deepEqual(updates.at(-1), {
     entryId: 'dsh-context-tool-output',
     config: { contextStore: { enabled: true } },
   })
 
-  const contextStoreMinChars = await call('POST', `${SUITE_API_PATH}/config?setting=toolOutput.contextStoreMinChars&value=2048`)
+  const contextStoreMinChars = await call('POST', `${ENGINEERING_API_PATH}/config?setting=toolOutput.contextStoreMinChars&value=2048`)
   assert.equal(contextStoreMinChars.statusCode, 200)
   assert.deepEqual(updates.at(-1), {
     entryId: 'dsh-context-tool-output',
     config: { contextStore: { minChars: 2048 } },
   })
 
-  const strategySetting = await call('POST', `${SUITE_API_PATH}/algorithm-setting?kind=strategy&id=suite-test-strategy&field=replacement&value=***`)
+  const strategySetting = await call('POST', `${ENGINEERING_API_PATH}/algorithm-setting?kind=strategy&id=engineering-test-strategy&field=replacement&value=***`)
   assert.equal(strategySetting.statusCode, 200)
   assert.deepEqual(updates.at(-1), {
     entryId: 'dsh-context-core',
-    config: { strategySettingsById: { 'suite-test-strategy': { replacement: '***' } } },
+    config: { strategySettingsById: { 'engineering-test-strategy': { replacement: '***' } } },
   })
 
-  const strategyPackages = await call('POST', `${SUITE_API_PATH}/config?setting=core.strategyPackages&value=${encodeURIComponent('pkg-a, pkg-b')}`)
+  const strategyPackages = await call('POST', `${ENGINEERING_API_PATH}/config?setting=core.strategyPackages&value=${encodeURIComponent('pkg-a, pkg-b')}`)
   assert.equal(strategyPackages.statusCode, 200)
   assert.deepEqual(updates.at(-1), {
     entryId: 'dsh-context-core',
@@ -543,24 +543,24 @@ test('overview exposes algorithm descriptions and a provider catalog for sidebar
   applyMemory(host.ctx, { persist: false })
   applyProvider(host.ctx, { autoStart: false, providers: ['codegraph'] })
   applyToolOutput(host.ctx, {})
-  applySuite(host.ctx)
+  applyEngineering(host.ctx)
   host.services.get('contextCore').context.registerStrategy({
-    id: 'suite-test-strategy',
+    id: 'engineering-test-strategy',
     version: 1,
     stage: 'tool-output',
-    title: 'Suite test strategy',
+    title: 'Engineering test strategy',
     deterministic: true,
     usesModel: false,
     plan: () => ({ ops: [] }),
   })
-  const handler = createSuiteStatusHandler(host.services.get(CONTEXT_SUITE_SERVICE), host.ctx)
+  const handler = createEngineeringStatusHandler(host.services.get(CONTEXT_ENGINEERING_SERVICE), host.ctx)
   const res = { statusCode: 0, headers: {}, body: '', setHeader(name, value) { this.headers[name] = value }, end(body) { this.body = body } }
-  await handler({ method: 'GET', url: `${SUITE_API_PATH}/overview` }, res)
+  await handler({ method: 'GET', url: `${ENGINEERING_API_PATH}/overview` }, res)
   const payload = JSON.parse(res.body)
 
   assert.equal(res.statusCode, 200)
   assert.ok(payload.details.compression.algorithms.length > 0)
-  assert.ok(payload.details.strategies.some((strategy) => strategy.id === 'suite-test-strategy' && strategy.stage === 'tool-output'))
+  assert.ok(payload.details.strategies.some((strategy) => strategy.id === 'engineering-test-strategy' && strategy.stage === 'tool-output'))
   assert.ok(payload.details.compression.algorithms.every((algorithm) => typeof algorithm.description === 'string'))
   assert.ok(payload.details.compression.algorithms.some((algorithm) => algorithm.description.length > 0))
   assert.ok(payload.details.memory.algorithms.recallers.length > 0)
@@ -602,7 +602,7 @@ test('overview exposes algorithm descriptions and a provider catalog for sidebar
 test('provider toggle edits the provider row whitelist and rejects unknown ids', async () => {
   const host = createHost()
   applyCore(host.ctx)
-  applySuite(host.ctx)
+  applyEngineering(host.ctx)
   const updates = []
   const providerRow = {
     options: {
@@ -621,39 +621,39 @@ test('provider toggle edits the provider row whitelist and rejects unknown ids',
       return config
     },
   })
-  const handler = createSuiteStatusHandler(host.services.get(CONTEXT_SUITE_SERVICE), host.ctx)
+  const handler = createEngineeringStatusHandler(host.services.get(CONTEXT_ENGINEERING_SERVICE), host.ctx)
   const call = async (method, url) => {
     const res = { statusCode: 0, headers: {}, body: '', setHeader(name, value) { this.headers[name] = value }, end(body) { this.body = body } }
     await handler({ method, url }, res)
     return { res, payload: JSON.parse(res.body) }
   }
 
-  const off = await call('POST', `${SUITE_API_PATH}/providers/toggle?id=context7&enabled=false`)
+  const off = await call('POST', `${ENGINEERING_API_PATH}/providers/toggle?id=context7&enabled=false`)
   assert.equal(off.res.statusCode, 200)
   assert.equal(off.payload.enabled, false)
   assert.deepEqual(updates.at(-1).config.providers.map((entry) => entry?.manifest?.id ?? entry), ['codegraph'])
 
-  const on = await call('POST', `${SUITE_API_PATH}/providers/toggle?id=serena&enabled=true`)
+  const on = await call('POST', `${ENGINEERING_API_PATH}/providers/toggle?id=serena&enabled=true`)
   assert.equal(on.res.statusCode, 200)
   assert.deepEqual(updates.at(-1).config.providers.map((entry) => entry?.manifest?.id ?? entry), ['codegraph', 'serena'])
 
-  const existing = await call('POST', `${SUITE_API_PATH}/providers/toggle?id=codegraph&enabled=true`)
+  const existing = await call('POST', `${ENGINEERING_API_PATH}/providers/toggle?id=codegraph&enabled=true`)
   assert.equal(existing.res.statusCode, 200)
   assert.deepEqual(updates.at(-1).config.providers.map((entry) => entry?.manifest?.id ?? entry), ['codegraph', 'serena'])
 
-  const unknown = await call('POST', `${SUITE_API_PATH}/providers/toggle?id=not-a-provider&enabled=true`)
+  const unknown = await call('POST', `${ENGINEERING_API_PATH}/providers/toggle?id=not-a-provider&enabled=true`)
   assert.equal(unknown.res.statusCode, 400)
-  assert.equal(unknown.payload.error.code, 'suite/unknown-provider')
+  assert.equal(unknown.payload.error.code, 'engineering/unknown-provider')
 
-  const invalid = await call('POST', `${SUITE_API_PATH}/providers/toggle?id=context7&enabled=yes`)
+  const invalid = await call('POST', `${ENGINEERING_API_PATH}/providers/toggle?id=context7&enabled=yes`)
   assert.equal(invalid.res.statusCode, 400)
-  assert.equal(invalid.payload.error.code, 'suite/invalid-value')
+  assert.equal(invalid.payload.error.code, 'engineering/invalid-value')
 })
 
 test('provider implementation endpoint selects context-moon only where supported', async () => {
   const host = createHost()
   applyCore(host.ctx)
-  applySuite(host.ctx)
+  applyEngineering(host.ctx)
   const updates = []
   const providerRow = {
     options: {
@@ -672,28 +672,28 @@ test('provider implementation endpoint selects context-moon only where supported
       return config
     },
   })
-  const handler = createSuiteStatusHandler(host.services.get(CONTEXT_SUITE_SERVICE), host.ctx)
+  const handler = createEngineeringStatusHandler(host.services.get(CONTEXT_ENGINEERING_SERVICE), host.ctx)
   const call = async (method, url) => {
     const res = { statusCode: 0, headers: {}, body: '', setHeader(name, value) { this.headers[name] = value }, end(body) { this.body = body } }
     await handler({ method, url }, res)
     return { res, payload: JSON.parse(res.body) }
   }
 
-  const selected = await call('POST', `${SUITE_API_PATH}/providers/implementation?providerId=context-mode&value=context-moon`)
+  const selected = await call('POST', `${ENGINEERING_API_PATH}/providers/implementation?providerId=context-mode&value=context-moon`)
   if (contextModeImplementationSupported(process.platform, process.arch)) {
     assert.equal(selected.res.statusCode, 200)
     assert.equal(selected.payload.implementation, 'context-moon')
     assert.equal(updates.at(-1).config.contextModeImplementation, 'context-moon')
-    const restored = await call('POST', `${SUITE_API_PATH}/providers/implementation?providerId=context-mode&value=context-mode`)
+    const restored = await call('POST', `${ENGINEERING_API_PATH}/providers/implementation?providerId=context-mode&value=context-mode`)
     assert.equal(restored.res.statusCode, 200)
     assert.equal(updates.at(-1).config.contextModeImplementation, undefined)
   } else {
     assert.equal(selected.res.statusCode, 400)
-    assert.equal(selected.payload.error.code, 'suite/implementation-unavailable')
+    assert.equal(selected.payload.error.code, 'engineering/implementation-unavailable')
   }
 
-  const invalidProvider = await call('POST', `${SUITE_API_PATH}/providers/implementation?providerId=context7&value=context-moon`)
+  const invalidProvider = await call('POST', `${ENGINEERING_API_PATH}/providers/implementation?providerId=context7&value=context-moon`)
   assert.equal(invalidProvider.res.statusCode, 400)
-  const invalidValue = await call('POST', `${SUITE_API_PATH}/providers/implementation?providerId=context-mode&value=other`)
+  const invalidValue = await call('POST', `${ENGINEERING_API_PATH}/providers/implementation?providerId=context-mode&value=other`)
   assert.equal(invalidValue.res.statusCode, 400)
 })

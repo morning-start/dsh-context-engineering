@@ -1,7 +1,7 @@
 /**
  * @morning-start/dsh-context-provider
  *
- * Row 4 of the Context Suite bundle. Control plane only: it provides the
+ * Row 4 of the Context Engineering bundle. Control plane only: it provides the
  * `contextProvider` service (registry + lazy lifecycle) and never writes
  * session history or the claim store.
  *

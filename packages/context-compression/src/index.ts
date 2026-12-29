@@ -1,7 +1,7 @@
 /**
  * @morning-start/dsh-context-compression
  *
- * Row 2 of the Context Suite bundle. Provides the `contextCompression` service,
+ * Row 2 of the Context Engineering bundle. Provides the `contextCompression` service,
  * registers the `compression:auto` phase on contextCore (order 10) and the
  * `context_compress_now` host tool. Automatic compression replaces history in
  * place through `session.append(..., { surfaceOp: { op: 'replace' } })`.

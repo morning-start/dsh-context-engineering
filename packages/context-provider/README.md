@@ -1,6 +1,6 @@
 # @morning-start/dsh-context-provider
 
-Context Suite 的 row 4（控制面），提供 `contextProvider` 服务：
+Context Engineering 的 row 4（控制面），提供 `contextProvider` 服务：
 
 - `ProviderRegistry`：校验 + 去重 + 按 scope 列出 Provider
 - `ProviderLifecycleManager`：懒启动（首次 `ensureStarted` 才启动）、single-flight、失败可重试、`idleSweep` 回收、`stop` / `stopAll`

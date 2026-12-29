@@ -10,7 +10,7 @@
 Forge 源：`dsh-context-forge/algorithms/compression-self-governing-context-model.mjs`。它与 SGC 共用同一个对象快照，只把「规则 planner」替换为可选的模型 planner：
 
 1. 先用规则版 SGC 得到默认动作，作为 fallback 和给模型的 `defaultAction`；
-2. 把最近 `maxPlanObjects` 个对象（turn / tool；suite 没有 skill 对象）发给模型；
+2. 把最近 `maxPlanObjects` 个对象（turn / tool；bundle 没有 skill 对象）发给模型；
 3. 模型输出 `{"actions":[{"id":"...","action":"keep|fold|mask|prune"}]}`；
 4. 只接受真实存在对象上的合法动作（turn: keep/fold；tool: keep/mask/prune），其余 ignored；
 5. 安全阀：最新 turn 与最新 tool 必须 keep，且 turn/tool 各类至少有一个 keep；
@@ -45,7 +45,7 @@ UI：`ALGORITHM_ZH['self-governing-context-model']` 标题「自治理上下文�
 
 - `packages/context-compression/src/algorithms.ts`：抽取 `runSgcWithPlan`；新增 `SGC_MODEL_SCHEMA`、`sgcPlanObjects`、`sgcParseModelPlan`、`sgcApplyModelPlan`、`selfGoverningContextModelAlgorithm` 并注册。
 - `packages/context-compression/test/compression.test.mjs`：两个 SGCM 单测（模型动作校验/保护最新 tool；disabled/no-model/非 JSON/无有效动作/model-error 回退）+ built-in id 列表。
-- `packages/context-suite/client.js`：SGCM 中文卡与两个 setting 标签。
+- `packages/context-engineering/client.js`：SGCM 中文卡与两个 setting 标签。
 - 文档：本文件、README、migration-status。
 
 ## 5. 验证

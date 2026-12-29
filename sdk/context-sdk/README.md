@@ -1,6 +1,6 @@
 # @morning-start/dsh-context-sdk
 
-Context Suite 的统一上下文契约 SDK。它只导出类型、校验和运行包装，不依赖 DSH、存储实现或任何内置策略。
+Context Engineering 的统一上下文契约 SDK。它只导出类型、校验和运行包装，不依赖 DSH、存储实现或任何内置策略。
 
 核心类型：
 

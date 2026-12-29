@@ -201,6 +201,31 @@ importers:
         specifier: ^7.1.2
         version: 7.1.2
 
+  packages/context-engineering:
+    dependencies:
+      '@morning-start/dsh-context-compression':
+        specifier: workspace:^
+        version: link:../context-compression
+      '@morning-start/dsh-context-core':
+        specifier: workspace:^
+        version: link:../context-core
+      '@morning-start/dsh-context-memory':
+        specifier: workspace:^
+        version: link:../context-memory
+      '@morning-start/dsh-context-provider':
+        specifier: workspace:^
+        version: link:../context-provider
+      '@morning-start/dsh-context-tool-output':
+        specifier: workspace:^
+        version: link:../context-tool-output
+    devDependencies:
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+
   packages/context-memory:
     dependencies:
       '@morning-start/dsh-context-core':
@@ -271,31 +296,6 @@ importers:
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
-      typescript:
-        specifier: ^7.1.2
-        version: 7.1.2
-
-  packages/context-suite:
-    dependencies:
-      '@morning-start/dsh-context-compression':
-        specifier: workspace:^
-        version: link:../context-compression
-      '@morning-start/dsh-context-core':
-        specifier: workspace:^
-        version: link:../context-core
-      '@morning-start/dsh-context-memory':
-        specifier: workspace:^
-        version: link:../context-memory
-      '@morning-start/dsh-context-provider':
-        specifier: workspace:^
-        version: link:../context-provider
-      '@morning-start/dsh-context-tool-output':
-        specifier: workspace:^
-        version: link:../context-tool-output
-    devDependencies:
-      react:
-        specifier: ^19.3.1
-        version: 19.3.1
       typescript:
         specifier: ^7.1.2
         version: 7.1.2

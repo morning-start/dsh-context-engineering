@@ -13,7 +13,7 @@ Forge HR 还支持：
 - `_store.links` 中的 note links（字符串或 `{claimId}`）进行双向邻接传播，1..`maxHops` 跳；
 - 每跳分数乘 `hopWeight`；靠传播进入的邻居再额外加 `linkWeight`（`propagated > base` 时）。
 
-本轮把这两组信号与相关 settings 迁入 suite HR；图锚定由独立 GAR 负责，不重复加入 HR。
+本轮把这两组信号与相关 settings 迁入 bundle HR；图锚定由独立 GAR 负责，不重复加入 HR。
 
 ## 2. Claim 契约扩展
 
@@ -70,7 +70,7 @@ readonly _store?: {
 - `sdk/memory-sdk/src/index.ts`：ClaimLink、Claim.importance/links/_store。
 - `packages/context-memory/src/algorithms.ts`：HR v3 schema/settings、importance 读取、邻接、多跳传播、融合与 meta。
 - `packages/context-memory/test/memory.test.mjs`：链接 2 跳/legacy `_store.links`/maxHops0；importance 干净字段与 legacy `_store.importance` 排序、signals/meta。
-- `packages/context-suite/client.js`：HR 描述/tags + 4 个中文标签。
+- `packages/context-engineering/client.js`：HR 描述/tags + 4 个中文标签。
 - 文档：本文件、README、migration-status、0016 后续边界。
 
 ## 6. 验证

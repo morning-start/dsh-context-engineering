@@ -5,7 +5,7 @@
 - 触发：补 [0033](0033-http-adapter-settings.md) 的剩余 HTTP adapter timeout UI（config/env 已支持 timeoutMs）。
 - 关系：在 memory 全局设置页为 embedding/rerank 各加一个毫秒超时数字项；无 schema/算法/卡片数量变更。
 
-## 1. Suite 配置
+## 1. Engineering 配置
 
 CONFIG_PATCHES 新增：
 
@@ -24,8 +24,8 @@ memory service readMemoryServiceConfig 已有 timeoutMs（默认 20000，clamp 1
 
 ## 3. 修改文件
 
-- `packages/context-suite/src/index.ts`：两个 CONFIG_PATCHES。
-- `packages/context-suite/client.js`：中英 labels + 两个 NumberSetting。
+- `packages/context-engineering/src/index.ts`：两个 CONFIG_PATCHES。
+- `packages/context-engineering/client.js`：中英 labels + 两个 NumberSetting。
 - 文档：本文件、README、migration-status。
 
 ## 4. 验证

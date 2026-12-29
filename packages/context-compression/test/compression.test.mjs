@@ -1197,7 +1197,7 @@ test('observation-masking masks old tool output but keeps anchors and recent fai
 
 test('goal-and-recent-decisions keeps the initial goal and latest assistant decisions', async () => {
   const input = [
-    { seq: 1, role: 'user', text: 'Initial goal: migrate the suite.' },
+    { seq: 1, role: 'user', text: 'Initial goal: migrate the bundle.' },
     { seq: 2, role: 'assistant', text: 'Decision one: keep the contract.' },
     { seq: 3, role: 'assistant', text: 'Decision two: add the tests.' },
     { seq: 4, role: 'user', text: 'Please continue.' },
@@ -1208,7 +1208,7 @@ test('goal-and-recent-decisions keeps the initial goal and latest assistant deci
     settings: { recentAssistantMessages: 1, budgetTokens: 1000 },
   })
   assert.deepEqual(result.replacedSeqs, [1, 2, 3, 4])
-  assert.match(result.digest, /\[seq 1 · user\] Initial goal: migrate the suite\./)
+  assert.match(result.digest, /\[seq 1 · user\] Initial goal: migrate the bundle\./)
   assert.match(result.digest, /\[seq 3 · decision\] Decision two: add the tests\./)
   assert.doesNotMatch(result.digest, /Decision one/)
 })

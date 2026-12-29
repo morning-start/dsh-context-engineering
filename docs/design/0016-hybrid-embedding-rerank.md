@@ -8,7 +8,7 @@
 
 ## 1. 动机与范围
 
-Suite 的 `hybrid-recall` 之前只有 lexical IDF×kind、evidence、recency、entity；`RecallSignalSet.embedding` 恒 0，也没有 rerank 调用。Forge `semantic-hybrid-recall v2` 的接口支持：
+Engineering 的 `hybrid-recall` 之前只有 lexical IDF×kind、evidence、recency、entity；`RecallSignalSet.embedding` 恒 0，也没有 rerank 调用。Forge `semantic-hybrid-recall v2` 的接口支持：
 
 - 可选 `embedding` 端口：`embed(texts, {purpose:'recall'})` → 向量（数组或 `{vectors}`）；
 - 可选 `rerank` 端口：`rerank({query, documents, topK})` → 数组或 `{results}`；
@@ -72,7 +72,7 @@ export interface MemoryPorts {
 - `sdk/memory-sdk/src/index.ts`：EmbeddingPort / RerankPort / MemoryPorts 扩展。
 - `packages/context-memory/src/algorithms.ts`：HR schema/version/async run、余弦/embedding/rerank 解析/回退、meta。
 - `packages/context-memory/test/memory.test.mjs`：embedding 高相似度进入候选/权重排序、阈值拒绝、embed 失败忽略；rerank 重排、失败保留原序。
-- `packages/context-suite/client.js`：HR 描述/tags + 2 个中文 setting 标签。
+- `packages/context-engineering/client.js`：HR 描述/tags + 2 个中文 setting 标签。
 - `tmp/cdp-verify.mjs`（测试辅助）：HR 设置改为按 aria-label 定位字段，避免新字段改变第一个 input 后误点；保存后读回 evidenceWeight .35、reset .3。
 
 ## 6. 验证

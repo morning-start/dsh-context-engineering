@@ -11,28 +11,28 @@
 
 | 入口 | 唯一职责 | 放什么 | 不放什么 |
 |---|---|---|---|
-| 左侧边栏 `Context Suite`（`main` + `sidebar.panellist`） | **选择** | 压缩算法、记忆召回算法、记忆提取算法（单选卡片）；上下文工具 Provider 开关（启用/停用） | 运行指标、最近运行、Claim 数量、阈值表单 |
-| 设置 → `Context Suite`（`settings.section`） | **配置** | 功能开关、触发阈值、目标比例、冷却、召回条数/优先级/预算、默认范围、截断策略与上限、Context Mode 阈值、Provider 空闲回收、冲突处理 | 算法选择、工具开关、健康卡、运行详情 |
+| 左侧边栏 `Context Engineering`（`main` + `sidebar.panellist`） | **选择** | 压缩算法、记忆召回算法、记忆提取算法（单选卡片）；上下文工具 Provider 开关（启用/停用） | 运行指标、最近运行、Claim 数量、阈值表单 |
+| 设置 → `Context Engineering`（`settings.section`） | **配置** | 功能开关、触发阈值、目标比例、冷却、召回条数/优先级/预算、默认范围、截断策略与上限、Context Mode 阈值、Provider 空闲回收、冲突处理 | 算法选择、工具开关、健康卡、运行详情 |
 | 会话顶部 `Context` tab（`conversation.view`） | **运行详情** | 本会话 usage、压缩最近运行、记忆范围/Claim/最近召回与提取、Provider 归属、工具输出统计、复制诊断 | 全局配置、算法选择 |
 
 同一件事只出现一次主要操作：算法/工具在左侧选，行为参数在设置里改，本会话发生了什么只在会话 tab 里看。
 
 ## 1. 左侧边栏 = 选择面
 
-- 标题副标题：`Context Suite` /「选择算法与工具 · 全局生效」。
+- 标题副标题：`Context Engineering` /「选择算法与工具 · 全局生效」。
 - 三个算法区（单选、`role=radiogroup`）：
   - 压缩算法：8 个内置算法；
   - 记忆读取（召回）算法：7 个内置召回器；
   - 记忆写入（提取）算法：3 个内置提取器。
 - 每张卡片：radio、中文标题（内置算法有 zh 标题/简介/标签，未知回退服务端 `title`/`description`）、等宽 id、`推荐` / `稳定` / `实验` / `弃用` 生命周期徽标与 `✓ 当前使用`、特性标签、算法描述。
   - 卡片用 `auto-fill minmax(250px, 1fr)` 网格，选中时为蓝色描边；视觉细节以 [0006](0006-ui-visual-finish.md) 为准。
-- 选择**不再有草稿**（[0008](0008-auto-save-selection.md)）：点卡片即自动调用 `POST /context-suite/api/config` 写入对应单项（`compression.algorithmId`、`memory.recallerId`、`memory.extractorId`），并重读快照；「恢复默认设置」在页头右上角，按 [0007](0007-algorithm-lifecycle.md) 的推荐档写回（压缩写 GFC 的 id；召回/提取写回空值，服务按推荐档解析）。
-- 工具区：`上下文工具` 列出内置 Provider（Context Mode / CodeGraph / Context7 / DeepWiki / Serena / Sidegraph / CocoIndex Code），每项显示标题、id、scope、中文描述、当前状态与 `role=switch` 开关；点击开关立即调用新接口 `POST /context-suite/api/providers/toggle?id=<builtin-id>&enabled=<true|false>`，写入 `dsh-context-provider` row 的 `providers` 数组并重载该 row。自定义（非内置）Provider 只读显示，提示去 row 配置维护。
+- 选择**不再有草稿**（[0008](0008-auto-save-selection.md)）：点卡片即自动调用 `POST /context-engineering/api/config` 写入对应单项（`compression.algorithmId`、`memory.recallerId`、`memory.extractorId`），并重读快照；「恢复默认设置」在页头右上角，按 [0007](0007-algorithm-lifecycle.md) 的推荐档写回（压缩写 GFC 的 id；召回/提取写回空值，服务按推荐档解析）。
+- 工具区：`上下文工具` 列出内置 Provider（Context Mode / CodeGraph / Context7 / DeepWiki / Serena / Sidegraph / CocoIndex Code），每项显示标题、id、scope、中文描述、当前状态与 `role=switch` 开关；点击开关立即调用新接口 `POST /context-engineering/api/providers/toggle?id=<builtin-id>&enabled=<true|false>`，写入 `dsh-context-provider` row 的 `providers` 数组并重载该 row。自定义（非内置）Provider 只读显示，提示去 row 配置维护。
 - 侧边栏不再展示服务就绪数、冲突数、Claim 数量、最近压缩次数等运行时统计（避免变成第二个总览页）。
 
 ## 2. 设置页 = 只放配置
 
-- 标题副标题：`Context Suite` /「全局配置 · 算法与工具选择在左侧「Context Suite」」。
+- 标题副标题：`Context Engineering` /「全局配置 · 算法与工具选择在左侧「Context Engineering」」。
 - 四个配置区（同一套 `NumberSetting` / `SelectSetting` / `TextSetting` / `SettingRow`）：
   - 压缩：自动压缩开关、触发阈值、目标上下文比例、冷却时间；
   - 记忆：召回开关、回合结束提取开关、默认范围、召回条数、召回优先级、召回预算；
@@ -50,16 +50,16 @@
 
 - `packages/context-compression/src/registry.ts`：`AlgorithmSummary` 新增 `description`。
 - `packages/context-memory/src/registry.ts`：extractor/recaller summary 新增 `description`。
-- `packages/context-suite/src/index.ts`：
-  - `buildSuiteOverview` 的 `details.provider` 新增 `catalog`：内置 Provider 的 `id/title/description/scope/version/hasMcp/skillCount/enabled/state/lastError/canToggle`；已配置但非内置的 Provider 以 `canToggle:false` 列出。
-  - 新增 `POST /context-suite/api/providers/toggle`（白名单仅 `BUILTIN_PROVIDER_IDS`；`enabled` 仅 true/false）。启用：若 `providers` 中已有同 id（字符串或 manifest 对象）不改写；否则追加 id 字符串。停用：按 id 过滤掉对应条目，其余条目原样保留。
+- `packages/context-engineering/src/index.ts`：
+  - `buildEngineeringOverview` 的 `details.provider` 新增 `catalog`：内置 Provider 的 `id/title/description/scope/version/hasMcp/skillCount/enabled/state/lastError/canToggle`；已配置但非内置的 Provider 以 `canToggle:false` 列出。
+  - 新增 `POST /context-engineering/api/providers/toggle`（白名单仅 `BUILTIN_PROVIDER_IDS`；`enabled` 仅 true/false）。启用：若 `providers` 中已有同 id（字符串或 manifest 对象）不改写；否则追加 id 字符串。停用：按 id 过滤掉对应条目，其余条目原样保留。
   - 其余既有 `/settings`、`/config`、`/conflicts/disable` 行为不变。
 
 ## 5. 验证（沙盒 `suite-check`，端口 3101）
 
-- `dsh_plugin_check`：0 fail / 2 既有 warn / 20 pass；`dsh_project_check`：11 pass。全量 build + test：108 项通过（suite 10 项，含新增 provider catalog 与 toggle 测试）。
+- `dsh_plugin_check`：0 fail / 2 既有 warn / 20 pass；`dsh_project_check`：11 pass。全量 build + test：108 项通过（bundle 10 项，含新增 provider catalog 与 toggle 测试）。
 - CDP 实测（1440×1100，真实鼠标事件）：
-  - 左侧 `Context Suite` 渲染 18 张算法卡（压缩 8 / 召回 7 / 提取 3）+ 7 个 Provider；页面不含「最近压缩次数 / Claim 数量」。
+  - 左侧 `Context Engineering` 渲染 18 张算法卡（压缩 8 / 召回 7 / 提取 3）+ 7 个 Provider；页面不含「最近压缩次数 / Claim 数量」。
   - 当轮（0007 之前）选择 `hybrid-recall` →「保存选择」→ 选中态与 `已保存` 提示；overview/config 回读 `recallerId: "hybrid-recall"`；「恢复默认」→ 当时回到 `lexical-recall` + `已恢复默认选择`。0007 之后推荐默认改为 hybrid-recall，最终验证见 0007 / caption。
   - 设置页：0 个 radio、1 个 select（仅截断模式）；无「健康状态 / 服务就绪」、无「默认压缩/召回/提取算法」；4 个开关仍在。
   - 在设置页把第一个开关（自动压缩）由 `true → false → true`，`aria-checked` 与 row 配置均回读一致。
@@ -69,6 +69,6 @@
 
 ## 6. 已知边界
 
-- 算法的 per-algorithm settings（如 `maxQuoteChars`）尚未有 suite 写接口，本轮只做算法选择；参数仍在 row 配置维护。
+- 算法的 per-algorithm settings（如 `maxQuoteChars`）尚未有 bundle 写接口，本轮只做算法选择；参数仍在 row 配置维护。
 - 启用 Provider 即同意它按自身策略初始化；真实 MCP 启动质量未在本次 UI 验证中覆盖（只验证开关写配置与状态回读）。
 - 未重新做窄屏/键盘专项验收；本轮重点为桌面端职责划分。

@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: `@morning-start/dsh-context-suite`,
+  id: `@morning-start/dsh-context-engineering`,
   factory: (require) => {
     var module = { exports: {} }
     var exports = module.exports
@@ -7,7 +7,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement
     const { useCallback, useEffect, useRef, useState } = React
 
-    const NS = 'contextSuite'
+    const NS = 'contextEngineering'
     const inject = ['slots', 'locale']
 
     const zh = {
@@ -20,7 +20,7 @@ window.__ModuleLoader__.load({
       loadError: '读取状态失败',
       retry: '重试',
       conflicts: '检测到写入冲突',
-      conflictHint: '以下插件与本套件争夺同一类写入器，建议只保留一侧启用。',
+      conflictHint: '以下插件与本插件争夺同一类写入器，建议只保留一侧启用。',
       noConflicts: '未检测到冲突插件。',
       services: '服务',
       present: '已就绪',
@@ -249,7 +249,7 @@ contextReadDenyBytes: 'Context Mode 整文件读取拦截阈值 (bytes)',
       loadError: 'Could not read status',
       retry: 'Retry',
       conflicts: 'Writer conflicts detected',
-      conflictHint: 'These plugins compete with this suite for the same writer. Keep only one side enabled.',
+      conflictHint: 'These plugins compete with this bundle for the same writer. Keep only one side enabled.',
       noConflicts: 'No conflicting plugins detected.',
       services: 'Services',
       present: 'ready',
@@ -1068,7 +1068,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
 
     function ContextCard({ model, t, onOpen }) {
       const openLabel = t('viewDetails')
-      return h('div', { style: styles.contextCard, 'data-suite-card': model.id },
+      return h('div', { style: styles.contextCard, 'data-engineering-card': model.id },
         h('button', {
           type: 'button',
           style: styles.cardButton,
@@ -1332,7 +1332,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
       )
     }
 
-    function SuiteSettings({ t }) {
+    function EngineeringSettings({ t }) {
       const [data, setData] = useState(null)
       const [error, setError] = useState(null)
       const [loading, setLoading] = useState(true)
@@ -1347,7 +1347,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
         setLoading(true)
         setSavedNotice(false)
         try {
-          const response = await fetch('/context-suite/api/overview', {
+          const response = await fetch('/context-engineering/api/overview', {
             method: 'GET',
             credentials: 'same-origin',
             headers: { accept: 'application/json' },
@@ -1418,7 +1418,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
         setActionError(null)
         setAdapterTest(null)
         try {
-          const response = await fetch(`/context-suite/api/memory-adapters/test?kind=${encodeURIComponent(kind)}`, {
+          const response = await fetch(`/context-engineering/api/memory-adapters/test?kind=${encodeURIComponent(kind)}`, {
             method: 'POST',
             credentials: 'same-origin',
             headers: { accept: 'application/json' },
@@ -1478,13 +1478,13 @@ tags: ['综合召回', '链接传播', '可选向量'],
 
       const setSetting = (setting, current) => {
         const value = current ? 'false' : 'true'
-        void mutate(`setting:${setting}`, `/context-suite/api/settings?setting=${encodeURIComponent(setting)}&value=${value}`)
+        void mutate(`setting:${setting}`, `/context-engineering/api/settings?setting=${encodeURIComponent(setting)}&value=${value}`)
       }
       const saveConfig = (setting, value) => {
-        void mutate(`config:${setting}`, `/context-suite/api/config?setting=${encodeURIComponent(setting)}&value=${encodeURIComponent(String(value))}`)
+        void mutate(`config:${setting}`, `/context-engineering/api/config?setting=${encodeURIComponent(setting)}&value=${encodeURIComponent(String(value))}`)
       }
       const saveStrategySetting = (strategyId, field, value) => {
-        void mutate(`strategy:${strategyId}:${field}`, `/context-suite/api/algorithm-setting?kind=strategy&id=${encodeURIComponent(strategyId)}&field=${encodeURIComponent(field)}&value=${encodeURIComponent(String(value))}`)
+        void mutate(`strategy:${strategyId}:${field}`, `/context-engineering/api/algorithm-setting?kind=strategy&id=${encodeURIComponent(strategyId)}&field=${encodeURIComponent(field)}&value=${encodeURIComponent(String(value))}`)
       }
 
       const compressionPolicy = compression && asRecord(compression.policy)
@@ -1570,7 +1570,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
         onRefresh: load,
       })
 
-      return h('div', { className: 'cs-ui-root', style: styles.root, 'data-suite-settings': 'true' },
+      return h('div', { className: 'cs-ui-root', style: styles.root, 'data-engineering-settings': 'true' },
         header,
         error !== null ? h(ErrorBanner, { error, t, onRetry: () => { void load() } }) : null,
         actionError !== null ? h('div', { style: styles.warningLine }, `${t('actionFailed')}: ${actionError}`) : null,
@@ -1590,7 +1590,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
                     style: styles.smallButton,
                     disabled: busy !== null,
                     onClick: () => {
-                      void mutate(busyKey, `/context-suite/api/conflicts/disable?plugin=${encodeURIComponent(hit.active)}`)
+                      void mutate(busyKey, `/context-engineering/api/conflicts/disable?plugin=${encodeURIComponent(hit.active)}`)
                     },
                   }, busy === busyKey ? t('disabling') : t('disablePlugin')),
                 )
@@ -1835,13 +1835,13 @@ tags: ['综合召回', '链接传播', '可选向量'],
                 h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', width: '100%' } },
                   h('button', {
                     type: 'button', style: styles.smallButton,
-                    'data-suite-adapter-test': 'embedding',
+                    'data-engineering-adapter-test': 'embedding',
                     disabled: busy !== null,
                     onClick: () => { void testAdapter('embedding') },
                   }, busy === 'test:embedding' ? t('testing') : t('testEmbedding')),
                   h('button', {
                     type: 'button', style: styles.smallButton,
-                    'data-suite-adapter-test': 'rerank',
+                    'data-engineering-adapter-test': 'rerank',
                     disabled: busy !== null,
                     onClick: () => { void testAdapter('rerank') },
                   }, busy === 'test:rerank' ? t('testing') : t('testRerank')),
@@ -1850,7 +1850,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
                   ? h('div', {
                       role: 'status',
                       style: { width: '100%', ...(adapterTest.ok ? styles.ok : styles.warningLine), fontSize: '12px' },
-                      'data-suite-adapter-test-result': adapterTest.kind,
+                      'data-engineering-adapter-test-result': adapterTest.kind,
                     }, adapterTest.message)
                   : null,
               ),
@@ -2022,7 +2022,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
             : strategies.map((strategy) => h('div', {
                 key: strategy.id,
                 style: { display: 'flex', flexDirection: 'column', gap: '4px', padding: '8px 0', borderBottom: '1px solid rgba(127,127,127,0.15)' },
-                'data-suite-strategy': strategy.id,
+                'data-engineering-strategy': strategy.id,
               },
               h('div', { style: { fontWeight: 600 } }, strategy.title || strategy.id),
               h('div', { style: { ...styles.muted, fontSize: '12px' } },
@@ -2073,7 +2073,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
       const load = useCallback(async () => {
         setLoading(true)
         try {
-          const response = await fetch('/context-suite/api/overview', {
+          const response = await fetch('/context-engineering/api/overview', {
             method: 'GET',
             credentials: 'same-origin',
             headers: { accept: 'application/json' },
@@ -2114,7 +2114,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
         if (typeof sessionId !== 'string' || sessionId === '') return
         setLoading(true)
         try {
-          const response = await fetch(`/context-suite/api/session?sessionId=${encodeURIComponent(sessionId)}`, {
+          const response = await fetch(`/context-engineering/api/session?sessionId=${encodeURIComponent(sessionId)}`, {
             method: 'GET',
             credentials: 'same-origin',
             headers: { accept: 'application/json' },
@@ -2147,7 +2147,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
       return { data, error, loading, at, load }
     }
 
-    function SuitePanelIcon({ size }) {
+    function EngineeringPanelIcon({ size }) {
       const dimension = typeof size === 'number' ? size : 16
       return h('svg', {
         width: dimension,
@@ -2225,13 +2225,13 @@ tags: ['综合召回', '链接传播', '可选向量'],
       }
       return h('div', {
         className: 'cs-algo-card' + (checked ? ' cs-algo-card-on' : '') + (disabled ? ' cs-algo-card-disabled' : ''),
-        'data-suite-algorithm': algorithm.id,
-        'data-suite-checked': checked ? 'true' : 'false',
-        'data-suite-lifecycle': stage,
+        'data-engineering-algorithm': algorithm.id,
+        'data-engineering-checked': checked ? 'true' : 'false',
+        'data-engineering-lifecycle': stage,
       },
         h('label', {
           className: 'cs-card-select' + (disabled ? ' cs-card-select-disabled' : ''),
-          'data-suite-algorithm-select': algorithm.id,
+          'data-engineering-algorithm-select': algorithm.id,
         },
           h('span', { className: 'cs-algo-head' },
             h('input', {
@@ -2250,7 +2250,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
             h('span', {
               className: `cs-lifecycle-badge cs-lifecycle-${stage}`,
               title: lifecycleTitle(algorithm, lang),
-              'data-suite-lifecycle-badge': stage,
+              'data-engineering-lifecycle-badge': stage,
             }, lifecycleLabel(stage, lang)),
           ),
           tags.length > 0
@@ -2264,7 +2264,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
           tabIndex: disabled ? -1 : 0,
           'aria-disabled': disabled === true ? 'true' : undefined,
           'aria-label': `${title} — ${t('detailOpen')}`,
-          'data-suite-algorithm-open': algorithm.id,
+          'data-engineering-algorithm-open': algorithm.id,
           onClick: open,
           onKeyDown: (event) => {
             if (event.key === 'Enter' || event.key === ' ') {
@@ -2301,7 +2301,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
         return h('details', {
           key: stage,
           className: 'cs-legacy',
-          'data-suite-lifecycle-group': stage,
+          'data-engineering-lifecycle-group': stage,
           open: list.some((algorithm) => algorithm.id === value) ? true : undefined,
         },
           h('summary', null,
@@ -2315,7 +2315,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
       }
       return h('section', {
         style: { ...styles.card, ...styles.sectionBlock },
-        'data-suite-choice-kind': name,
+        'data-engineering-choice-kind': name,
         'aria-busy': busy === true ? 'true' : undefined,
       },
         h('div', { className: 'cs-section-head' },
@@ -2369,12 +2369,12 @@ tags: ['综合召回', '链接传播', '可选向量'],
       }
       return h('div', {
         className: 'cs-algo-card cs-provider-card' + (shownEnabled ? ' cs-algo-card-on' : '') + (disabled ? ' cs-algo-card-disabled' : ''),
-        'data-suite-provider': entry.id,
-        'data-suite-provider-on': shownEnabled ? 'true' : 'false',
+        'data-engineering-provider': entry.id,
+        'data-engineering-provider-on': shownEnabled ? 'true' : 'false',
       },
         h('label', {
           className: 'cs-card-select' + (disabled ? ' cs-card-select-disabled' : ''),
-          'data-suite-provider-select': entry.id,
+          'data-engineering-provider-select': entry.id,
         },
           h('span', { className: 'cs-algo-head' },
             h('input', {
@@ -2404,7 +2404,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
           tabIndex: disabled ? -1 : 0,
           'aria-disabled': disabled === true ? 'true' : undefined,
           'aria-label': `${title} — ${t('detailOpen')}`,
-          'data-suite-provider-open': entry.id,
+          'data-engineering-provider-open': entry.id,
           onClick: open,
           onKeyDown: (event) => {
             if (event.key === 'Enter' || event.key === ' ') {
@@ -2493,7 +2493,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
             min: 0.05, max: 0.95, step: 0.05,
             busy: busyKey === 'config:compression.triggerRatio',
             disabled: busyKey !== null,
-            onSave: (value) => { void saveDetail('config:compression.triggerRatio', `/context-suite/api/config?setting=compression.triggerRatio&value=${encodeURIComponent(value)}`) },
+            onSave: (value) => { void saveDetail('config:compression.triggerRatio', `/context-engineering/api/config?setting=compression.triggerRatio&value=${encodeURIComponent(value)}`) },
             t,
           }),
           h(NumberSetting, {
@@ -2503,7 +2503,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
             min: 0.05, max: 0.95, step: 0.05,
             busy: busyKey === 'config:compression.targetRatio',
             disabled: busyKey !== null,
-            onSave: (value) => { void saveDetail('config:compression.targetRatio', `/context-suite/api/config?setting=compression.targetRatio&value=${encodeURIComponent(value)}`) },
+            onSave: (value) => { void saveDetail('config:compression.targetRatio', `/context-engineering/api/config?setting=compression.targetRatio&value=${encodeURIComponent(value)}`) },
             t,
           }),
           h(NumberSetting, {
@@ -2513,7 +2513,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
             min: 0, max: 86400000, step: 1000, integer: true,
             busy: busyKey === 'config:compression.cooldownMs',
             disabled: busyKey !== null,
-            onSave: (value) => { void saveDetail('config:compression.cooldownMs', `/context-suite/api/config?setting=compression.cooldownMs&value=${encodeURIComponent(value)}`) },
+            onSave: (value) => { void saveDetail('config:compression.cooldownMs', `/context-engineering/api/config?setting=compression.cooldownMs&value=${encodeURIComponent(value)}`) },
             t,
           }),
         )
@@ -2526,7 +2526,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
             min: 1, max: 50, step: 1, integer: true,
             busy: busyKey === 'config:memory.recallLimit',
             disabled: busyKey !== null,
-            onSave: (value) => { void saveDetail('config:memory.recallLimit', `/context-suite/api/config?setting=memory.recallLimit&value=${encodeURIComponent(value)}`) },
+            onSave: (value) => { void saveDetail('config:memory.recallLimit', `/context-engineering/api/config?setting=memory.recallLimit&value=${encodeURIComponent(value)}`) },
             t,
           }),
           h(NumberSetting, {
@@ -2536,7 +2536,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
             min: 1, max: 100000, step: 100, integer: true,
             busy: busyKey === 'config:memory.recallBudgetTokens',
             disabled: busyKey !== null,
-            onSave: (value) => { void saveDetail('config:memory.recallBudgetTokens', `/context-suite/api/config?setting=memory.recallBudgetTokens&value=${encodeURIComponent(value)}`) },
+            onSave: (value) => { void saveDetail('config:memory.recallBudgetTokens', `/context-engineering/api/config?setting=memory.recallBudgetTokens&value=${encodeURIComponent(value)}`) },
             t,
           }),
           h(NumberSetting, {
@@ -2546,7 +2546,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
             min: -10000, max: 10000, step: 1, integer: true,
             busy: busyKey === 'config:memory.recallPriority',
             disabled: busyKey !== null,
-            onSave: (value) => { void saveDetail('config:memory.recallPriority', `/context-suite/api/config?setting=memory.recallPriority&value=${encodeURIComponent(value)}`) },
+            onSave: (value) => { void saveDetail('config:memory.recallPriority', `/context-engineering/api/config?setting=memory.recallPriority&value=${encodeURIComponent(value)}`) },
             t,
           }),
         )
@@ -2559,7 +2559,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
             value: extractOn,
             busy: busyKey === 'setting:memory.extract',
             disabled: busyKey !== null,
-            onToggle: () => { void saveDetail('setting:memory.extract', `/context-suite/api/settings?setting=memory.extract&value=${extractOn ? 'false' : 'true'}`) },
+            onToggle: () => { void saveDetail('setting:memory.extract', `/context-engineering/api/settings?setting=memory.extract&value=${extractOn ? 'false' : 'true'}`) },
             t,
           }),
           h(TextSetting, {
@@ -2569,14 +2569,14 @@ tags: ['综合召回', '链接传播', '可选向量'],
             maxLength: 160,
             busy: busyKey === 'config:memory.scopeKey',
             disabled: busyKey !== null,
-            onSave: (value) => { void saveDetail('config:memory.scopeKey', `/context-suite/api/config?setting=memory.scopeKey&value=${encodeURIComponent(value)}`) },
+            onSave: (value) => { void saveDetail('config:memory.scopeKey', `/context-engineering/api/config?setting=memory.scopeKey&value=${encodeURIComponent(value)}`) },
             t,
           }),
         )
       }
 
       const algorithmSettingPath = (field, value) =>
-        `/context-suite/api/algorithm-setting?kind=${kind}&id=${encodeURIComponent(algorithm.id)}&field=${encodeURIComponent(field)}&value=${encodeURIComponent(String(value))}`
+        `/context-engineering/api/algorithm-setting?kind=${kind}&id=${encodeURIComponent(algorithm.id)}&field=${encodeURIComponent(field)}&value=${encodeURIComponent(String(value))}`
       const algorithmFields = []
       for (const [key, rawField] of Object.entries(schemaFields)) {
         const field = asRecord(rawField)
@@ -2634,14 +2634,14 @@ tags: ['综合召回', '链接传播', '可选向量'],
         return null
       }
 
-      return h('div', { className: 'cs-detail', 'data-suite-detail': `${kind}:${algorithm.id}` },
+      return h('div', { className: 'cs-detail', 'data-engineering-detail': `${kind}:${algorithm.id}` },
         h('button', {
           type: 'button',
           className: 'cs-btn cs-detail-back',
-          'data-suite-detail-back': 'true',
+          'data-engineering-detail-back': 'true',
           onClick: onBack,
         }, t('detailBack')),
-        h('section', { className: 'cs-detail-card', 'data-suite-detail-info': 'true' },
+        h('section', { className: 'cs-detail-card', 'data-engineering-detail-info': 'true' },
           h('div', { className: 'cs-detail-head' },
             h('h2', { className: 'cs-detail-title' },
               title,
@@ -2658,7 +2658,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
           extraLegacy !== '' ? h('div', { className: 'cs-lifecycle-note' }, extraLegacy) : null,
           h('div', { className: 'cs-detail-meta' }, `${t('detailVersion')} v${algorithm.version}`),
         ),
-        h('section', { className: 'cs-detail-card', 'data-suite-algorithm-settings': 'true' },
+        h('section', { className: 'cs-detail-card', 'data-engineering-algorithm-settings': 'true' },
           h('div', { className: 'cs-detail-section-head' },
             h('h3', { className: 'cs-detail-section-title' }, t('algorithmSettingsTitle')),
             h('p', { className: 'cs-detail-section-hint' }, t('algorithmSettingsHint')),
@@ -2670,10 +2670,10 @@ tags: ['综合召回', '链接传播', '可选向量'],
                   h('button', {
                     type: 'button',
                     className: 'cs-btn',
-                    'data-suite-algorithm-settings-reset': 'true',
+                    'data-engineering-algorithm-settings-reset': 'true',
                     disabled: busyKey !== null || overrideCount === 0,
                     onClick: () => {
-                      void saveDetail('algorithm:reset', `/context-suite/api/algorithm-setting?kind=${kind}&id=${encodeURIComponent(algorithm.id)}&reset=true`, {
+                      void saveDetail('algorithm:reset', `/context-engineering/api/algorithm-setting?kind=${kind}&id=${encodeURIComponent(algorithm.id)}&reset=true`, {
                         scope: 'algorithm',
                         success: t('algorithmSettingsResetDone'),
                       })
@@ -2685,7 +2685,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
           messageNode('algorithm'),
         ),
         fields.length > 0
-          ? h('section', { className: 'cs-detail-card', 'data-suite-detail-config': 'true' },
+          ? h('section', { className: 'cs-detail-card', 'data-engineering-detail-config': 'true' },
               h('div', { className: 'cs-detail-section-head' },
                 h('h3', { className: 'cs-detail-section-title' }, t('detailConfigTitle')),
                 h('p', { className: 'cs-detail-section-hint' }, t('detailConfigHint')),
@@ -2769,7 +2769,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
             executable: directRuntime === 'auto' ? '' : directExecutable.trim(),
             entry: directRuntime === 'node' ? directEntry.trim() : '',
           })
-          await post(`/context-suite/api/providers/direct?${params.toString()}`)
+          await post(`/context-engineering/api/providers/direct?${params.toString()}`)
           await load()
           if (alive.current) setNotice(t('saved'))
         } catch (failure) {
@@ -2785,7 +2785,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
         setNotice(null)
         try {
           const params = new URLSearchParams({ providerId: entry.id, value: implementationDraft })
-          await post(`/context-suite/api/providers/implementation?${params.toString()}`)
+          await post(`/context-engineering/api/providers/implementation?${params.toString()}`)
           await load()
           if (alive.current) setNotice(t('saved'))
         } catch (failure) {
@@ -2802,8 +2802,8 @@ tags: ['综合召回', '链接传播', '可选向量'],
         setNotice(null)
         try {
           const query = `providerId=${encodeURIComponent(String(row.providerId))}&root=${encodeURIComponent(String(row.root))}`
-          await post(`/context-suite/api/providers/bootstrap/consent?${query}&value=true`)
-          await post(`/context-suite/api/providers/bootstrap/install?${query}`)
+          await post(`/context-engineering/api/providers/bootstrap/consent?${query}&value=true`)
+          await post(`/context-engineering/api/providers/bootstrap/install?${query}`)
           await load()
           if (alive.current) setNotice(t('saved'))
         } catch (failure) {
@@ -2813,14 +2813,14 @@ tags: ['综合召回', '链接传播', '可选向量'],
         }
       }
 
-      return h('div', { className: 'cs-detail', 'data-suite-detail': `provider:${entry.id}` },
+      return h('div', { className: 'cs-detail', 'data-engineering-detail': `provider:${entry.id}` },
         h('button', {
           type: 'button',
           className: 'cs-btn cs-detail-back',
-          'data-suite-detail-back': 'true',
+          'data-engineering-detail-back': 'true',
           onClick: onBack,
         }, t('detailBack')),
-        h('section', { className: 'cs-detail-card', 'data-suite-detail-info': 'true' },
+        h('section', { className: 'cs-detail-card', 'data-engineering-detail-info': 'true' },
           h('div', { className: 'cs-detail-head' },
             h('h2', { className: 'cs-detail-title' },
               title,
@@ -2844,7 +2844,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
             entry.lastError ? h(DetailMetaRow, { label: t('detailLastError'), value: entry.lastError }) : null,
           ),
         ),
-        h('section', { className: 'cs-detail-card', 'data-suite-detail-config': 'true' },
+        h('section', { className: 'cs-detail-card', 'data-engineering-detail-config': 'true' },
           h('div', { className: 'cs-detail-section-head' },
             h('h3', { className: 'cs-detail-section-title' }, t('detailProviderConfigTitle')),
             h('p', { className: 'cs-detail-section-hint' }, t('detailProviderConfigHint')),
@@ -2853,7 +2853,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
             implementationOptions.length > 0
               ? h('div', {
                   style: { display: 'flex', flexDirection: 'column', gap: '8px', paddingBottom: '8px', borderBottom: '1px solid rgba(127,127,127,.2)' },
-                  'data-suite-context-implementation': 'true',
+                  'data-engineering-context-implementation': 'true',
                 },
                   h('div', { style: { fontWeight: 600 } }, t('implementationTitle')),
                   h('div', { style: styles.muted }, t('implementationHint')),
@@ -2863,7 +2863,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
                       value: implementationDraft,
                       disabled: busyKey !== null,
                       'aria-label': t('implementation'),
-                      'data-suite-context-implementation-select': 'true',
+                      'data-engineering-context-implementation-select': 'true',
                       onChange: (event) => setImplementationDraft(event.target.value),
                     },
                       h('option', { value: 'context-mode' }, t('implementationContextMode')),
@@ -2879,7 +2879,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
                     h('button', {
                       type: 'button',
                       className: 'cs-btn',
-                      'data-suite-context-implementation-save': 'true',
+                      'data-engineering-context-implementation-save': 'true',
                       disabled: busyKey !== null,
                       onClick: () => { void saveImplementation() },
                     }, busyKey === 'implementation' ? t('saving') : t('implementationSave')),
@@ -2892,11 +2892,11 @@ tags: ['综合召回', '链接传播', '可选向量'],
               min: 0, max: 86400000, step: 1000, integer: true,
               busy: busyKey === 'config:provider.idleMs',
               disabled: busyKey !== null,
-              onSave: (value) => { void saveDetail('config:provider.idleMs', `/context-suite/api/config?setting=provider.idleMs&value=${encodeURIComponent(value)}`) },
+              onSave: (value) => { void saveDetail('config:provider.idleMs', `/context-engineering/api/config?setting=provider.idleMs&value=${encodeURIComponent(value)}`) },
               t,
             }),
             directSpec !== null
-              ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px', paddingTop: '8px', borderTop: '1px solid rgba(127,127,127,.2)' }, 'data-suite-direct-runtime': 'true' },
+              ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px', paddingTop: '8px', borderTop: '1px solid rgba(127,127,127,.2)' }, 'data-engineering-direct-runtime': 'true' },
                   h('div', { style: { fontWeight: 600 } }, t('directRuntimeTitle')),
                   h('div', { style: styles.muted }, t('directRuntimeHint')),
                   h('label', { style: { display: 'flex', flexDirection: 'column', gap: '4px' } }, t('directRuntime'),
@@ -2941,7 +2941,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
                     h('button', {
                       type: 'button',
                       className: 'cs-btn',
-                      'data-suite-direct-save': 'true',
+                      'data-engineering-direct-save': 'true',
                       disabled: busyKey !== null || (directRuntime !== 'auto' && directExecutable.trim() === ''),
                       onClick: () => { void saveDirectRuntime() },
                     }, busyKey === 'direct-runtime' ? t('saving') : t('directRuntimeSave')),
@@ -2956,13 +2956,13 @@ tags: ['综合召回', '链接传播', '可选向量'],
               : null,
         ),
         bootstrapRows.length > 0
-          ? h('section', { className: 'cs-detail-card', 'data-suite-bootstrap': 'true' },
+          ? h('section', { className: 'cs-detail-card', 'data-engineering-bootstrap': 'true' },
               h('div', { className: 'cs-detail-section-head' },
                 h('h3', { className: 'cs-detail-section-title' }, t('bootstrapTitle')),
               ),
               ...bootstrapRows.map((row, index) => h('div', {
                 key: `${String(row.providerId)}-${String(row.root)}-${index}`,
-                'data-suite-bootstrap-row': String(row.state),
+                'data-engineering-bootstrap-row': String(row.state),
                 style: { display: 'flex', flexDirection: 'column', gap: '4px', padding: '8px 0', borderTop: index === 0 ? 'none' : '1px solid rgba(127,127,127,.2)' },
               },
                 h('div', { style: { fontWeight: 600 } }, `${String(row.state)} · ${String(row.step ?? '')}`),
@@ -2978,16 +2978,16 @@ tags: ['综合召回', '链接传播', '可选向量'],
                       h('button', {
                         type: 'button',
                         className: 'cs-btn',
-                        'data-suite-bootstrap-install': 'true',
+                        'data-engineering-bootstrap-install': 'true',
                         disabled: busyKey !== null,
                         onClick: () => {
-                          void saveDetail(`bootstrap-install:${String(row.root)}`, `/context-suite/api/providers/bootstrap/install?providerId=${encodeURIComponent(String(row.providerId))}&root=${encodeURIComponent(String(row.root))}`)
+                          void saveDetail(`bootstrap-install:${String(row.root)}`, `/context-engineering/api/providers/bootstrap/install?providerId=${encodeURIComponent(String(row.providerId))}&root=${encodeURIComponent(String(row.root))}`)
                         },
                       }, busyKey === `bootstrap-install:${String(row.root)}` ? t('saving') : t('bootstrapInstall')),
                       h('button', {
                         type: 'button',
                         className: 'cs-btn',
-                        'data-suite-bootstrap-consent': 'true',
+                        'data-engineering-bootstrap-consent': 'true',
                         disabled: busyKey !== null,
                         onClick: () => { void saveConsentInstall(row) },
                       }, busyKey === `bootstrap-consent:${String(row.root)}` ? t('saving') : t('bootstrapAlwaysInstall')),
@@ -2997,10 +2997,10 @@ tags: ['综合召回', '链接传播', '可选向量'],
                   ? h('div', null, h('button', {
                       type: 'button',
                       className: 'cs-btn',
-                      'data-suite-bootstrap-retry': 'true',
+                      'data-engineering-bootstrap-retry': 'true',
                       disabled: busyKey !== null,
                       onClick: () => {
-                        void saveDetail(`bootstrap:${String(row.root)}`, `/context-suite/api/providers/bootstrap/retry?providerId=${encodeURIComponent(String(row.providerId))}&root=${encodeURIComponent(String(row.root))}`)
+                        void saveDetail(`bootstrap:${String(row.root)}`, `/context-engineering/api/providers/bootstrap/retry?providerId=${encodeURIComponent(String(row.providerId))}&root=${encodeURIComponent(String(row.root))}`)
                       },
                     }, busyKey === `bootstrap:${String(row.root)}` ? t('saving') : t('bootstrapRetry')))
                   : null,
@@ -3008,10 +3008,10 @@ tags: ['综合召回', '链接传播', '可选向量'],
                   ? h('div', null, h('button', {
                       type: 'button',
                       className: 'cs-btn',
-                      'data-suite-bootstrap-cancel': 'true',
+                      'data-engineering-bootstrap-cancel': 'true',
                       disabled: busyKey !== null,
                       onClick: () => {
-                        void saveDetail(`bootstrap-cancel:${String(row.root)}`, `/context-suite/api/providers/bootstrap/cancel?providerId=${encodeURIComponent(String(row.providerId))}&root=${encodeURIComponent(String(row.root))}`)
+                        void saveDetail(`bootstrap-cancel:${String(row.root)}`, `/context-engineering/api/providers/bootstrap/cancel?providerId=${encodeURIComponent(String(row.providerId))}&root=${encodeURIComponent(String(row.root))}`)
                       },
                     }, busyKey === `bootstrap-cancel:${String(row.root)}` ? t('saving') : t('bootstrapCancel')))
                   : null,
@@ -3030,7 +3030,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
       return String(snapshot && snapshot.active || 'en').toLowerCase().startsWith('zh') ? 'zh' : 'en'
     }
 
-    function ContextSuitePanel({ t, locale }) {
+    function ContextEngineeringPanel({ t, locale }) {
       const { data, error, loading, at, load } = useOverviewData()
       const lang = useActiveLanguage(locale)
       const [draft, setDraft] = useState(null)
@@ -3123,7 +3123,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
         setDraft(target)
         void (async () => {
           try {
-            await post(`/context-suite/api/config?setting=${setting}&value=${encodeURIComponent(id)}`)
+            await post(`/context-engineering/api/config?setting=${setting}&value=${encodeURIComponent(id)}`)
             await load()
             if (alive.current) {
               setDraft(null)
@@ -3156,13 +3156,13 @@ tags: ['综合召回', '链接传播', '可选向量'],
         setSelectionError(null)
         try {
           if (algorithms.raw.compression !== '' && algorithms.raw.compression !== defaults.compression) {
-            await post(`/context-suite/api/config?setting=compression.algorithmId&value=${encodeURIComponent(defaults.compression)}`)
+            await post(`/context-engineering/api/config?setting=compression.algorithmId&value=${encodeURIComponent(defaults.compression)}`)
           }
           if (algorithms.raw.recaller !== '') {
-            await post('/context-suite/api/config?setting=memory.recallerId&value=')
+            await post('/context-engineering/api/config?setting=memory.recallerId&value=')
           }
           if (algorithms.raw.extractor !== '') {
-            await post('/context-suite/api/config?setting=memory.extractorId&value=')
+            await post('/context-engineering/api/config?setting=memory.extractorId&value=')
           }
           await load()
           if (alive.current) {
@@ -3183,7 +3183,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
         setProviderNotice(null)
         setProviderError(null)
         try {
-          await post(`/context-suite/api/providers/toggle?id=${encodeURIComponent(entry.id)}&enabled=${enabled}`)
+          await post(`/context-engineering/api/providers/toggle?id=${encodeURIComponent(entry.id)}&enabled=${enabled}`)
           await load()
           if (alive.current) {
             setProviderNotice(`${t('saved')} · ${entry.title || entry.id}: ${enabled ? t('enabled') : t('disabled')}`)
@@ -3209,7 +3209,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
             type: 'button',
             className: 'cs-btn',
             style: styles.button,
-            'data-suite-restore-defaults': 'true',
+            'data-engineering-restore-defaults': 'true',
             disabled: controlsBusy || loading,
             onClick: () => { void restoreDefaults() },
           }, t('restoreDefaults')),
@@ -3225,8 +3225,8 @@ tags: ['综合召回', '链接传播', '可选向量'],
       if (detailOpen) {
         return h('div', {
           className: 'cs-ui-root cs-scroll-surface',
-          'data-suite-selection': 'true',
-          'data-suite-detail-mode': 'true',
+          'data-engineering-selection': 'true',
+          'data-engineering-detail-mode': 'true',
         },
           h('div', { className: 'cs-page', style: styles.root },
             header,
@@ -3256,7 +3256,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
         )
       }
 
-      return h('div', { className: 'cs-ui-root cs-scroll-surface', 'data-suite-selection': 'true' },
+      return h('div', { className: 'cs-ui-root cs-scroll-surface', 'data-engineering-selection': 'true' },
         h('div', { className: 'cs-page', style: styles.root },
           header,
           selectionError !== null
@@ -3274,7 +3274,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
             busy: controlsBusy,
             title: t('algorithmsCompression'),
             hint: t('compressionHint'),
-            name: 'context-suite-compression',
+            name: 'context-engineering-compression',
             algorithms: algorithms.compressionAlgorithms,
             value: effective.compression,
             onSelect: (id) => select('compression', id),
@@ -3289,7 +3289,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
             busy: controlsBusy,
             title: t('algorithmsRecall'),
             hint: t('recallHint'),
-            name: 'context-suite-recaller',
+            name: 'context-engineering-recaller',
             algorithms: algorithms.recallers,
             value: effective.recaller,
             onSelect: (id) => select('recaller', id),
@@ -3301,15 +3301,15 @@ tags: ['综合召回', '链接传播', '可选向量'],
             busy: controlsBusy,
             title: t('algorithmsExtract'),
             hint: t('extractHint'),
-            name: 'context-suite-extractor',
+            name: 'context-engineering-extractor',
             algorithms: algorithms.extractors,
             value: effective.extractor,
             onSelect: (id) => select('extractor', id),
             onOpen: (id) => openDetail('extractor', id),
           }),
-          h('div', { className: 'cs-foot', 'data-suite-defaults': 'true' }, defaultFooter),
+          h('div', { className: 'cs-foot', 'data-engineering-defaults': 'true' }, defaultFooter),
 
-          h('section', { style: { ...styles.card, ...styles.sectionBlock }, 'data-suite-tools': 'true' },
+          h('section', { style: { ...styles.card, ...styles.sectionBlock }, 'data-engineering-tools': 'true' },
             h('div', { className: 'cs-section-head' },
               h('h2', { className: 'cs-section-title' }, t('tools')),
               h('span', { className: 'cs-section-hint' }, t('toolsHint')),
@@ -3320,7 +3320,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
               ? h('div', { style: styles.muted }, t('toolsUnavailable'))
               : providerCatalog.length === 0
                 ? h('div', { style: styles.muted }, t('noTools'))
-                : h('div', { className: 'cs-cards', 'data-suite-provider-grid': 'true' }, providerCatalog.map((entry) => h(ProviderChoice, {
+                : h('div', { className: 'cs-cards', 'data-engineering-provider-grid': 'true' }, providerCatalog.map((entry) => h(ProviderChoice, {
                     key: entry.id,
                     entry,
                     busy: providerBusy === entry.id,
@@ -3385,7 +3385,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
               t,
               onBack: () => setSelected(null),
               detailHref: selected !== null
-                ? `/context-suite/detail?view=session&sessionId=${encodeURIComponent(sessionId)}&capability=${encodeURIComponent(selected)}`
+                ? `/context-engineering/detail?view=session&sessionId=${encodeURIComponent(sessionId)}&capability=${encodeURIComponent(selected)}`
                 : undefined,
             })
           : h('div', { style: styles.cardGrid },
@@ -3397,30 +3397,30 @@ tags: ['综合召回', '链接传播', '可选向量'],
     function apply(ctx) {
       const locale = ctx.locale
       const t = ctx.locale.bind(NS)
-      ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'context-suite: dictionaries')
+      ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'context-engineering: dictionaries')
       ctx.slots.inject('settings.section', () => ctx.slots.register({
         name: 'settings.section',
-        id: 'context-suite',
+        id: 'context-engineering',
         order: 40,
         label: () => t('title'),
         locale: NS,
-      }, SuiteSettings))
+      }, EngineeringSettings))
       ctx.slots.inject('main', () => ctx.slots.register({
         name: 'main',
-        key: 'context-suite',
+        key: 'context-engineering',
         locale: NS,
         inject: () => ({ t, locale }),
-      }, ContextSuitePanel))
+      }, ContextEngineeringPanel))
       ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
         name: 'sidebar.panellist',
-        id: 'context-suite',
+        id: 'context-engineering',
         order: 80,
         label: () => t('title'),
         locale: NS,
-      }, SuitePanelIcon))
+      }, EngineeringPanelIcon))
       ctx.slots.inject('conversation.view', () => ctx.slots.register({
         name: 'conversation.view',
-        id: 'context-suite',
+        id: 'context-engineering',
         order: 20,
         label: () => t('tabLabel'),
         locale: NS,

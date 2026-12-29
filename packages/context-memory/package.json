@@ -2,7 +2,7 @@
   "name": "@morning-start/dsh-context-memory",
   "version": "0.1.0",
   "private": true,
-  "description": "Cross-session memory for the Context Suite bundle: in-memory claim store, extractor/recaller registries, deterministic built-ins, recall injection phase and the contextMemory service.",
+  "description": "Cross-session memory for the Context Engineering bundle: in-memory claim store, extractor/recaller registries, deterministic built-ins, recall injection phase and the contextMemory service.",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",

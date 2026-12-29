@@ -106,7 +106,7 @@ function normalizeQuoteText(text: string): string {
 
 /**
  * Port of forge's user-constraint-first (UCF) compressor. The legacy algorithm
- * read event objects and checked source.kind; the suite SDK only carries
+ * read event objects and checked source.kind; the bundle SDK only carries
  * seq/role/text, so `role === 'user'` is the real-user signal and injected
  * messages are expected to have another role (or be filtered by the host).
  */
@@ -196,7 +196,7 @@ function quoteLineOf(text: string, maxChars: number): string {
 
 /**
  * Port of forge's failure-first-extractive (FFE). The legacy algorithm read
- * graph failure edges; the suite SDK carries only messages, so a message with
+ * graph failure edges; the bundle SDK carries only messages, so a message with
  * an error-like line is the failure candidate and the newest user messages are
  * kept as fallback context. Quotes remain verbatim prefixes.
  */
@@ -328,7 +328,7 @@ const TOC_SCHEMA = {
 }
 
 /**
- * Port of forge's tool-output-compact (TOC). The suite SDK carries messages, so
+ * Port of forge's tool-output-compact (TOC). The bundle SDK carries messages, so
  * tool-role messages are the candidates and their normalized text supplies the
  * literal selected lines. Non-tool messages are folded when this algorithm runs.
  */
@@ -700,7 +700,7 @@ function transcriptOf(messages: CompressionRequest['messages'], maxChars: number
 
 /**
  * Model-based compression sample adapted from forge's structured/hierarchical
- * summary family. The suite engine owns replacement, so this algorithm only
+ * summary family. The bundle engine owns replacement, so this algorithm only
  * produces a digest and replaces the whole incoming window. A missing model or
  * a model failure falls back to a deterministic transcript digest.
  */
@@ -967,7 +967,7 @@ function shsRenderItems(items: readonly ShsItem[]): string {
 }
 
 /**
- * Message-level adaptation of forge's structured-handoff (SHS). Suite's SDK
+ * Message-level adaptation of forge's structured-handoff (SHS). Engineering's SDK
  * carries only seq/role/text and a single model port, so event types are
  * mapped to user / assistant / tool messages. HS supersedes it now that the
  * per-session hierarchy tree and reinjection are migrated.
@@ -1426,7 +1426,7 @@ function sgcPlan(
 /**
  * Message-level adaptation of forge's self-governing-context (rule planner).
  * Turns are delimited by user messages; tool messages are the tool objects.
- * The suite message contract has no skill-state objects, so skills stay empty
+ * The bundle message contract has no skill-state objects, so skills stay empty
  * even though keepSkillObjects remains part of the compatible settings schema.
  */
 export const selfGoverningContextAlgorithm: CompressionAlgorithm = defineCompressionAlgorithm({

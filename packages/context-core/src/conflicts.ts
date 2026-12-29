@@ -1,6 +1,6 @@
 /**
- * Plugins known to own the same two writers (compression / memory) as the suite.
- * The suite reports them as conflicts so the user can disable one side instead
+ * Plugins known to own the same two writers (compression / memory) as the bundle.
+ * The bundle reports them as conflicts so the user can disable one side instead
  * of running two automatic writers in one session.
  */
 export interface CompetingPluginDefinition {
@@ -13,8 +13,8 @@ export const COMPETING_CONTEXT_PLUGINS: readonly CompetingPluginDefinition[] = O
   { id: 'dsh-active-compression', reason: 'owns automatic session-history compression' },
   { id: 'dsh-gokifu-compact', reason: 'writes compressed digests into session history' },
   { id: 'dsh-gokifu-longmemory', reason: 'writes its own long-term memory claims' },
-  { id: 'dsh-context-forge', reason: 'previous compression + memory project; the suite replaces it' },
-  { id: 'dsh-context-enhance', reason: 'previous provider center; the suite replaces it' },
+  { id: 'dsh-context-forge', reason: 'previous compression + memory project; the bundle replaces it' },
+  { id: 'dsh-context-enhance', reason: 'previous provider center; the bundle replaces it' },
 ])
 
 export interface CompetingPluginHit {

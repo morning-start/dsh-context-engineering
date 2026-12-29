@@ -19,7 +19,7 @@
 
 ## 2. 修改文件
 
-- `packages/context-suite/src/index.ts`：direct handler 内 stopActiveProvider + editRow 前后调用。
+- `packages/context-engineering/src/index.ts`：direct handler 内 stopActiveProvider + editRow 前后调用。
 - 文档：本文件、README、migration-status。
 - 无新增单测（在线 provider 重启需要启用 provider + agent pre-step E2E；本轮只做构建/既有 tests）。
 

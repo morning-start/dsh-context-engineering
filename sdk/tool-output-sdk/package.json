@@ -2,7 +2,7 @@
   "name": "@morning-start/dsh-context-tool-output-sdk",
   "version": "0.1.0",
   "private": true,
-  "description": "Tool-output interceptor contract SDK for dsh-context-suite: one-result interceptor descriptors, validation and failure-isolated invocation. No host, no pipeline, no hook.",
+  "description": "Tool-output interceptor contract SDK for dsh-context-engineering: one-result interceptor descriptors, validation and failure-isolated invocation. No host, no pipeline, no hook.",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",

@@ -2,7 +2,7 @@
 
 - 日期：2026-12-26
 - 状态：已接受；SDK 边界已部分被 [0056](0056-context-engineering-framework.md) 修订
-- 范围：`dsh-context-suite` 的扩展契约边界；不改变对外只发布一个 bundle 的安装形态。
+- 范围：`dsh-context-engineering` 的扩展契约边界；不改变对外只发布一个 bundle 的安装形态。
 
 ## 结论
 
@@ -29,7 +29,7 @@
 - `context-core`：phase、注入预算、writer 冲突仲裁是运行时编排协议，不是当前给外部作者的扩展面；内部包保留。只有将来明确开放第三方 phase/context 注入作者时，才考虑单独的 `runtime-sdk`。
 
 > 0056 修订（2026-12-28）：`context-core` 提升为宿主无关的框架核心；第三方通过 `context-sdk` 的策略/后端/传输契约扩展。runtime/adapter 契约纳入 `context-sdk`，不再单列 `runtime-sdk`，直到出现独立于上下文策略的运行面需求。
-- `context-suite` 的状态 API、设置页、侧边栏、会话 `Context` tab：宿主 UI/控制面，不构成扩展契约。
+- `context-engineering` 的状态 API、设置页、侧边栏、会话 `Context` tab：宿主 UI/控制面，不构成扩展契约。
 - 单独算法（如某个 memory recaller 或 compression algorithm）：它们是实现，属于对应 SDK 的使用者，不各发一个 SDK。
 
 ## 生命周期归属
@@ -53,7 +53,7 @@ sdk/*（无宿主、无引擎、SDK 之间不互相依赖）
 packages/*（引擎/控制面/实现）
         ^
         |
-context-suite（唯一安装入口）
+context-engineering（唯一安装入口）
 ```
 
 `context-core` 也不 import 某个 SDK；共享的只是底层运行时协议。新增 SDK 时必须同时满足：

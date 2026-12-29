@@ -32,24 +32,24 @@
 ### 1.3 写接口
 
 ```http
-POST /context-suite/api/algorithm-setting?kind=compression&id=<id>&field=<field>&value=<value>
-POST /context-suite/api/algorithm-setting?kind=compression&id=<id>&reset=true
+POST /context-engineering/api/algorithm-setting?kind=compression&id=<id>&field=<field>&value=<value>
+POST /context-engineering/api/algorithm-setting?kind=compression&id=<id>&reset=true
 ```
 
 - `kind`: `compression` | `recaller` | `extractor`。
 - 校验顺序：kind 合法 → id 非空/≤80 → 在 `details` 的 summary 中找到 id → 写入时该 field 在算法 `settings.fields` 内 → 按 `type` 校验（number 有限且在 min/max 内；boolean 只能是 true/false；string 可检查 enum）→ 找到 row → `configEditor.editRow`。
 - 值等于 `field.default` 时**删除该字段**；因此「只存 override」且 UI 恢复默认按钮可按 override 数是否为零决定 disabled。`reset=true` 删除该算法整个 entry。
-- 错误信封沿用 suite：`suite/unknown-algorithm-kind` / `suite/missing-algorithm-id` / `suite/unknown-algorithm` / `suite/unknown-algorithm-field` / `suite/invalid-value` / `suite/missing-algorithm-value`（400/404）。
+- 错误信封沿用 bundle：`engineering/unknown-algorithm-kind` / `engineering/missing-algorithm-id` / `engineering/unknown-algorithm` / `engineering/unknown-algorithm-field` / `engineering/invalid-value` / `engineering/missing-algorithm-value`（400/404）。
 - `POST` allowlist 加 `/algorithm-setting`（漏加时会 405 GET only，沙盒已抓到并修正）。
 - 响应：`{ ok:true, kind, id, field, value, rowId }` 或 `{ ok:true, kind, id, reset:true, rowId }`。
 
 ## 2. 详情页 UI
 
-- `AlgorithmDetailView` 新增 **「这个算法的设置」** 卡片（`data-suite-algorithm-settings=true`），排在「相关配置（全局）」之前：
+- `AlgorithmDetailView` 新增 **「这个算法的设置」** 卡片（`data-engineering-algorithm-settings=true`），排在「相关配置（全局）」之前：
   - 读取 `algorithm.settings.fields`；每个字段渲染 number → `NumberSetting`、boolean → `SettingRow`（`ToggleSwitch`）、string → `TextSetting`；number 用 schema 的 min/max/step（整数默认值 step 1，非整数 0.05）。
   - 字段标签走 `SETTING_ZH` 中文映射（keepRecent / maxQuoteChars / budgetTokens / evidenceWeight / maxClaims … 约 34 个已知键）；未知键回退原始 key；英文 locale 直接用 key。
   - 当前值取 `overrides[id][field] ?? field.default`。字段保存按钮 `POST .../algorithm-setting?...&field=<key>&value=<value>`；成功后 `load()`、提示「已保存」；失败显示原 `actionFailed` 错误。
-  - 底部「恢复此算法默认值」(`data-suite-algorithm-settings-reset`) → `...&reset=true`；无 override 时 disabled；成功后提示「已恢复此算法默认值」并回读 field 默认值。
+  - 底部「恢复此算法默认值」(`data-engineering-algorithm-settings-reset`) → `...&reset=true`；无 override 时 disabled；成功后提示「已恢复此算法默认值」并回读 field 默认值。
   - 消息框按 section 分开：`messageScope` 为 `algorithm` / `global`，不再把算法级保存结果显示到下面的全局配置区。
   - 保存期间 `busyKey` 全局禁字段和 reset；`busyKey` 用 `algorithm:<field>` 区分。
 - 形式是**逐字段保存**（复用已有 `NumberSetting` / `SettingRow` / `TextSetting` 的按钮与校验），不是 forge 的整个 draft 一次提交；reset 是整算法。选中的算法仍然只有自动保存的选择。
@@ -57,23 +57,23 @@ POST /context-suite/api/algorithm-setting?kind=compression&id=<id>&reset=true
 
 ## 3. 修改文件
 
-- `packages/context-suite/client.js`: `SETTING_ZH`、per-alg schema 渲染、reset、`messageScope`、新 i18n（`algorithmSettings*`）、CSS `.cs-detail-actions`；`asRecord` 空值用 `|| {}` 修正（否则 `Object.keys(null)` 让详情 slot 崩掉，CDP console 已抓到）。
-- `packages/context-suite/src/index.ts`: `ALGORITHM_SETTING_TARGETS`、`algorithmDescriptorOf`、`algorithmFieldSchemaOf`、`parseAlgorithmSettingValue`、`/algorithm-setting` 路由、POST allowlist。
+- `packages/context-engineering/client.js`: `SETTING_ZH`、per-alg schema 渲染、reset、`messageScope`、新 i18n（`algorithmSettings*`）、CSS `.cs-detail-actions`；`asRecord` 空值用 `|| {}` 修正（否则 `Object.keys(null)` 让详情 slot 崩掉，CDP console 已抓到）。
+- `packages/context-engineering/src/index.ts`: `ALGORITHM_SETTING_TARGETS`、`algorithmDescriptorOf`、`algorithmFieldSchemaOf`、`parseAlgorithmSettingValue`、`/algorithm-setting` 路由、POST allowlist。
 - `packages/context-compression/src/{registry,service,session-compression}.ts`: summary `settings`、config `algorithmSettingsById`、runtime 选择。
 - `packages/context-memory/src/{registry,service}.ts`: summary `settings`、两张 settings map、extract/recall 合并。
-- 测试：compression 新增 summary/config 读取与运行时 override 测试；memory 新增运行时 extractor/recaller override 测试与 summary 断言；suite 在既有 settings 写入测试里新增 save/reset/非法 field/非法 range/未知算法断言（fake algorithms 增加 settings）。
+- 测试：compression 新增 summary/config 读取与运行时 override 测试；memory 新增运行时 extractor/recaller override 测试与 summary 断言；bundle 在既有 settings 写入测试里新增 save/reset/非法 field/非法 range/未知算法断言（fake algorithms 增加 settings）。
 - 文档：本文件、caption `docs/caption/per-algorithm-settings.md`、根 README / package README / migration-status / 0009 注释。
 
 ## 4. 验证
 
-- `node --check packages/context-suite/client.js` 通过；`pnpm build`、`pnpm typecheck` 通过；`pnpm -r --if-present test` **115 pass / 0 fail**（112 → 115）。
-- `dsh_plugin_check packages/context-suite`：0 fail / 2 既有 warn；`dsh_project_check packages/context-suite`：11 pass。
+- `node --check packages/context-engineering/client.js` 通过；`pnpm build`、`pnpm typecheck` 通过；`pnpm -r --if-present test` **115 pass / 0 fail**（112 → 115）。
+- `dsh_plugin_check packages/context-engineering`：0 fail / 2 既有 warn；`dsh_project_check packages/context-engineering`：11 pass。
 - 沙盒 3101（`suite-check`，1440×1100）CDP：
   - GFC 详情：`这个算法的设置` 3 个 number 字段（每处引用最多字符数 20–2000 / 额外保留的最近用户消息数 0–10 / Token 预算 40–40000），下方全局配置 3 个字段，总 6 个 number。
   - 用真实 input 事件把 GFC `maxQuoteChars` 改成 180 → 保存 → UI 值 180、消息「已保存」、reset button 由 disabled 变 enabled、overview `algorithmSettingsById['goal-failure-constraint'] = { maxQuoteChars: 180 }`；点恢复 → UI 200、消息「已恢复此算法默认值」、override entry 消失、reset 再 disabled。
   - Hybrid recall 详情：per-alg 4 个字段（证据权重 / 新近权重 / 时间半衰期（天）/ 实体权重），改 `evidenceWeight` 0.3→0.35 → overview `recallerSettingsById['hybrid-recall'] = { evidenceWeight: 0.35 }`；恢复 → 0.3 / null。
   - UCE 详情：per-alg 2 个字段（最多提取条数 / 每处引用最多字符数），证明 extractor 分支也能从 schema 渲染。
-  - 直打 API：recaller、extractor save/reset 200 并回读 maps；`maxQuoteChars=-1` → 400 `suite/invalid-value`；未知 field → 400 `suite/unknown-algorithm-field`；未知 kind → 400 `suite/unknown-algorithm-kind`。
+  - 直打 API：recaller、extractor save/reset 200 并回读 maps；`maxQuoteChars=-1` → 400 `engineering/invalid-value`；未知 field → 400 `engineering/unknown-algorithm-field`；未知 kind → 400 `engineering/unknown-algorithm-kind`。
   - 回归：选择自动保存仍 `detailOpened:false`、失败回滚/alert、返回列表 18 卡、Provider checkbox 启停、设置页 switch、滚动、自动保存、生命周期与 `Runtime.exceptionThrown=[]` 全通过；浅/深截图重拍（GFC 详情图现在显示 6 个 number，含算法设置卡）。
 - 运行时单测：compression override `recentUserMessages:0` 后 digest 不再含 `[seq 2 · user]` 且 `kept 1 item`（默认含）；memory extractor override `maxClaims:1` 从 2 条降到 1 条，recaller `lexical-recall.minScore=0.99` 使命中 1→0。
 

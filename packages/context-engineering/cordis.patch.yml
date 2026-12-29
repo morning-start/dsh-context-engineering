@@ -1,4 +1,4 @@
-# @morning-start/dsh-context-suite — bundle patch layer.
+# @morning-start/dsh-context-engineering — bundle patch layer.
 #
 # Six Host rows, mounted in order. Each internal package is an ordinary DSH
 # plugin module and can be toggled independently once installed:
@@ -7,7 +7,7 @@
 #   - dsh-context-memory      provides contextMemory, registers the memory:recall phase on contextCore
 #   - dsh-context-provider    provides contextProvider (registry + lazy lifecycle)
 #   - dsh-context-tool-output provides contextToolOutput (interceptor pipeline)
-#   - dsh-context-suite       provides contextSuite (unified status + conflict detection)
+#   - dsh-context-engineering       provides contextEngineering (unified status + conflict detection)
 #
 # No agent preset is patched, so installing this bundle leaves every existing
 # preset's composition unchanged.
@@ -30,5 +30,5 @@
       name: '@morning-start/dsh-context-provider'
     - id: dsh-context-tool-output
       name: '@morning-start/dsh-context-tool-output'
-    - id: dsh-context-suite
-      name: '@morning-start/dsh-context-suite'
+    - id: dsh-context-engineering
+      name: '@morning-start/dsh-context-engineering'

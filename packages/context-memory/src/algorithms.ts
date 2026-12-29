@@ -184,7 +184,7 @@ function claimTimestamp(claim: Claim): number | null {
 /**
  * Port of forge's rule-recency recall (RPR). It recalls only rule / preference /
  * fact / pattern claims, weights kind and token IDF, and applies a half-life
- * decay when the host supplies a clock. The suite claim schema has createdAt /
+ * decay when the host supplies a clock. The bundle claim schema has createdAt /
  * updatedAt instead of occurredAt, so recency uses the latest claim timestamp.
  */
 export const ruleRecencyRecaller: MemoryRecaller = defineMemoryRecaller({
@@ -268,7 +268,7 @@ const ECR_KIND_WEIGHT: Readonly<Record<string, number>> = { antipattern: 1.25, r
 
 /**
  * Port of forge's multi-evidence recall (ECR). Lexical hit is required; extra
- * support entries and promotion to semantic increase the score. The suite
+ * support entries and promotion to semantic increase the score. The bundle
  * claim store keeps support references, so no extra port is needed.
  */
 export const evidenceConsensusRecaller: MemoryRecaller = defineMemoryRecaller({
@@ -776,7 +776,7 @@ const TVR_SCHEMA = {
 /**
  * Port of forge's tiered-verified recall (TVR). It keeps hybrid ordering and
  * attaches verification metadata: a missing query entity or a candidate claim
- * needs escalation. The suite has no raw-session-log port here, so the
+ * needs escalation. The bundle has no raw-session-log port here, so the
  * verification record is returned to the host rather than fetching evidence.
  */
 export const tieredVerifiedRecaller: MemoryRecaller = defineMemoryRecaller({

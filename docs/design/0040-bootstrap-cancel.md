@@ -25,12 +25,12 @@
 - `retry` 逻辑不变：pending 存在时复用；cancel 后 pending 结束时 record skipped，之后 retry 可删 record 重跑。
 - `ProviderBootstrap` 接口增 cancel；ProviderService.cancelBootstrap。
 
-## 3. Suite API / UI
+## 3. Engineering API / UI
 
-- `POST /context-suite/api/providers/bootstrap/cancel?providerId=&root=`：
+- `POST /context-engineering/api/providers/bootstrap/cancel?providerId=&root=`：
   - 参数缺失 400；service 不可用 503；
   - 成功返回 `{ok:true,providerId,root,cancelled:boolean}`（false 表示当前没有可取消任务）。
-- Provider 详情 bootstrap row 在 state=`running` 时显示「取消初始化 / Cancel initialization」按钮（`data-suite-bootstrap-cancel=true`）：
+- Provider 详情 bootstrap row 在 state=`running` 时显示「取消初始化 / Cancel initialization」按钮（`data-engineering-bootstrap-cancel=true`）：
   - POST cancel API；
   - busy= `bootstrap-cancel:<root>` 时禁用/显示 saving；
   - 之后 load 刷新，任务完成后状态应转 skipped（需等 exec 结束/下一次刷新）。
@@ -40,8 +40,8 @@
 
 - `packages/context-provider/src/bootstrap.ts`：exec signal/aborted、SetupContext.signal、definitions 传 signal、controllers/cancel/skipped。
 - `packages/context-provider/src/service.ts`：cancelBootstrap。
-- `packages/context-suite/src/index.ts`：POST cancel route + handler。
-- `packages/context-suite/client.js`：bootstrapCancel label + running 按钮。
+- `packages/context-engineering/src/index.ts`：POST cancel route + handler。
+- `packages/context-engineering/client.js`：bootstrapCancel label + running 按钮。
 - `packages/context-provider/test/provider.test.mjs`：bootstrap cancel 单测。
 - 文档：本文件、README、migration-status。
 

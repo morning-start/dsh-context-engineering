@@ -24,7 +24,7 @@
 
 - `InMemoryContextStore`：测试和自定义宿主；
 - `FileContextStore`：一个 item 一个 JSON 文件，文件名是 id 的 SHA-256，因此 id 中的 `../` 等片段不会造成路径穿越；
-- 默认路径：`<DSH_HOME>/context-suite/context-store`。
+- 默认路径：`<DSH_HOME>/context-engineering/context-store`。
 
 M1 只实现 `put/get`；检索索引、去重、TTL/retention 留给后续里程碑。
 
@@ -80,7 +80,7 @@ core: proposal 校验 -> 预算裁决 -> commit -> trace
 - `pnpm typecheck`：通过；
 - `pnpm -r --if-present test`：**187 pass / 0 fail**；
   - context-sdk 4、context-store 3、context-core 20、context-tool-output 18；
-  - 原有 compression 40、memory 40、provider 30、suite 11、其余四个 SDK 21；
+  - 原有 compression 40、memory 40、provider 30、bundle 11、其余四个 SDK 21；
 - 真实 headless 入口（mock OpenAI，provider 行关闭）：
   - 命令：`dsh --profile sb-headless --patch tmp/m1-tool-output-overlay.yml --json 'M1_TOOL_PROBE'`
   - 工具结果变成 `[context-store] read output was saved as ...`；
@@ -89,7 +89,7 @@ core: proposal 校验 -> 预算裁决 -> commit -> trace
 
 ## 5. 已知边界
 
-- `contextStore.enabled` 默认关闭，旧行为不变；还没有 suite 设置页控件；
+- `contextStore.enabled` 默认关闭，旧行为不变；还没有 bundle 设置页控件；
 - Store 没有检索/索引、TTL、压缩字节存储优化；`context-sdk` 仍是 private；
 - 压缩、记忆还没有迁到 `ContextPipeline`，也没有跨来源全局预算；
 - `context-tool-output` 目前只对“大输出替换为指针”这一种策略做了真实接入，未实现按内容类型选择的 JSON/日志 codec；

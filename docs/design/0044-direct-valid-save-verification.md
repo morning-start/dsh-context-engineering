@@ -10,7 +10,7 @@
 - 准备 fake codegraph package：
   - `tmp/fake-codegraph/package.json`：name `@colbymchenry/codegraph`, version `1.6.7`；
   - `tmp/fake-codegraph/entry.mjs`：空模块；
-- 沙盒重启后打开 context suite → codegraph Provider 详情 → direct runtime：
+- 沙盒重启后打开 context bundle → codegraph Provider 详情 → direct runtime：
   - runtime 选 node；
   - 解释器路径：真实 Node（`C:/Users/Hanes/.dsh/dsh-runtimes/.../node.exe`，用正斜杠避免 JS 字符串转义）；
   - 入口脚本：fake package 的 `entry.mjs` 绝对路径（正斜杠）；

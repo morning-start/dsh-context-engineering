@@ -80,7 +80,7 @@ export function createContextModeIndexInterceptor(options: ContextModeIntercepto
 
       const isError = meta['isError'] === true
       const callId = typeof meta['callId'] === 'string' ? meta['callId'] : ''
-      const source = `context-suite:${input.toolName}:${callId}${isError ? ':error' : ''}`
+      const source = `context-engineering:${input.toolName}:${callId}${isError ? ':error' : ''}`
       const signal = meta['signal']
       let batch: unknown
       try {
@@ -88,7 +88,7 @@ export function createContextModeIndexInterceptor(options: ContextModeIntercepto
           calls: [
             {
               type: 'tool-call',
-              id: `context-suite-internal-${++internalSequence}`,
+              id: `context-engineering-internal-${++internalSequence}`,
               name: indexTool,
               arguments: JSON.stringify({ content: input.text, source }),
             },
@@ -108,8 +108,8 @@ export function createContextModeIndexInterceptor(options: ContextModeIntercepto
       }
 
       let pointer = isError
-        ? `context-suite: ${input.toolName} failed and its error output was ${bytes} bytes. The full error output was indexed as "${source}" instead of being added to the conversation. Use ${searchTool} with queries describing what you need; the full output remains in the local Context Mode index.`
-        : `context-suite: ${input.toolName} output was ${bytes} bytes. The full output was indexed as "${source}" instead of being added to the conversation. Use ${searchTool} with queries describing what you need to see the relevant parts; the full output remains in the local Context Mode index.`
+        ? `context-engineering: ${input.toolName} failed and its error output was ${bytes} bytes. The full error output was indexed as "${source}" instead of being added to the conversation. Use ${searchTool} with queries describing what you need; the full output remains in the local Context Mode index.`
+        : `context-engineering: ${input.toolName} output was ${bytes} bytes. The full output was indexed as "${source}" instead of being added to the conversation. Use ${searchTool} with queries describing what you need to see the relevant parts; the full output remains in the local Context Mode index.`
       if (isError) {
         const preview = input.text.slice(0, previewChars)
         pointer += `\nFirst ${Math.min(input.text.length, previewChars)} characters:\n${preview}`

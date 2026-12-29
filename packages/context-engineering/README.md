@@ -1,6 +1,6 @@
-# @morning-start/dsh-context-suite
+# @morning-start/dsh-context-engineering
 
-DeepSeek Harness 上下文工程套件的统一安装入口。
+DeepSeek Harness 上下文工程的统一安装入口。
 
 bundle 的 `cordis.patch.yml` 挂载 6 个 Host row（按顺序）：
 
@@ -9,7 +9,7 @@ bundle 的 `cordis.patch.yml` 挂载 6 个 Host row（按顺序）：
 3. `dsh-context-memory` → `contextMemory`：claim store（JSON 持久化）、提取/召回、`memory:recall` phase、`agent/turn-stopping` 自动提取及 `memory_search` / `memory_mark` / `memory_extract_now` 工具
 4. `dsh-context-provider` → `contextProvider`：Provider 注册表 + 懒启动/空闲回收；MCP via 宿主 `mcpClientHost`，内置 opt-in manifest 清单
 5. `dsh-context-tool-output` → `contextToolOutput`：`tools/post-execute` 拦截器管线、截断、可选 Context Mode 外置
-6. `dsh-context-suite` → `contextSuite`：统一状态（`status(activePluginIds?)`）与冲突插件检测；`GET /context-suite/api`（含 `activePlugins`、`conflicts`、各行详情）、`POST /context-suite/api/settings` 与 `POST /context-suite/api/conflicts/disable`（需宿主 `webServer`，缺失时自动跳过）
+6. `dsh-context-engineering` → `contextEngineering`：统一状态（`status(activePluginIds?)`）与冲突插件检测；`GET /context-engineering/api`（含 `activePlugins`、`conflicts`、各行详情）、`POST /context-engineering/api/settings` 与 `POST /context-engineering/api/conflicts/disable`（需宿主 `webServer`，缺失时自动跳过）
 
 ## 浏览器半边
 
@@ -21,9 +21,9 @@ bundle 的 `cordis.patch.yml` 挂载 6 个 Host row（按顺序）：
 
 数据与写路径：
 
-- 读：`GET /context-suite/api/overview`（全局配置 + 算法目录（含 `lifecycle`）+ `provider.catalog`）、`GET /context-suite/api/session?sessionId=`（本会话运行快照）；刷新由打开、窗口聚焦或手动点击触发。
+- 读：`GET /context-engineering/api/overview`（全局配置 + 算法目录（含 `lifecycle`）+ `provider.catalog`）、`GET /context-engineering/api/session?sessionId=`（本会话运行快照）；刷新由打开、窗口聚焦或手动点击触发。
 - 默认：`compression-sdk` / `memory-sdk` 的算法描述符可带 `lifecycle: { stage, since, replacedBy?, removeAfter?, note? }`（缺省 stable）；registry 在未显式指定时按 recommended → stable → experimental → 可用的其他档选择一个，显式 id 始终优先。当前推荐档 = GFC / hybrid-recall / user-constraint-extractive。
-- 写：`POST /context-suite/api/config`（算法选择与阈值/文本配置，白名单 + 范围校验）、`POST /context-suite/api/settings`（4 个开关）、`POST /context-suite/api/providers/toggle?id=<内置 id>&enabled=<true|false>`（写 provider row 的 `providers`）、`POST /context-suite/api/conflicts/disable`（禁用 competing 插件）。全部经宿主 `configEditor.editRow()` / `pluginManager.setPluginEnabled()` 持久化并重载对应 row。
+- 写：`POST /context-engineering/api/config`（算法选择与阈值/文本配置，白名单 + 范围校验）、`POST /context-engineering/api/settings`（4 个开关）、`POST /context-engineering/api/providers/toggle?id=<内置 id>&enabled=<true|false>`（写 provider row 的 `providers`）、`POST /context-engineering/api/conflicts/disable`（禁用 competing 插件）。全部经宿主 `configEditor.editRow()` / `pluginManager.setPluginEnabled()` 持久化并重载对应 row。
 - row 重载时 memory/compression 通过 `ctx.effect` 释放 phase 注册，避免重复 phase 导致重启失败。
 
 ## 开发
@@ -32,8 +32,8 @@ bundle 的 `cordis.patch.yml` 挂载 6 个 Host row（按顺序）：
 
 ```bash
 pnpm install
-pnpm --filter @morning-start/dsh-context-suite build
-pnpm --filter @morning-start/dsh-context-suite test
+pnpm --filter @morning-start/dsh-context-engineering build
+pnpm --filter @morning-start/dsh-context-engineering test
 ```
 
 ## 检查
@@ -48,7 +48,7 @@ dsh_project_check <this directory>
 ## 范围
 
 - 只做统一入口、编排和状态，不在这里实现具体压缩/记忆算法；
-- `GET /context-suite/api` 返回各行 service 是否就绪、已注册 phase、writer、活动插件、冲突、压缩/记忆/Provider/工具输出详情，供设置页、沙盒与故障排查使用；写接口只接受白名单设置键与当前冲突插件名；
+- `GET /context-engineering/api` 返回各行 service 是否就绪、已注册 phase、writer、活动插件、冲突、压缩/记忆/Provider/工具输出详情，供设置页、沙盒与故障排查使用；写接口只接受白名单设置键与当前冲突插件名；
 - 内部插件按 `context-core`、`context-compression`、`context-memory`、`context-provider`、`context-tool-output` 拆分；
 - 第一阶段只使用 TypeScript。
 

@@ -2,8 +2,8 @@
 
 > 2026-12-26 修订：下方的职责划分已被 [0005](0005-ui-ia-role-split.md) 取代——左侧边栏改为算法/工具选择面，设置页只放全局配置，会话 `Context` tab 只放本会话运行详情。本文保留为当时的历史设计记录。
 
-状态：Batch A/B/C 已实现（统一快照 API、设置页收口、侧边栏只读总览、会话 `Context` View tab）  
-范围：Context Suite 在 DSH Web / Desktop 客户端的三处入口  
+状态：Batch A/B/C 已实现（统一快照 API、设置页收口、侧边栏只读总览、会话 `Context` View tab）
+范围：Context Engineering 在 DSH Web / Desktop 客户端的三处入口
 假设：本文的「会话顶部的 Tab UI」指会话头部的 View tabs（Chat、Trajectory 等切换主视图的那排 Tab）。如果实际指的是绘画/画布，请先纠正这一条，其余管理原则不变。
 
 ## 一页结论
@@ -12,8 +12,8 @@
 
 | 入口 | 主要职责 | 读什么 | 写什么 | 生命周期 |
 |---|---|---|---|---|
-| 设置页 `Context Suite` | 全局配置、故障处理、冲突处置 | 全局快照 | 功能开关、禁用 competing 插件 | 常驻，用户主动打开 |
-| 左侧边栏 `Context Suite` | 全局健康入口 + 总览面板 | 全局快照 | 只做导航，不直接改配置 | 常驻，DSH 负责折叠/固定 |
+| 设置页 `Context Engineering` | 全局配置、故障处理、冲突处置 | 全局快照 | 功能开关、禁用 competing 插件 | 常驻，用户主动打开 |
+| 左侧边栏 `Context Engineering` | 全局健康入口 + 总览面板 | 全局快照 | 只做导航，不直接改配置 | 常驻，DSH 负责折叠/固定 |
 | 会话顶部 `Context` Tab | 当前会话的上下文状态 | 会话快照 | v1 只读（刷新/复制诊断/跳设置） | 仅非空会话，DSH 负责选中与记忆 |
 
 五条管理原则：
@@ -50,7 +50,7 @@
 
 ### 写路径
 
-1. 只有设置页调用写 API（沿用/扩展现有 `/context-suite/api/...` 写接口）。
+1. 只有设置页调用写 API（沿用/扩展现有 `/context-engineering/api/...` 写接口）。
 2. 写接口只做两件事：更新 Profile patch 中对应 row 的 config；写冲突时禁用 competing 插件。子系统不直接改别的 row。
 3. 写操作串行提交；按钮进入保存中状态；失败时回到旧值并显示错误，不能只弹一个「失败」而让开关停在中间态。
 4. 写入触发 row 重载，页面在重载后重新取快照；重载期间显示「生效中」，不假设立即生效。
@@ -65,7 +65,7 @@
 
 ### 接入
 
-- 继续占用 DSH 的 `settings.section`，id `dsh-context-suite`，标题 `Context Suite`，保持全局单入口。
+- 继续占用 DSH 的 `settings.section`，id `dsh-context-engineering`，标题 `Context Engineering`，保持全局单入口。
 - 不按子系统再拆多个设置 section：压缩、记忆、Provider、工具输出都在这一页内，由套件拥有页面壳。
 
 ### 信息架构（从上到下）
@@ -100,14 +100,14 @@
 
 ### 接入
 
-- 向 DSH 的 `sidebar.panellist` 注册一个根级面板项：id `context-suite`，图标 + 标签 `Context Suite`，建议排在已有全局面板之后。
-- 在 layout 的 `main` keyed slot 以同一个 id 注册面板内容，由 `ctx.layout.selectPanel('context-suite')` 切换。
+- 向 DSH 的 `sidebar.panellist` 注册一个根级面板项：id `context-engineering`，图标 + 标签 `Context Engineering`，建议排在已有全局面板之后。
+- 在 layout 的 `main` keyed slot 以同一个 id 注册面板内容，由 `ctx.layout.selectPanel('context-engineering')` 切换。
 - 可选：用 `sidebar.panellist.trailing` 给这一行注册一个只读状态点/数字（如冲突数）作为 `wide`/`active` 下的非交互内容；不把状态点做成按钮。
 - **不碰** `sidebar.workspaces`、`sidebar.session.action`、session 行和 DSH 原生的折叠/固定逻辑。
 
 ### 面板内容（全局总览，只读）
 
-1. 标题行：`Context Suite` + 版本 + 「打开设置」按钮。
+1. 标题行：`Context Engineering` + 版本 + 「打开设置」按钮。
 2. 健康条：服务就绪数、冲突数、活动功能数；冲突时显示高亮条。
 3. 四个紧凑卡：压缩（算法 + 最近运行）、记忆（claims + 算法数）、Provider（配置数 + 就绪数）、工具输出（Hook/外置状态 + 统计摘要）。
 4. 底部动作：打开设置；刷新。没有阈值表单、没有算法下拉框、没有启动/停止 provider。
@@ -115,7 +115,7 @@
 线框：
 
 ```
-┌ Context Suite                    [打开设置] ┐
+┌ Context Engineering                    [打开设置] ┐
 │ ● 服务 5/5   ⚠ 冲突 0   功能 3/4           │
 │ ┌ 压缩 ───────┐ ┌ 记忆 ───────┐            │
 │ │ window-digest│ │ 12 claims    │            │
@@ -130,15 +130,15 @@
 ### 默认与边界
 
 - 只注册一个面板项；不注册第二个「上下文记忆」「压缩」等侧边栏入口。
-- 面板可被 DSH 的用户 unpin/折叠；本套件不接管这个偏好，也不写 side bar 的 localStorage。
+- 面板可被 DSH 的用户 unpin/折叠；本插件不接管这个偏好，也不写 side bar 的 localStorage。
 - 点击行只导航到面板，不隐式启动/配置任何服务。
 
 ## 5. 会话顶部 Tab 怎么管理、展示什么
 
 ### 接入与生命周期
 
-- 注册一个 View Definition（建议 id `context-suite`，标签 `Context`），并通过会话的 View 渲染入口显示；不直接改 header DOM。
-- DSH 负责 View tab 的排布、选中、持久化与空会话隐藏；本套件不维护第二份 tab 顺序/选中状态，不注册多个功能 Tab。
+- 注册一个 View Definition（建议 id `context-engineering`，标签 `Context`），并通过会话的 View 渲染入口显示；不直接改 header DOM。
+- DSH 负责 View tab 的排布、选中、持久化与空会话隐藏；本插件不维护第二份 tab 顺序/选中状态，不注册多个功能 Tab。
 - 只对已有会话显示；空白会话沿用 DSH 的「不渲染 View tabs」行为。选中这个 Tab 时主区域显示会话上下文面板，不覆盖 Chat 的输入与滚动逻辑，不把设置表单搬进来。
 - 实现备注：会话 `usage` 来自 Host pre-step 的 tokenMeter，未发生过 pre-step 时显示空态；Provider 与尚未产生会话统计的工具输出在服务端标记 `sessionScoped: false` 时，卡片明确标「全局统计」。侧边栏「打开设置」在没有公开客户端 API 的情况下触发 DSH 设置快捷键（Ctrl+Alt+,），按钮同样带该快捷键提示。
 - 验收备注：三处入口的读取失败都改为 `ErrorBanner`（错误 + 重试），不只在整个快照为空时提供重试；加载中刷新按钮显示「刷新中…」。设置页四个开关补了 `aria-label`（行标签 + 状态）与 `aria-pressed`。已验焦点与可访问名称；Enter/Space 的真实按键激活与截图级视觉验收仍未单独执行。
@@ -189,7 +189,7 @@
 | 批 | 内容 | 验收 |
 |---|---|---|
 | A | 统一读模型与 API（global/session 快照），设置页按上面信息架构收口 | 设置页能打开/刷新/写开关；错误态与保存中可见；无冲突时不再重复 |
-| B | 侧边栏 `Context Suite` 面板入口与只读总览 | 点入后能看全局状态并跳设置；无第二入口；不侵入 session 行 |
+| B | 侧边栏 `Context Engineering` 面板入口与只读总览 | 点入后能看全局状态并跳设置；无第二入口；不侵入 session 行 |
 | C | 会话 `Context` View tab | 仅非空会话出现；只读内容按 session 过滤；切换/刷新不串会话数据 |
 | D | 真实入口验收与边界用例 | 服务缺失、冲突、保存失败、窄屏/键盘、空会话各走一遍 |
 

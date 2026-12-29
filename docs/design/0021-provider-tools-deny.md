@@ -69,7 +69,7 @@ mcp__context-mode__ctx_upgrade
 
 ## 4. 已知边界 / 后续
 
-- 只在 host 根 `tools` 服务上应用合并 deny；**没有 per-session/per-project 隔离**。当前 suite 的 provider lifecycle 也仍是 provider id 单实例，不是每 session 独立实例。
+- 只在 host 根 `tools` 服务上应用合并 deny；**没有 per-session/per-project 隔离**。当前 bundle 的 provider lifecycle 也仍是 provider id 单实例，不是每 session 独立实例。
 - 不隐藏已停止/未启用 provider 的工具，也不做项目可见工具的 allow-list（lighten 的 session/project `refreshRestrictions` 还有 own/all-instance/prefix 过滤）。
 - restrict 失败静默；没有把限制状态显示到 Provider UI/status。
 - 仍未迁：direct runtime Settings/HTTP 控件与 probe 保存、bootstrap、session/project 多实例策略、Context Mode 工具管线/hook、默认 host embedding/rerank 适配器与写侧 importance。

@@ -7,9 +7,9 @@
 | 压缩 | `window-digest` 确定性折叠 | `user-constraint-first`（forge UCF 的 SDK 适配）；`failure-first-extractive`（forge FFE 的消息级适配）；`tool-output-compact`（forge TOC 的消息级适配）；`observation-masking`（forge OM 的消息级适配）；`goal-and-recent-decisions`（forge GRD）；`goal-failure-constraint`（forge GFC 的消息级适配）；`model-summary`（forge structured/hierarchical model-summary 族的简化模型摘要 + 确定性回退）；`structured-handoff`（SHS 的消息级迁移，逐字锚点 + 可选模型项 + fallback；见 0011）；`recoverable-cascade`（RC 的消息级迁移 + bookmark 持久化 + `context_restore`；见 0012）；`self-governing-context`（SGC 规则 planner 的消息级迁移；见 0013）；`self-governing-context-model`（SGCM 模型 planner + 规则回退；见 0014）；`hierarchical-summary`（HS 摘要树 + 重注入；见 0015） | 压缩包测试 40 项（含 SHS 3 项、RC/restore 5 项、SGC 3 项、SGCM 2 项、HS + state 3 项）；UCF 预算/角色过滤；FFE/GFC 错误行优先/最近用户消息/样板行过滤；TOC 长工具输出关键行；OM 旧工具输出掩码/锚点；GRD 初始目标/最近助手决定；模型端口成功/缺失/失败回退；`compression:auto` 经 `contextCore.applyPreStep` 触发并追加 replace digest | 无（forge 压缩算法已全部迁移；其余领域见后续章节） |
 | 记忆 | `ruled-extractor`、`lexical-recall` | `user-constraint-extractive`（forge UCE）；`user-model-evidence-extraction`（forge MEE）；`rule-recency-recall`（forge RPR 的 claim 时间戳适配）；`evidence-consensus-recall`（forge ECR）；`hybrid-recall`（forge HR 的可用信号子集）；`intent-aware-recall`（forge IAR）；`tiered-verified-recall`（forge TVR 的验证标记）；`graph-anchored-recall`（forge GAR）；Host model port 与 service ports 接线；MEE 自动提取输入加入 assistant 与 tool call/result；`hybrid-recall` v3 消费可选 embedding / rerank 端口（无端口/失败回退），并融合 claim.importance 与 links/legacy `_store.links` 多跳传播；TVR 召回注入按 cite seq 从 live session snapshotEvents 取原文证据（缺失标需要核对原文）；提取写入 ingest/ingestUnique 走 reconcileClaims 并支持 remember/extractor/MEE 写侧 importance 与 UPDATE 继承；默认 host 新增可配置 HTTP embedding/rerank adapter（config/env → HR v3 ports，OpenAI-style embeddings / rerank 归一化，timeout，fail-open；设置页 UI 可填 URL/model/apiKeyEnv 并清空回退 env） | 记忆包测试 40 项；问句/引用过滤；quote 必须来自引用消息；模型输出校验；RPR 排除 antipattern、新近优先；ECR 多出处/语义状态加权；HR 路径实体召回；IAR 意图重排；TVR 缺失实体/candidate 标记；GAR 图锚定与无图回退；`RecallHit.signals/intentSignals/verification` 与 `RecallRequest.graph` 契约；MEE turn-stopping 事件输入测试；自动召回按配置 scope/limit/priority 注入；HTTP embedding/rerank adapter；reconcile 阈值三项 config/UI 保存回读 | 无（memory 领域本轮已清） |
 | Provider | MCP 驱动、内置清单、空闲回收；上一轮的 skills 驱动（SKILL.md / 已存在技能名） | 启动时机修正：激活与 `agent/created` 不再挂载 MCP，仅在 `agent/pre-step` 的 enter 决策懒启动；被拒绝步骤不启动；定时 `idleSweep` 回收；direct runtime 核心（validate/override/node entry/python launch/probe、driver command/args override、内置 4 个 stdio provider direct 描述）；tools.deny 对 ready provider 合并应用 tools.restrict 并随生命周期释放；本轮新增 Provider 详情页直连运行时设置 UI + POST /api/providers/direct（保存前 probe；overview/catalog direct/directOverride；auto 删除 override）；session-scoped provider 现按 session 独立实例 + 唯一 serverName + stopSession/agent-disposed 释放；本轮新增 per-agent tools.restrict（@deepseek-ai/dsh-scope createScope + computeAgentToolDeny，隐藏其他 session MCP 工具并应用自身 manifest deny）；project-scoped provider 按 projectRoot 独立实例/唯一 serverName；本轮新增 per-agent project 工具可见性（按 agent cwd 隐藏其他 project MCP 工具/own tools.deny）；bootstrap 核心（CodeGraph/Serena/CocoIndex/Sidegraph 固定命令单飞、needs-install、gated 启动）；bootstrap 状态 UI/重试 API 已接（Provider 详情）；bootstrap cancel（AbortController/API/running 按钮）已接；bootstrap ready TTL + CodeGraph sync 刷新已接；bootstrap 根解析到最近 .git / Serena project.yml；session provider cwd 变化时旧实例 stop 后用新 root 重建；bootstrap needs-install 固定命令一键安装（codegraph/graphify/uv），安装后 PATH 刷新；installConsent 持久化「总是自动安装」并在 pre-step 自动安装；cancel 覆盖 install 阶段；session provider 使用 agent-scoped skills registry；direct 保存前后 stop active provider，下次 pre-step 重启；project/global shared provider 按 agent scoped skills 注册/释放 | provider 测试 28 项；新增 boot 不挂载、拒绝步骤不挂载断言；沙盒 headless skills E2E 已通过；direct fake node package validate/resolve/probe/driver mount override 通过；tools.deny 合并/释放断言通过；CDP direct 控件/invalid probe 错误/auto reset 通过 | 尚未做真实 Agent 的 scope restrict/scoped skills E2E、bootstrap userQuestions 多选项/非-CodeGraph refresh、direct valid 保存在线重启 E2E |
-| 工具输出 | Hook 截断、Context Mode 外置 | 新增 `tool-output-sdk`：单结果 interceptor 契约/校验/失败隔离包装；运行时管线改为复用 SDK 类型与运行包装；Context Mode `tools/pre-execute` 整文件大读取拦截（readDenyBytes 默认 16 KiB）+ suite 设置项；Context Mode 会话 hooks（prompt journal、SessionStart notice、compaction/ctx_resume）；本轮新增 `tools/result` observer（results/errorResults 统计）；context-mode-hooks runner | tool-output-sdk 测试 4 项；tool-output 测试 15 项（runner 解析、session manager/fallback、plugin listener/phase、result observer 断言）；沙盒 CDP readDenyBytes 16384→32768→16384 保存回读、既有回归通过 | Context Mode 其余诊断；Provider session/project 工具隔离与多实例生命周期 |
-| SDK 边界 | compression / memory / provider 三个独立 SDK | 设计 `0003-sdk-boundaries.md`：按执行生命周期划分；不合并为一个大 SDK；`context-core`、suite UI 不单独发 SDK | 依赖方向与生命周期决策落地；新 SDK 构建/测试通过 | 未来若开放第三方 phase/context 注入，再评估 `runtime-sdk`；Provider 运行生命周期仍归引擎 |
-| Suite / UI | 设置页、4 个开关写入、冲突禁用、README/检查门禁 | `/api/overview` 与 `/api/session` 统一读模型；设置页收口；左侧边栏只读总览；会话 `Context` View tab；会话 usage/最近召回提取/工具输出统计；Provider 会话归属；失败/加载态与开关可访问名称；统一卡片组件 + 点击详情、设置卡片内开关与详情内数值/算法/范围/提取器/截断模式/Context Mode 配置 `/api/config`；独立只读详情页 `/context-suite/detail` 与三处「在新页面打开」链接；保存成功「已保存」提示 | suite 测试 8 项、provider 测试 12 项；沙盒三处入口卡片/详情实测通过；记忆召回条数保存后读回 6 并恢复默认；压缩算法、记忆提取/召回算法、默认范围、工具输出截断模式、Provider 空闲回收可见；记忆提取器、工具截断模式、召回优先级、Context Mode 替换阈值/错误预览 UI 保存回读已验证；默认项保存禁用问题已修复；保存成功提示出现并自动消失、失败不提示成功、保存反馈截图已查看；真实 Enter/Space 卡片、返回、开关、刷新已验证；设置/面板/tab 1280px 截图与 tab 390px 截图已查看；设置 390px 首页/详情截图已查看，详情配置标签逐字竖排问题已修复；设置 390px 卡片宽 345 且页面无溢出；独立页 overview/session 截图与缺参错误态已验证；渲染失败/重试恢复通过 | 移动端 UI 降优先级；更多配置项 |
+| 工具输出 | Hook 截断、Context Mode 外置 | 新增 `tool-output-sdk`：单结果 interceptor 契约/校验/失败隔离包装；运行时管线改为复用 SDK 类型与运行包装；Context Mode `tools/pre-execute` 整文件大读取拦截（readDenyBytes 默认 16 KiB）+ bundle 设置项；Context Mode 会话 hooks（prompt journal、SessionStart notice、compaction/ctx_resume）；本轮新增 `tools/result` observer（results/errorResults 统计）；context-mode-hooks runner | tool-output-sdk 测试 4 项；tool-output 测试 15 项（runner 解析、session manager/fallback、plugin listener/phase、result observer 断言）；沙盒 CDP readDenyBytes 16384→32768→16384 保存回读、既有回归通过 | Context Mode 其余诊断；Provider session/project 工具隔离与多实例生命周期 |
+| SDK 边界 | compression / memory / provider 三个独立 SDK | 设计 `0003-sdk-boundaries.md`：按执行生命周期划分；不合并为一个大 SDK；`context-core`、bundle UI 不单独发 SDK | 依赖方向与生命周期决策落地；新 SDK 构建/测试通过 | 未来若开放第三方 phase/context 注入，再评估 `runtime-sdk`；Provider 运行生命周期仍归引擎 |
+| Engineering / UI | 设置页、4 个开关写入、冲突禁用、README/检查门禁 | `/api/overview` 与 `/api/session` 统一读模型；设置页收口；左侧边栏只读总览；会话 `Context` View tab；会话 usage/最近召回提取/工具输出统计；Provider 会话归属；失败/加载态与开关可访问名称；统一卡片组件 + 点击详情、设置卡片内开关与详情内数值/算法/范围/提取器/截断模式/Context Mode 配置 `/api/config`；独立只读详情页 `/context-engineering/detail` 与三处「在新页面打开」链接；保存成功「已保存」提示 | bundle 测试 8 项、provider 测试 12 项；沙盒三处入口卡片/详情实测通过；记忆召回条数保存后读回 6 并恢复默认；压缩算法、记忆提取/召回算法、默认范围、工具输出截断模式、Provider 空闲回收可见；记忆提取器、工具截断模式、召回优先级、Context Mode 替换阈值/错误预览 UI 保存回读已验证；默认项保存禁用问题已修复；保存成功提示出现并自动消失、失败不提示成功、保存反馈截图已查看；真实 Enter/Space 卡片、返回、开关、刷新已验证；设置/面板/tab 1280px 截图与 tab 390px 截图已查看；设置 390px 首页/详情截图已查看，详情配置标签逐字竖排问题已修复；设置 390px 卡片宽 345 且页面无溢出；独立页 overview/session 截图与缺参错误态已验证；渲染失败/重试恢复通过 | 移动端 UI 降优先级；更多配置项 |
 
 ## 本轮适配判断
 
@@ -20,16 +20,16 @@
 
 ## 桌面端功能验收（2026-12-26）
 
-- 沙盒 1280px：`/context-suite/api/overview` 返回 `ok: true`、5/5 服务就绪、4/4 功能启用且可用、0 冲突、0 missing，四类能力 detail 均有数据。
-- `/context-suite/api/session` 返回 usage、compression、memory、provider、toolOutput 五段；测试会话无用量记录（`usage: null`），记忆 `claimCount: 3`、`algorithmCount: 10`，压缩 `window-digest`、`runs: 0`，工具输出 `hookEnabled: true`、`stats` 为 0。
+- 沙盒 1280px：`/context-engineering/api/overview` 返回 `ok: true`、5/5 服务就绪、4/4 功能启用且可用、0 冲突、0 missing，四类能力 detail 均有数据。
+- `/context-engineering/api/session` 返回 usage、compression、memory、provider、toolOutput 五段；测试会话无用量记录（`usage: null`），记忆 `claimCount: 3`、`algorithmCount: 10`，压缩 `window-digest`、`runs: 0`，工具输出 `hookEnabled: true`、`stats` 为 0。
 - 桌面 1280px 设置详情、侧边栏四卡、会话 tab 五卡与独立详情页均可加载；配置写入/恢复：`compression.triggerRatio 0.35→0.36→0.35`、`memory.recallPriority 20→21→20`、`provider.idleMs 300000→300001→300000`、`toolOutput.truncateMode head-tail→tail→head-tail`。
 - 移动端 UI 专项按用户要求后置；未做移动端新增适配。
 
 ## UI 职责拆分与视觉完成度（2026-12-26 晚）
 
-- [0005](design/0005-ui-ia-role-split.md)：左侧 `Context Suite` 改为选择面（18 张算法单选卡 + 7 个内置 Provider 开关），设置页只留配置，会话 `Context` tab 继续只读本会话运行详情；`/api/overview` 增加 `provider.catalog`，新增 `/api/providers/toggle` 白名单写接口。
+- [0005](design/0005-ui-ia-role-split.md)：左侧 `Context Engineering` 改为选择面（18 张算法单选卡 + 7 个内置 Provider 开关），设置页只留配置，会话 `Context` tab 继续只读本会话运行详情；`/api/overview` 增加 `provider.catalog`，新增 `/api/providers/toggle` 白名单写接口。
 - [0006](design/0006-ui-visual-finish.md)：按 `dsh-context-forge` 的算法卡补中文标题/简介/标签、等宽 id、`默认` / `✓ 当前使用` 徽标、蓝边选中与分区层级；Provider 与设置布尔项统一为 `role=switch` + `aria-checked`；保存/错误提示贴按钮；选择面自带 `height:100%; overflow-y:auto` 滚动层，修复左侧栏滚轮无法滑动。接口与职责边界不变。
-- 验证：全量 build / typecheck / 108 项测试通过；`dsh_plugin_check` 0 fail（2 既有 warn）；`dsh_project_check packages/context-suite` 11 pass；沙盒 3101 CDP 真实点击 `.cs-cards` 18 卡、7 Provider、保存/恢复默认、`context7` 启停、设置开关 `true→false→true`，`Runtime.exceptionThrown` 为空；浅色/深色截图人工查看通过。
+- 验证：全量 build / typecheck / 108 项测试通过；`dsh_plugin_check` 0 fail（2 既有 warn）；`dsh_project_check packages/context-engineering` 11 pass；沙盒 3101 CDP 真实点击 `.cs-cards` 18 卡、7 Provider、保存/恢复默认、`context7` 启停、设置开关 `true→false→true`，`Runtime.exceptionThrown` 为空；浅色/深色截图人工查看通过。
 
 ## 算法生命周期与推荐默认（2026-12-26 深夜）
 
@@ -52,7 +52,7 @@
 ## 逐算法设置接入（2026-12-27）
 
 - [0010](design/0010-per-algorithm-settings.md)：补上 0009 标注的逐算法 SDK 参数边界。compression/memory 的算法 summary 透出 `settings` schema；新增按 id 存储的 `algorithmSettingsById`（compression）、`recallerSettingsById` / `extractorSettingsById`（memory），运行时使用对应算法的 override（memory 与显式 settings 合并，显式优先）。
-- 新接口 `POST /context-suite/api/algorithm-setting?kind=…&id=…&field=…&value=…`，按 summary schema 校验 number/boolean/string：值等于 default 即删除 override，`reset=true` 清空该算法 entry；非法 kind/id/field/range 走 400/404。
+- 新接口 `POST /context-engineering/api/algorithm-setting?kind=…&id=…&field=…&value=…`，按 summary schema 校验 number/boolean/string：值等于 default 即删除 override，`reset=true` 清空该算法 entry；非法 kind/id/field/range 走 400/404。
 - 算法详情新增「这个算法的设置」：按 schema 生成 number / boolean / string 字段（中文字段映射），逐字段保存，底部「恢复此算法默认值」在无 override 时 disabled；保存消息与下方「相关配置（全局）」分区显示。全局配置与 Provider 详情 idleMs 保留。
 - 验证：build/typecheck/115 tests 通过；plugin check 0 fail（2 既有 warn）；project check 11 pass；沙盒 CDP：GFC `maxQuoteChars` 200→180 保存回读、恢复 200 entry 清空；HR `evidenceWeight` .3→.35→.3；UCE per-alg 2 个字段；API save/reset 200、非法值/未知 field/kind 400；既有自动保存/失败回滚/Provider 多选/设置页/滚动/生命周期回归，`Runtime.exceptionThrown=[]`。
 
@@ -73,7 +73,7 @@
 ## 迁移 recoverable-cascade + context_restore（2026-12-27）
 
 - [0012](design/0012-recoverable-cascade.md)：从 forge 迁入 RC 的 message-level 版本（`recoverable-cascade`，experimental，deterministic）。旧工具 / 最近工具关键行 / 更早助手按 Stage 0/1/2 处理；goal/constraint/failure/user/decision 锚点 + `[bookmarks] p<seq>.<kind>=<seq>`；7 项 settings（含 `budgetTokens`），无模型调用。
-- 新增 `FileCompressionBookmarkStore`（`<DSH_HOME>/context-suite/compression/bookmarks.json`）与 service `restoreBookmark(sessionId, seq)`；仅在 surface 替换成功后持久化被 bookmark 的完整原文，失败 / 净节省不足不落盘；原文不进 digest。
+- 新增 `FileCompressionBookmarkStore`（`<DSH_HOME>/context-engineering/compression/bookmarks.json`）与 service `restoreBookmark(sessionId, seq)`；仅在 surface 替换成功后持久化被 bookmark 的完整原文，失败 / 净节省不足不落盘；原文不进 digest。
 - 新增 `context_restore` 工具（seq 或 bookmark id；只读/幂等），返回 `{ok,seq,role,bookmark,text}`；失败 envelope 含 missing-seq / invalid-seq / invalid-bookmark / bookmark-seq-mismatch / no-session / not-found。
 - 验证：build / typecheck / **123 tests** 通过；plugin/project checks；沙盒 CDP：20 张算法卡（压缩 10 / 实验 4），RC 详情 7 个 number，`keepRecentToolEvents 2→1→reset 2` 保存回读；headless mock 真实触发 RC 自动压缩，模型调用 `context_restore {"seq":16}`，tool message 返回 2200 字符原文（200 次 `mock reply `），bookmark 文件已落盘；既有回归 `Runtime.exceptionThrown=[]`。
 - 仍未迁移：HS（session state 摘要树/重注入）、memory embedding/rerank/consolidate、Provider direct runtime/tools.deny、lighten 会话级工具管线等。
@@ -88,7 +88,7 @@
 ## 迁移 hierarchical-summary（2026-12-27）
 
 - [0015](design/0015-hierarchical-summary.md)：从 forge 迁入 HS 摘要树与重注入（`hierarchical-summary`，stable，usesModel=true）。digest 复用 SHS；每次压缩在 per-session state 追加 level1 节点；同层 3 个合并成 parent（模型合并，失败确定性截断拼接），最多 4 层；`meta.treeNodes/treeTopLevels` 可核对。
-- 新增 SDK 可选 `CompressionStatePort`、`FileCompressionStateStore`（`<DSH_HOME>/context-suite/compression/state.json`）与 service `stateStore` option；新增 `compression:hierarchy` phase（order 30）把 level≥2 的前 2 个节点经通用 injection 管线重注入；`hierarchyInjections` 仅在当前算法为 HS 时返回，否则空。
+- 新增 SDK 可选 `CompressionStatePort`、`FileCompressionStateStore`（`<DSH_HOME>/context-engineering/compression/state.json`）与 service `stateStore` option；新增 `compression:hierarchy` phase（order 30）把 level≥2 的前 2 个节点经通用 injection 管线重注入；`hierarchyInjections` 仅在当前算法为 HS 时返回，否则空。
 - SHS 生命周期改为 deprecated，`replacedBy:'hierarchical-summary'`；压缩 12→13、总算法 22→23、稳定 7→8、实验 6→5、弃用 6→7、tags 67→70。默认仍 GFC/HR/UCE。
 - 验证：build / typecheck / **131 tests** 通过；compression 40 pass（FileState round-trip；HS 连续 4 次 tree 1→2→1→2 / parent covers 10-31；模型 merge；injection phase 与 runPhases、非 HS 为空）；沙盒 CDP：23 卡、23 badges/zones，HS 详情 5 number + 1 switch，`summaryChars 500→400→reset 500`，`Runtime.exceptionThrown=[]`。
 - 仍未迁移：memory embedding/rerank/consolidate、Provider direct runtime/tools.deny、lighten 会话级工具管线等（forge 压缩算法全集已迁）。
@@ -136,7 +136,7 @@
 ## 迁移 Context Mode pre-execute read deny（2026-12-27）
 
 - [0022](design/0022-context-mode-read-deny.md)：tool-output 增 `createReadDenyHook` 并注册 `tools/pre-execute`；对 `read` 无 offset/limit 的整文件大读取（默认 16 KiB）返回 deny，附 ranged/ctx_execute 示例；支持对象或 JSON 字符串 arguments、cwd 回退链、仅 agent 调用、下游非 allow 原样返回；stat 失败/小文件放行。
-- contextMode.readDenyBytes 配置（1024–1,048,576）+ suite CONFIG_PATCHES `toolOutput.contextReadDenyBytes` + 中英 NumberSetting 标签；contextMode.enabled 时注册 pre-execute listener。
+- contextMode.readDenyBytes 配置（1024–1,048,576）+ bundle CONFIG_PATCHES `toolOutput.contextReadDenyBytes` + 中英 NumberSetting 标签；contextMode.enabled 时注册 pre-execute listener。
 - 验证：build / typecheck / **144 tests** 通过；tool-output 12 pass（新增 read deny 边界单测 + 插件 listener 断言）；沙盒 CDP：readDenyBytes 默认 16384，16384→32768 保存回读、恢复 16384，`Runtime.exceptionThrown=[]`，既有 cdp-verify 全链路通过。
 - 仍未迁移：prompt journal / SessionStart notice / compaction 后 ctx_resume 重注入 / tools/result observer；Provider per-session 工具隔离、direct runtime 设置控件、bootstrap、默认 host embedding/rerank 与写侧 importance。
 
@@ -154,7 +154,7 @@
 
 ## 迁移 Provider direct runtime 设置 UI/API（2026-12-27）
 
-- [0025](design/0025-provider-direct-settings.md)：provider summary/status 暴露 direct spec/config.direct；suite catalog 增 direct/directOverride；新增 POST `/context-suite/api/providers/direct`（providerId/runtime/executable/entry）：normalize → 非 auto 时 probeDirectRuntime → configEditor 写 provider row config.direct（auto 删除）；未启用 builtin 可回退 BUILTIN_PROVIDER_PACKS。Provider 详情页新增直连运行时区块（runtime select、解释器、Node 入口、保存按钮、中英标签），保存前 probe 失败显示错误且不写 config。
+- [0025](design/0025-provider-direct-settings.md)：provider summary/status 暴露 direct spec/config.direct；bundle catalog 增 direct/directOverride；新增 POST `/context-engineering/api/providers/direct`（providerId/runtime/executable/entry）：normalize → 非 auto 时 probeDirectRuntime → configEditor 写 provider row config.direct（auto 删除）；未启用 builtin 可回退 BUILTIN_PROVIDER_PACKS。Provider 详情页新增直连运行时区块（runtime select、解释器、Node 入口、保存按钮、中英标签），保存前 probe 失败显示错误且不写 config。
 - 验证：build / typecheck / **148 tests** 通过（无新增单测）；沙盒 CDP：codegraph 详情 direct 区块存在、初始 auto、options auto/node；不存在的解释器保存报「找不到解释器：…」且 direct=null；auto 保存后 notice 已保存、direct=null；既有 cdp-verify（23 卡/设置/Provider idle）通过，`Runtime.exceptionThrown=[]`。valid direct 保存的 CDP 脚本因页面 eval 组合语法错误未跑成（valid probe 由 provider 单测覆盖）。
 - 仍未迁移：per-session/project Provider 隔离与生命周期、bootstrap、tools.deny per-session、tools/result observer、默认 host embedding/rerank 适配器、reconcile 阈值 UI（可选）。
 
@@ -172,7 +172,7 @@
 
 ## 迁移 reconcile 阈值设置（2026-12-27）
 
-- [0028](design/0028-reconcile-settings.md)：MemoryServiceConfig 增 reconcile（updateSimilarity .6 / relatedSimilarity .25 / maxRelated 3），read config 校验；writeExtractedClaims 传 settings；suite 新增 3 个 CONFIG_PATCHES（memory.reconcileUpdateSimilarity / RelatedSimilarity / MaxRelated）与设置页 NumberSetting + 中英标签；默认/范围与 [0019](design/0019-claim-reconcile.md) 一致。
+- [0028](design/0028-reconcile-settings.md)：MemoryServiceConfig 增 reconcile（updateSimilarity .6 / relatedSimilarity .25 / maxRelated 3），read config 校验；writeExtractedClaims 传 settings；bundle 新增 3 个 CONFIG_PATCHES（memory.reconcileUpdateSimilarity / RelatedSimilarity / MaxRelated）与设置页 NumberSetting + 中英标签；默认/范围与 [0019](design/0019-claim-reconcile.md) 一致。
 - 验证：build / typecheck / **151 tests** 通过；memory 40 pass（配置阈值 .2 触发 alpha beta/alpha gamma update）；沙盒 CDP：3 项设置可见并默认 .6/.25/3，updateSimilarity .6→.55 保存回读、恢复 .6，notice 已保存，`Runtime.exceptionThrown=[]`，既有 cdp-verify 通过。
 - 仍未迁移：Provider per-session/project 多实例生命周期与工具可见性隔离、tools.deny per-session、bootstrap；HTTP adapter 的 Web UI 配置未做。
 
@@ -202,7 +202,7 @@
 
 ## 迁移 HTTP embedding/rerank adapter 设置 UI（2026-12-27）
 
-- [0033](design/0033-http-adapter-settings.md)：MemoryServiceConfig 暴露 sanitized embedding/rerank（url/model/apiKeyEnv/timeoutMs，不含 apiKey）；suite STRING_PATCHES 增 memory.embeddingUrl/Model/ApiKeyEnv 与 memory.rerankUrl/Model/ApiKeyEnv + URL/model/env name 校验；设置页 memory 区新增 6 个 TextSetting + 标题/hint，TextSetting 支持 allowEmpty 以清空回退 env；中英 labels。
+- [0033](design/0033-http-adapter-settings.md)：MemoryServiceConfig 暴露 sanitized embedding/rerank（url/model/apiKeyEnv/timeoutMs，不含 apiKey）；bundle STRING_PATCHES 增 memory.embeddingUrl/Model/ApiKeyEnv 与 memory.rerankUrl/Model/ApiKeyEnv + URL/model/env name 校验；设置页 memory 区新增 6 个 TextSetting + 标题/hint，TextSetting 支持 allowEmpty 以清空回退 env；中英 labels。
 - 验证：build / typecheck / **155 tests** 通过（无新增单测）；沙盒 CDP：6 个文本字段出现，填 embedding URL 保存回显 + config 显示 sanitized embedding；清空后 url='' 回退 env/禁用；notice 已保存；`Runtime.exceptionThrown=[]`；既有 cdp-verify 通过。
 - 仍未迁移：真实 Agent scope restrict E2E、session skills/cwd 重建、bootstrap、direct valid 保存在线重启；project 路径未规范化；HTTP adapter 无 Test connection/timeout UI。
 
@@ -214,13 +214,13 @@
 
 ## 迁移 HTTP adapter timeout UI（2026-12-27）
 
-- [0035](design/0035-http-adapter-timeouts.md)：suite CONFIG_PATCHES 增 memory.embeddingTimeoutMs / memory.rerankTimeoutMs（1000–600000 integer）；设置页 HTTP adapter 分组新增两个超时 NumberSetting 及中英 labels，默认 20000 ms，保存重载后 createMemoryHttpPorts 使用新值。
+- [0035](design/0035-http-adapter-timeouts.md)：bundle CONFIG_PATCHES 增 memory.embeddingTimeoutMs / memory.rerankTimeoutMs（1000–600000 integer）；设置页 HTTP adapter 分组新增两个超时 NumberSetting 及中英 labels，默认 20000 ms，保存重载后 createMemoryHttpPorts 使用新值。
 - 验证：build / typecheck / **155 tests** 通过（无新增单测）；沙盒 CDP：timeout labels 出现，默认 20000；30000 保存回读 config.embedding.timeoutMs=30000，恢复 20000；`Runtime.exceptionThrown=[]`；既有 cdp-verify 通过。
 - 仍未迁移：HTTP Test connection、真实 Agent scope restrict E2E、session skills/cwd 重建、bootstrap、direct 在线重启。
 
 ## 迁移 HTTP adapter Test connection（2026-12-27）
 
-- [0036](design/0036-http-adapter-test-connection.md)：新增 POST `/context-suite/api/memory-adapters/test?kind=embedding|rerank`，读取 memory row 原始 config → createMemoryHttpPorts → 真实最小请求；成功返回 Embedding/N dims 或 Rerank/N results，未配置 400、失败 502；设置页 HTTP adapter 分组新增两个测试按钮与 role=status 结果行（中英 labels/testing 状态）。
+- [0036](design/0036-http-adapter-test-connection.md)：新增 POST `/context-engineering/api/memory-adapters/test?kind=embedding|rerank`，读取 memory row 原始 config → createMemoryHttpPorts → 真实最小请求；成功返回 Embedding/N dims 或 Rerank/N results，未配置 400、失败 502；设置页 HTTP adapter 分组新增两个测试按钮与 role=status 结果行（中英 labels/testing 状态）。
 - 验证：build / typecheck / **155 tests** 通过（无新增单测）；沙盒 CDP + 本地 3199 test server：Embedding OK (1 vector, 2 dims)、Rerank OK (2 results)，清空 URL 成功，`Runtime.exceptionThrown=[]`，既有 cdp-verify 通过；临时 server 测试后停止。
 - 仍未迁移：真实 Agent scope restrict E2E、session skills/cwd 重建、bootstrap、direct 在线重启。
 
@@ -337,5 +337,5 @@
 
 - [0055](design/0055-direct-tool-provider.md)：Provider SDK 增加 `directTools`（global-only，数组或工厂）；driver 通过宿主 `tools.register()` 直接注册/注销，并与 skills/MCP 共用失败回滚。`context-mode` Provider 增加 `contextModeImplementation` 配置，**默认 `context-mode`（上游 MCP）**；Windows x64 / Linux x64 可切换 `context-moon`（`scope: "global"`，原生二进制，直接注册 9 个 `mcp__context-mode__ctx_*` 工具）。Provider 详情页提供实现方式选择，catalog 暴露当前实现与可选实现；`context-tool-output` hook runner 每次读取 Provider 当前选择。
 - 核对 lighten：`dsh-context-lighten` 没有 direct model-tool provider；其 `providers` 只注册 MCP + skills，`toolPipeline` 是 pre/post/session 适配，`defineHostTool` 是机器依赖安装检查。直接注册 `ctx_*` 的现成实现是 context-moon 的 `hosts/dsh` 伴生插件。
-- 验证：build / typecheck / **170 tests** 通过；provider 30 pass（direct tools 注册/注销、deny、实现选择配置）、suite 11 pass（实现保存接口）、core 13 pass（默认上游/可选 moon 分发）、provider-sdk 5 pass（directTools 校验）。
+- 验证：build / typecheck / **170 tests** 通过；provider 30 pass（direct tools 注册/注销、deny、实现选择配置）、bundle 11 pass（实现保存接口）、core 13 pass（默认上游/可选 moon 分发）、provider-sdk 5 pass（directTools 校验）。
 - 边界：尚未做真实 DSH Agent 回合 E2E（Provider 注册后由模型调用）；macOS/arm64 不支持 context-moon 原生包；当前仍是 CLI 桥而非 daemon RPC。

@@ -16,7 +16,7 @@
 
 ## 2. API
 
-`POST /context-suite/api/providers/bootstrap/consent?providerId=<id>&value=true|false`：
+`POST /context-engineering/api/providers/bootstrap/consent?providerId=<id>&value=true|false`：
 
 - providerId 缺失或 value 非 true/false → 400；
 - loader/provider row/editor 不可用 → 503；
@@ -28,7 +28,7 @@
 
 Provider 详情 bootstrap row 在 state=`needs-install` 且 `row.install` 存在时，除「安装依赖后重试」外新增：
 
-- 「总是自动安装 / Always auto-install」按钮 `data-suite-bootstrap-consent=true`；
+- 「总是自动安装 / Always auto-install」按钮 `data-engineering-bootstrap-consent=true`；
 - 点击 `saveConsentInstall(row)`：
   1. POST consent API value=true（写配置并重载 provider plugin）；
   2. POST install API 立即执行固定安装 + ensure；
@@ -39,8 +39,8 @@ Provider 详情 bootstrap row 在 state=`needs-install` 且 `row.install` 存在
 ## 4. 修改文件
 
 - `packages/context-provider/src/index.ts`：raw installConsent、pre-step ensure `.then` 自动 install。
-- `packages/context-suite/src/index.ts`：POST consent route + handler。
-- `packages/context-suite/client.js`：bootstrapAlwaysInstall label；saveConsentInstall；needs-install install 按钮组新增 consent 按钮。
+- `packages/context-engineering/src/index.ts`：POST consent route + handler。
+- `packages/context-engineering/client.js`：bootstrapAlwaysInstall label；saveConsentInstall；needs-install install 按钮组新增 consent 按钮。
 - 文档：本文件、README、migration-status。
 - （无新增单测；本轮只复用既有 build/tests/UI 回归）
 

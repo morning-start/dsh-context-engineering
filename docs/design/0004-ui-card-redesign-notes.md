@@ -1,10 +1,10 @@
-# 0004 · Context Suite UI 卡片化重设计（方向记录）
+# 0004 · Context Engineering UI 卡片化重设计（方向记录）
 
 > 2026-12-26 修订：用户随后明确「算法/工具选择应在左侧边栏，设置页只放配置，只有会话级 tab 展示具体信息」。职责划分以 [0005](0005-ui-ia-role-split.md) 为准；本文首版实现记录中的「设置页含算法选择」等描述已被取代，视觉组件与卡片化方向继续沿用。
 
 - 日期：2026-12-26
 - 状态：首版已实施（统一卡片组件与详情视图）
-- 范围：设置页、左侧边栏 `Context Suite` 面板、会话 `Context` tab 的展示方式；不改变现有 API 与能力边界。
+- 范围：设置页、左侧边栏 `Context Engineering` 面板、会话 `Context` tab 的展示方式；不改变现有 API 与能力边界。
 
 ## 用户方向
 
@@ -32,9 +32,9 @@
 
 ## 首版实现记录（2026-12-26）
 
-- `packages/context-suite/client.js` 增加统一组件：`ContextCard`、`CapabilityDetail`、`SurfaceHeader`、`HealthCard`，以及两个读模型适配函数 `buildOverviewModels` / `buildSessionModels`。
+- `packages/context-engineering/client.js` 增加统一组件：`ContextCard`、`CapabilityDetail`、`SurfaceHeader`、`HealthCard`，以及两个读模型适配函数 `buildOverviewModels` / `buildSessionModels`。
 - 设置页：改为 5 张入口卡片（压缩、记忆、Provider、工具输出、系统）。压缩、记忆、工具输出卡片内保留配置开关；Provider 卡片显示配置提示；点击卡片进入介绍 + 运行详情 + 原始状态，返回后回到卡片列表。
-- 设置详情增加「配置」区，提供默认压缩算法、压缩触发阈值/目标比例/冷却时间、记忆默认范围/默认提取算法/默认召回算法、记忆召回条数/优先级/预算、工具输出截断模式/字数/行数、Context Mode 替换阈值/错误预览、Provider 空闲回收的输入与保存；后端经 `/context-suite/api/config` 白名单校验写入（数值范围/整数、算法 id、提取器 id、截断模式或 scope 合法性）并重载 row。
+- 设置详情增加「配置」区，提供默认压缩算法、压缩触发阈值/目标比例/冷却时间、记忆默认范围/默认提取算法/默认召回算法、记忆召回条数/优先级/预算、工具输出截断模式/字数/行数、Context Mode 替换阈值/错误预览、Provider 空闲回收的输入与保存；后端经 `/context-engineering/api/config` 白名单校验写入（数值范围/整数、算法 id、提取器 id、截断模式或 scope 合法性）并重载 row。
 - 侧边栏面板：4 张运行时卡片（压缩、记忆、Provider、工具输出），点击进入详情；不再使用旧的 `SubsystemCard`。
 - 会话 `Context` tab：5 张运行时卡片（上下文用量 + 四个能力），点击进入详情；复制诊断与刷新保留。
 - 三处入口共享卡片/详情组件，但读模型仍分别来自 `/api/overview` 与 `/api/session`；未新增 API，未伪造运行记录。
@@ -43,7 +43,7 @@
 - 截图级视觉验收：设置首页、设置详情、侧边栏面板、会话 tab 的 1280px 截图已查看；会话 tab 390px 截图已查看且无横向溢出；设置页 390px 用 DOM 量到卡片宽度 345、`scrollWidth = innerWidth = 390`、无卡片溢出。设置详情的压缩算法下拉在 190px 下显示截断，已放宽到 240px / 60vw。
 - 新配置保存验证：通过 UI 保存记忆提取器 `user-constraint-extractive` 后 overview 回读一致；保存工具输出截断模式 `tail` 后回读一致；两项均恢复到原值（提取器 `null`、截断模式 `head-tail`）。过程中发现 SelectSetting 在值为空的默认选项下禁用保存，导致无法恢复「默认（不指定）」，已修复并复验恢复成功。
 - 数值配置保存验证：召回优先级保存为 `-5`、Context Mode 替换阈值保存为 `8192`、错误预览保存为 `0`，overview 均回读一致；随后经 API 恢复 `20 / 4096 / 300`。
-- 独立详情页：`/context-suite/detail` 为只读 HTML 页面，`view=overview` 读设置总览、`view=session&sessionId=...` 读会话状态，按 capability 展示运行详情与原始状态；三处详情提供「在新页面打开」链接。沙盒验证 overview 压缩页、session 记忆页可渲染，缺少 `sessionId` 显示「读取失败：缺少 sessionId 参数」。
+- 独立详情页：`/context-engineering/detail` 为只读 HTML 页面，`view=overview` 读设置总览、`view=session&sessionId=...` 读会话状态，按 capability 展示运行详情与原始状态；三处详情提供「在新页面打开」链接。沙盒验证 overview 压缩页、session 记忆页可渲染，缺少 `sessionId` 显示「读取失败：缺少 sessionId 参数」。
 - 保存反馈：设置页开关/数值/下拉保存成功后显示绿色「已保存」`role="status"` 提示，2.6 秒后自动消失；失败时只显示原有「操作失败」提示；保存或刷新会重置旧提示。
 - 390px 设置弹窗截图验收：已截图设置首页与压缩详情；发现「默认压缩算法」标签被 234px 下拉挤成逐字竖排，给 `settingRow` 加 `flexWrap: 'wrap'`、标签最小宽度 96px / `flex: '1 1 96px'` 后复验：标签宽 311、高 20，下拉宽 234，页面 `scrollWidth = 390`；1280px 标签与下拉仍在同一行。设置弹窗顶部导航在 390px 本身横向滚动。
 - 仍未做：更多配置项仍待补；移动端 UI 已按用户要求降优先级，当前以桌面端功能验收为主。

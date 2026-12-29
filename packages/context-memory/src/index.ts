@@ -1,9 +1,9 @@
 /**
  * @morning-start/dsh-context-memory
  *
- * Row 3 of the Context Suite bundle. Provides the `contextMemory` service,
+ * Row 3 of the Context Engineering bundle. Provides the `contextMemory` service,
  * registers the `memory:recall` phase on contextCore, extracts claims at
- * `agent/turn-stopping`, persists claims to `<DSH_HOME>/context-suite/memory/claims.json`
+ * `agent/turn-stopping`, persists claims to `<DSH_HOME>/context-engineering/memory/claims.json`
  * (override with `storagePath`, disable with `persist: false`) and registers
  * memory_search / memory_mark / memory_extract_now tools when the host has a
  * tools service.
@@ -50,7 +50,7 @@ function resolveStorePath(config: Record<string, unknown>): string {
   const explicit = config['storagePath']
   if (typeof explicit === 'string' && explicit.trim() !== '') return explicit
   const home = typeof process.env['DSH_HOME'] === 'string' && process.env['DSH_HOME'].trim() !== '' ? process.env['DSH_HOME'] : join(homedir(), '.dsh')
-  return join(home, 'context-suite', 'memory', 'claims.json')
+  return join(home, 'context-engineering', 'memory', 'claims.json')
 }
 
 export function apply(ctx: DshPluginContext, config?: unknown): void {

@@ -10,7 +10,7 @@ import type { ProviderDirectTool } from '@morning-start/dsh-context-provider-sdk
  * Tools contributed directly by the context-moon provider.
  *
  * They are registered on DSH's tools registry (no per-session MCP process) and
- * named with the same `mcp__context-mode__ctx_*` names the suite has always
+ * named with the same `mcp__context-mode__ctx_*` names the bundle has always
  * exposed, so existing prompts, tool-output interception and visibility rules
  * keep working. Each call is a short local CLI call into context-moon's shared
  * daemon, with the DSH agent id as the session identity.

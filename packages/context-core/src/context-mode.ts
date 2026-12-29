@@ -3,7 +3,7 @@
  *
  * context-moon v0.1.0 ships native binaries through GitHub Releases for
  * Windows x64 and Linux x64 (glibc 2.34+). Other platforms stay on the
- * upstream Node implementation so the suite does not become unavailable.
+ * upstream Node implementation so the bundle does not become unavailable.
  */
 
 export const CONTEXT_MOON_VERSION = '0.1.0'

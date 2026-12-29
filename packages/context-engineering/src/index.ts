@@ -1,8 +1,8 @@
 /**
- * @morning-start/dsh-context-suite — the one install entry of the suite.
+ * @morning-start/dsh-context-engineering — the one install entry of the bundle.
  *
  * It mounts the internal rows through cordis.patch.yml and provides the
- * `contextSuite` service: unified status over the rows and detection of
+ * `contextEngineering` service: unified status over the rows and detection of
  * plugins that own the same writers. It carries no compression or memory
  * algorithm itself.
  */
@@ -31,13 +31,13 @@ import {
 } from '@morning-start/dsh-context-provider'
 import { CONTEXT_TOOL_OUTPUT_SERVICE } from '@morning-start/dsh-context-tool-output'
 
-export const name = 'dsh-context-suite'
+export const name = 'dsh-context-engineering'
 export const inject: readonly string[] = ['contextCore']
 
-export const CONTEXT_SUITE_SERVICE = 'contextSuite'
-export const SUITE_VERSION = '0.1.0'
-export const SUITE_API_PATH = '/context-suite/api'
-export const SUITE_DETAIL_PATH = '/context-suite/detail'
+export const CONTEXT_ENGINEERING_SERVICE = 'contextEngineering'
+export const ENGINEERING_VERSION = '0.1.0'
+export const ENGINEERING_API_PATH = '/context-engineering/api'
+export const ENGINEERING_DETAIL_PATH = '/context-engineering/detail'
 
 interface ServiceProbe {
   readonly id: string
@@ -53,7 +53,7 @@ const SERVICE_PROBES: readonly ServiceProbe[] = Object.freeze([
   { id: 'tool-output', serviceName: CONTEXT_TOOL_OUTPUT_SERVICE, required: false },
 ])
 
-export interface SuiteServiceState {
+export interface EngineeringServiceState {
   readonly id: string
   readonly service: string
   readonly required: boolean
@@ -61,20 +61,20 @@ export interface SuiteServiceState {
   readonly version: string | null
 }
 
-export interface SuiteStatus {
+export interface EngineeringStatus {
   readonly version: string
   readonly ok: boolean
-  readonly services: readonly SuiteServiceState[]
+  readonly services: readonly EngineeringServiceState[]
   readonly missing: readonly string[]
   readonly writers: readonly WriterClaim[]
   readonly conflicts: readonly CompetingPluginHit[]
 }
 
-export interface ContextSuiteService {
+export interface ContextEngineeringService {
   readonly version: string
-  services(): readonly SuiteServiceState[]
+  services(): readonly EngineeringServiceState[]
   conflicts(activePluginIds: readonly string[]): readonly CompetingPluginHit[]
-  status(activePluginIds?: readonly string[]): SuiteStatus
+  status(activePluginIds?: readonly string[]): EngineeringStatus
 }
 
 interface LoaderEntryLike {
@@ -134,13 +134,13 @@ export function readActivePluginIds(ctx: DshPluginContext): readonly string[] {
 
 type ConfigObject = Record<string, unknown>
 
-interface SuiteSettingPatch {
+interface EngineeringSettingPatch {
   readonly rowId: string
   readonly rowName: string
   readonly apply: (config: ConfigObject, value: boolean) => void
 }
 
-interface SuiteConfigPatch {
+interface EngineeringConfigPatch {
   readonly rowId: string
   readonly rowName: string
   readonly min: number
@@ -149,7 +149,7 @@ interface SuiteConfigPatch {
   readonly apply: (config: ConfigObject, value: number) => void
 }
 
-interface SuiteStringPatch {
+interface EngineeringStringPatch {
   readonly rowId: string
   readonly rowName: string
   readonly apply: (config: ConfigObject, value: string) => void
@@ -186,7 +186,7 @@ function section(config: ConfigObject, key: string): ConfigObject {
  * row already reads, then asks the host Loader to persist + reload that row.
  * No arbitrary file paths or keys are accepted.
  */
-const SETTING_PATCHES: Readonly<Record<string, SuiteSettingPatch>> = Object.freeze({
+const SETTING_PATCHES: Readonly<Record<string, EngineeringSettingPatch>> = Object.freeze({
   'compression.auto': {
     rowId: 'dsh-context-compression',
     rowName: '@morning-start/dsh-context-compression',
@@ -225,7 +225,7 @@ const SETTING_PATCHES: Readonly<Record<string, SuiteSettingPatch>> = Object.free
 })
 
 /** Whitelisted numeric row settings; values are range-checked before editRow. */
-const CONFIG_PATCHES: Readonly<Record<string, SuiteConfigPatch>> = Object.freeze({
+const CONFIG_PATCHES: Readonly<Record<string, EngineeringConfigPatch>> = Object.freeze({
   'compression.triggerRatio': {
     rowId: 'dsh-context-compression',
     rowName: '@morning-start/dsh-context-compression',
@@ -424,7 +424,7 @@ const CONFIG_PATCHES: Readonly<Record<string, SuiteConfigPatch>> = Object.freeze
   },
 })
 
-const STRING_PATCHES: Readonly<Record<string, SuiteStringPatch>> = Object.freeze({
+const STRING_PATCHES: Readonly<Record<string, EngineeringStringPatch>> = Object.freeze({
   'compression.algorithmId': {
     rowId: 'dsh-context-compression',
     rowName: '@morning-start/dsh-context-compression',
@@ -525,7 +525,7 @@ function findRowEntry(loader: LoaderLike, rowId: string, rowName: string): Loade
 }
 
 function loaderUnavailable(res: HttpResponseLike): void {
-  sendJson(res, 503, { ok: false, error: { code: 'suite/loader-unavailable', message: 'host loader is unavailable' } })
+  sendJson(res, 503, { ok: false, error: { code: 'engineering/loader-unavailable', message: 'host loader is unavailable' } })
 }
 
 type AlgorithmSettingKind = 'compression' | 'recaller' | 'extractor' | 'strategy'
@@ -611,7 +611,7 @@ async function handleWriteRequest(
   res: HttpResponseLike,
   url: URL,
   subpath: string,
-  service: ContextSuiteService,
+  service: ContextEngineeringService,
   ctx: DshPluginContext,
 ): Promise<void> {
   const loader = getService<LoaderLike>(ctx, 'loader')
@@ -623,23 +623,23 @@ async function handleWriteRequest(
     const setting = url.searchParams.get('setting') ?? ''
     const patch = SETTING_PATCHES[setting]
     if (patch === undefined) {
-      sendJson(res, 400, { ok: false, error: { code: 'suite/unknown-setting', message: `unknown setting: ${setting}` } })
+      sendJson(res, 400, { ok: false, error: { code: 'engineering/unknown-setting', message: `unknown setting: ${setting}` } })
       return
     }
     const rawValue = url.searchParams.get('value')
     if (rawValue !== 'true' && rawValue !== 'false') {
-      sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: 'value must be true or false' } })
+      sendJson(res, 400, { ok: false, error: { code: 'engineering/invalid-value', message: 'value must be true or false' } })
       return
     }
     const value = rawValue === 'true'
     const entry = findRowEntry(loader, patch.rowId, patch.rowName)
     if (entry === undefined || entry.options === undefined) {
-      sendJson(res, 404, { ok: false, error: { code: 'suite/row-not-found', message: `row not found: ${patch.rowId}` } })
+      sendJson(res, 404, { ok: false, error: { code: 'engineering/row-not-found', message: `row not found: ${patch.rowId}` } })
       return
     }
     const editor = getService<ConfigEditorLike>(ctx, 'configEditor')
     if (editor === undefined || typeof editor.editRow !== 'function') {
-      sendJson(res, 503, { ok: false, error: { code: 'suite/config-editor-unavailable', message: 'host config editor is unavailable' } })
+      sendJson(res, 503, { ok: false, error: { code: 'engineering/config-editor-unavailable', message: 'host config editor is unavailable' } })
       return
     }
     await editor.editRow(entry, (current) => {
@@ -657,7 +657,7 @@ async function handleWriteRequest(
     if (numberPatch === undefined) {
       const textPatch = STRING_PATCHES[setting]
       if (textPatch === undefined) {
-        sendJson(res, 400, { ok: false, error: { code: 'suite/unknown-config', message: `unknown configuration: ${setting}` } })
+        sendJson(res, 400, { ok: false, error: { code: 'engineering/unknown-config', message: `unknown configuration: ${setting}` } })
         return
       }
       const rawText = url.searchParams.get('value')
@@ -665,36 +665,36 @@ async function handleWriteRequest(
       const kebab = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
       if (setting === 'core.strategyPackages') {
         if (value.length > 4000) {
-          sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: 'value must be at most 4000 characters' } })
+          sendJson(res, 400, { ok: false, error: { code: 'engineering/invalid-value', message: 'value must be at most 4000 characters' } })
           return
         }
       } else if (setting === 'memory.scopeKey') {
         if (value === '' || value.length > 160 || /\s/.test(value)) {
-          sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: 'value must be a non-empty scope key without spaces' } })
+          sendJson(res, 400, { ok: false, error: { code: 'engineering/invalid-value', message: 'value must be a non-empty scope key without spaces' } })
           return
         }
       } else if (setting === 'memory.recallerId' || setting === 'memory.extractorId') {
         if (value !== '' && (value.length > 80 || !kebab.test(value))) {
-          sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: 'value must be empty or a kebab-case algorithm id' } })
+          sendJson(res, 400, { ok: false, error: { code: 'engineering/invalid-value', message: 'value must be empty or a kebab-case algorithm id' } })
           return
         }
       } else if (setting.startsWith('memory.') && setting.endsWith('Url')) {
         if (value !== '' && (value.length > 500 || !/^https?:\/\//i.test(value) || /\s/.test(value))) {
-          sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: 'value must be empty or an http(s) URL without spaces' } })
+          sendJson(res, 400, { ok: false, error: { code: 'engineering/invalid-value', message: 'value must be empty or an http(s) URL without spaces' } })
           return
         }
       } else if (setting.startsWith('memory.') && setting.endsWith('Model')) {
         if (value !== '' && (value.length > 160 || /\s/.test(value))) {
-          sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: 'value must be empty or a model name without spaces' } })
+          sendJson(res, 400, { ok: false, error: { code: 'engineering/invalid-value', message: 'value must be empty or a model name without spaces' } })
           return
         }
       } else if (setting.startsWith('memory.') && setting.endsWith('ApiKeyEnv')) {
         if (value !== '' && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(value)) {
-          sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: 'value must be empty or an environment variable name' } })
+          sendJson(res, 400, { ok: false, error: { code: 'engineering/invalid-value', message: 'value must be empty or an environment variable name' } })
           return
         }
       } else if (value === '' || value.length > 80 || !kebab.test(value)) {
-        sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: 'value must be a kebab-case algorithm id' } })
+        sendJson(res, 400, { ok: false, error: { code: 'engineering/invalid-value', message: 'value must be a kebab-case algorithm id' } })
         return
       }
       if (setting === 'compression.algorithmId') {
@@ -703,7 +703,7 @@ async function handleWriteRequest(
         const algorithms = Array.isArray(compression['algorithms']) ? compression['algorithms'] : []
         const allowed = algorithms.map((entry) => recordOf(entry)['id']).filter((id): id is string => typeof id === 'string')
         if (allowed.length > 0 && !allowed.includes(value)) {
-          sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: `unknown compression algorithm: ${value}` } })
+          sendJson(res, 400, { ok: false, error: { code: 'engineering/invalid-value', message: `unknown compression algorithm: ${value}` } })
           return
         }
       }
@@ -714,7 +714,7 @@ async function handleWriteRequest(
         const recallers = Array.isArray(algorithms['recallers']) ? algorithms['recallers'] : []
         const allowed = recallers.map((entry) => recordOf(entry)['id']).filter((id): id is string => typeof id === 'string')
         if (allowed.length > 0 && !allowed.includes(value)) {
-          sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: `unknown memory recaller: ${value}` } })
+          sendJson(res, 400, { ok: false, error: { code: 'engineering/invalid-value', message: `unknown memory recaller: ${value}` } })
           return
         }
       }
@@ -725,22 +725,22 @@ async function handleWriteRequest(
         const extractors = Array.isArray(algorithms['extractors']) ? algorithms['extractors'] : []
         const allowed = extractors.map((entry) => recordOf(entry)['id']).filter((id): id is string => typeof id === 'string')
         if (allowed.length > 0 && !allowed.includes(value)) {
-          sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: `unknown memory extractor: ${value}` } })
+          sendJson(res, 400, { ok: false, error: { code: 'engineering/invalid-value', message: `unknown memory extractor: ${value}` } })
           return
         }
       }
       if (setting === 'toolOutput.truncateMode' && value !== 'head' && value !== 'tail' && value !== 'head-tail') {
-        sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: 'value must be head, tail or head-tail' } })
+        sendJson(res, 400, { ok: false, error: { code: 'engineering/invalid-value', message: 'value must be head, tail or head-tail' } })
         return
       }
       const textEntry = findRowEntry(loader, textPatch.rowId, textPatch.rowName)
       if (textEntry === undefined || textEntry.options === undefined) {
-        sendJson(res, 404, { ok: false, error: { code: 'suite/row-not-found', message: `row not found: ${textPatch.rowId}` } })
+        sendJson(res, 404, { ok: false, error: { code: 'engineering/row-not-found', message: `row not found: ${textPatch.rowId}` } })
         return
       }
       const textEditor = getService<ConfigEditorLike>(ctx, 'configEditor')
       if (textEditor === undefined || typeof textEditor.editRow !== 'function') {
-        sendJson(res, 503, { ok: false, error: { code: 'suite/config-editor-unavailable', message: 'host config editor is unavailable' } })
+        sendJson(res, 503, { ok: false, error: { code: 'engineering/config-editor-unavailable', message: 'host config editor is unavailable' } })
         return
       }
       await textEditor.editRow(textEntry, (current) => {
@@ -755,17 +755,17 @@ async function handleWriteRequest(
     const rawValue = url.searchParams.get('value')
     const value = rawValue !== null && rawValue.trim() !== '' ? Number(rawValue) : NaN
     if (!Number.isFinite(value) || value < patch.min || value > patch.max || (patch.integer === true && !Number.isInteger(value))) {
-      sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: `value must be ${patch.integer === true ? 'an integer' : 'a number'} between ${patch.min} and ${patch.max}` } })
+      sendJson(res, 400, { ok: false, error: { code: 'engineering/invalid-value', message: `value must be ${patch.integer === true ? 'an integer' : 'a number'} between ${patch.min} and ${patch.max}` } })
       return
     }
     const entry = findRowEntry(loader, patch.rowId, patch.rowName)
     if (entry === undefined || entry.options === undefined) {
-      sendJson(res, 404, { ok: false, error: { code: 'suite/row-not-found', message: `row not found: ${patch.rowId}` } })
+      sendJson(res, 404, { ok: false, error: { code: 'engineering/row-not-found', message: `row not found: ${patch.rowId}` } })
       return
     }
     const editor = getService<ConfigEditorLike>(ctx, 'configEditor')
     if (editor === undefined || typeof editor.editRow !== 'function') {
-      sendJson(res, 503, { ok: false, error: { code: 'suite/config-editor-unavailable', message: 'host config editor is unavailable' } })
+      sendJson(res, 503, { ok: false, error: { code: 'engineering/config-editor-unavailable', message: 'host config editor is unavailable' } })
       return
     }
     await editor.editRow(entry, (current) => {
@@ -780,21 +780,21 @@ async function handleWriteRequest(
   if (subpath === '/algorithm-setting') {
     const kindRaw = url.searchParams.get('kind') ?? ''
     if (!Object.prototype.hasOwnProperty.call(ALGORITHM_SETTING_TARGETS, kindRaw)) {
-      sendJson(res, 400, { ok: false, error: { code: 'suite/unknown-algorithm-kind', message: `unknown algorithm kind: ${kindRaw}` } })
+      sendJson(res, 400, { ok: false, error: { code: 'engineering/unknown-algorithm-kind', message: `unknown algorithm kind: ${kindRaw}` } })
       return
     }
     const kind = kindRaw as AlgorithmSettingKind
     const target = ALGORITHM_SETTING_TARGETS[kind]
     const id = url.searchParams.get('id') ?? ''
     if (id === '' || id.length > 80) {
-      sendJson(res, 400, { ok: false, error: { code: 'suite/missing-algorithm-id', message: 'id is required' } })
+      sendJson(res, 400, { ok: false, error: { code: 'engineering/missing-algorithm-id', message: 'id is required' } })
       return
     }
     const reset = url.searchParams.get('reset') === 'true'
     const details = collectDetails(ctx)
     const descriptor = algorithmDescriptorOf(details, kind, id)
     if (descriptor === undefined) {
-      sendJson(res, 404, { ok: false, error: { code: 'suite/unknown-algorithm', message: `unknown ${kind} algorithm: ${id}` } })
+      sendJson(res, 404, { ok: false, error: { code: 'engineering/unknown-algorithm', message: `unknown ${kind} algorithm: ${id}` } })
       return
     }
     let update: { field: string; value: string | number | boolean } | null = null
@@ -802,34 +802,34 @@ async function handleWriteRequest(
     if (!reset) {
       const field = url.searchParams.get('field') ?? ''
       if (field === '' || field.length > 80) {
-        sendJson(res, 400, { ok: false, error: { code: 'suite/missing-algorithm-field', message: 'field is required' } })
+        sendJson(res, 400, { ok: false, error: { code: 'engineering/missing-algorithm-field', message: 'field is required' } })
         return
       }
       fieldSchema = algorithmFieldSchemaOf(descriptor, field)
       if (fieldSchema === undefined) {
-        sendJson(res, 400, { ok: false, error: { code: 'suite/unknown-algorithm-field', message: `algorithm ${id} has no setting: ${field}` } })
+        sendJson(res, 400, { ok: false, error: { code: 'engineering/unknown-algorithm-field', message: `algorithm ${id} has no setting: ${field}` } })
         return
       }
       const rawValue = url.searchParams.get('value')
       if (rawValue === null) {
-        sendJson(res, 400, { ok: false, error: { code: 'suite/missing-algorithm-value', message: 'value is required' } })
+        sendJson(res, 400, { ok: false, error: { code: 'engineering/missing-algorithm-value', message: 'value is required' } })
         return
       }
       const parsed = parseAlgorithmSettingValue(fieldSchema, rawValue)
       if (!parsed.ok) {
-        sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: `${field}: ${parsed.message}` } })
+        sendJson(res, 400, { ok: false, error: { code: 'engineering/invalid-value', message: `${field}: ${parsed.message}` } })
         return
       }
       update = { field, value: parsed.value }
     }
     const entry = findRowEntry(loader, target.rowId, target.rowName)
     if (entry === undefined || entry.options === undefined) {
-      sendJson(res, 404, { ok: false, error: { code: 'suite/row-not-found', message: `row not found: ${target.rowId}` } })
+      sendJson(res, 404, { ok: false, error: { code: 'engineering/row-not-found', message: `row not found: ${target.rowId}` } })
       return
     }
     const editor = getService<ConfigEditorLike>(ctx, 'configEditor')
     if (editor === undefined || typeof editor.editRow !== 'function') {
-      sendJson(res, 503, { ok: false, error: { code: 'suite/config-editor-unavailable', message: 'host config editor is unavailable' } })
+      sendJson(res, 503, { ok: false, error: { code: 'engineering/config-editor-unavailable', message: 'host config editor is unavailable' } })
       return
     }
     await editor.editRow(entry, (current) => {
@@ -861,30 +861,30 @@ async function handleWriteRequest(
   if (subpath === '/conflicts/disable') {
     const plugin = url.searchParams.get('plugin') ?? ''
     if (plugin === '') {
-      sendJson(res, 400, { ok: false, error: { code: 'suite/missing-plugin', message: 'plugin is required' } })
+      sendJson(res, 400, { ok: false, error: { code: 'engineering/missing-plugin', message: 'plugin is required' } })
       return
     }
     const active = readActivePluginIds(ctx)
     const hit = service.status(active).conflicts.find((entry) => entry.active === plugin)
     if (hit === undefined) {
-      sendJson(res, 409, { ok: false, error: { code: 'suite/not-a-conflict', message: `${plugin} is not an active conflicting plugin` } })
+      sendJson(res, 409, { ok: false, error: { code: 'engineering/not-a-conflict', message: `${plugin} is not an active conflicting plugin` } })
       return
     }
     const manager = getService<PluginManagerLike>(ctx, 'pluginManager')
     if (manager === undefined || typeof manager.listPlugins !== 'function' || typeof manager.setPluginEnabled !== 'function') {
-      sendJson(res, 503, { ok: false, error: { code: 'suite/plugin-manager-unavailable', message: 'host plugin manager is unavailable' } })
+      sendJson(res, 503, { ok: false, error: { code: 'engineering/plugin-manager-unavailable', message: 'host plugin manager is unavailable' } })
       return
     }
     const plugins = await manager.listPlugins()
     const info = plugins.find((item) => item.moduleName === plugin && item.enabled === true && item.readOnlyReason === undefined)
     if (info === undefined || typeof info.entryId !== 'string') {
-      sendJson(res, 409, { ok: false, error: { code: 'suite/plugin-row-not-found', message: `${plugin} has no writable enabled plugin row` } })
+      sendJson(res, 409, { ok: false, error: { code: 'engineering/plugin-row-not-found', message: `${plugin} has no writable enabled plugin row` } })
       return
     }
     const result = await manager.setPluginEnabled(info.entryId, false)
     const application = isPlainObject(result) && typeof result['application'] === 'string' ? result['application'] : 'applied'
     if (application === 'failed' || application === 'overridden') {
-      sendJson(res, 409, { ok: false, error: { code: 'suite/disable-not-applied', message: `${plugin} could not be disabled (${application})` } })
+      sendJson(res, 409, { ok: false, error: { code: 'engineering/disable-not-applied', message: `${plugin} could not be disabled (${application})` } })
       return
     }
     sendJson(res, 200, { ok: true, plugin, application })
@@ -894,23 +894,23 @@ async function handleWriteRequest(
   if (subpath === '/providers/toggle') {
     const id = url.searchParams.get('id') ?? ''
     if (!BUILTIN_PROVIDER_IDS.includes(id)) {
-      sendJson(res, 400, { ok: false, error: { code: 'suite/unknown-provider', message: `unknown built-in provider: ${id}` } })
+      sendJson(res, 400, { ok: false, error: { code: 'engineering/unknown-provider', message: `unknown built-in provider: ${id}` } })
       return
     }
     const rawEnabled = url.searchParams.get('enabled')
     if (rawEnabled !== 'true' && rawEnabled !== 'false') {
-      sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-value', message: 'enabled must be true or false' } })
+      sendJson(res, 400, { ok: false, error: { code: 'engineering/invalid-value', message: 'enabled must be true or false' } })
       return
     }
     const enabled = rawEnabled === 'true'
     const entry = findRowEntry(loader, 'dsh-context-provider', '@morning-start/dsh-context-provider')
     if (entry === undefined || entry.options === undefined) {
-      sendJson(res, 404, { ok: false, error: { code: 'suite/row-not-found', message: 'row not found: dsh-context-provider' } })
+      sendJson(res, 404, { ok: false, error: { code: 'engineering/row-not-found', message: 'row not found: dsh-context-provider' } })
       return
     }
     const editor = getService<ConfigEditorLike>(ctx, 'configEditor')
     if (editor === undefined || typeof editor.editRow !== 'function') {
-      sendJson(res, 503, { ok: false, error: { code: 'suite/config-editor-unavailable', message: 'host config editor is unavailable' } })
+      sendJson(res, 503, { ok: false, error: { code: 'engineering/config-editor-unavailable', message: 'host config editor is unavailable' } })
       return
     }
     await editor.editRow(entry, (current) => {
@@ -929,7 +929,7 @@ async function handleWriteRequest(
     return
   }
 
-  sendJson(res, 404, { ok: false, error: { code: 'suite/not-found', message: 'unknown API path' } })
+  sendJson(res, 404, { ok: false, error: { code: 'engineering/not-found', message: 'unknown API path' } })
 }
 
 function providerEntryId(entry: unknown): string | null {
@@ -1009,8 +1009,8 @@ export function buildProviderCatalog(providerStatus: unknown): readonly Record<s
   return catalog
 }
 
-export function createContextSuiteService(getContext: () => DshPluginContext): ContextSuiteService {
-  const readServices = (): readonly SuiteServiceState[] =>
+export function createContextEngineeringService(getContext: () => DshPluginContext): ContextEngineeringService {
+  const readServices = (): readonly EngineeringServiceState[] =>
     SERVICE_PROBES.map((probe) => {
       const service = getService<{ version?: unknown }>(getContext(), probe.serviceName)
       return {
@@ -1022,8 +1022,8 @@ export function createContextSuiteService(getContext: () => DshPluginContext): C
       }
     })
 
-  const service: ContextSuiteService = {
-    version: SUITE_VERSION,
+  const service: ContextEngineeringService = {
+    version: ENGINEERING_VERSION,
     services: readServices,
     conflicts: (activePluginIds) => detectCompetingPlugins(activePluginIds),
     status(activePluginIds = []) {
@@ -1031,7 +1031,7 @@ export function createContextSuiteService(getContext: () => DshPluginContext): C
       const missing = services.filter((entry) => entry.required && !entry.present).map((entry) => entry.service)
       const core = getService<ContextCore>(getContext(), CONTEXT_CORE_SERVICE)
       return {
-        version: SUITE_VERSION,
+        version: ENGINEERING_VERSION,
         ok: missing.length === 0,
         services,
         missing,
@@ -1044,8 +1044,8 @@ export function createContextSuiteService(getContext: () => DshPluginContext): C
 }
 
 export function apply(ctx: DshPluginContext): void {
-  const service = createContextSuiteService(() => ctx)
-  provideService(ctx, CONTEXT_SUITE_SERVICE, service)
+  const service = createContextEngineeringService(() => ctx)
+  provideService(ctx, CONTEXT_ENGINEERING_SERVICE, service)
   registerStatusRoute(ctx, service)
 }
 
@@ -1087,7 +1087,7 @@ function sendHtml(res: HttpResponseLike, status: number, body: string): void {
   }
 }
 
-const SUITE_DETAIL_HTML = `<!doctype html>
+const ENGINEERING_DETAIL_HTML = `<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
@@ -1262,8 +1262,8 @@ const SUITE_DETAIL_HTML = `<!doctype html>
     try {
       if (view === 'session' && sessionId === '') throw new Error('缺少 sessionId 参数');
       var url = view === 'session'
-        ? '/context-suite/api/session?sessionId=' + encodeURIComponent(sessionId)
-        : '/context-suite/api/overview';
+        ? '/context-engineering/api/session?sessionId=' + encodeURIComponent(sessionId)
+        : '/context-engineering/api/overview';
       var response = await fetch(url, { credentials: 'same-origin', headers: { accept: 'application/json' } });
       if (!response.ok) throw new Error('HTTP ' + response.status);
       var data = await response.json();
@@ -1300,7 +1300,7 @@ const SUITE_DETAIL_HTML = `<!doctype html>
 </body>
 </html>`
 
-function createSuiteDetailPageHandler(): (req: HttpRequestLike, res: HttpResponseLike) => void {
+function createEngineeringDetailPageHandler(): (req: HttpRequestLike, res: HttpResponseLike) => void {
   return (req, res) => {
     if (req.method !== undefined && req.method !== 'GET' && req.method !== 'HEAD') {
       res.statusCode = 405
@@ -1308,7 +1308,7 @@ function createSuiteDetailPageHandler(): (req: HttpRequestLike, res: HttpRespons
       res.end?.()
       return
     }
-    sendHtml(res, 200, SUITE_DETAIL_HTML)
+    sendHtml(res, 200, ENGINEERING_DETAIL_HTML)
   }
 }
 
@@ -1387,16 +1387,16 @@ function recordOf(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
 }
 
-export type SuiteFeatureId = 'compression.auto' | 'memory.recall' | 'memory.extract' | 'toolOutput.hook' | 'toolOutput.contextStore'
+export type EngineeringFeatureId = 'compression.auto' | 'memory.recall' | 'memory.extract' | 'toolOutput.hook' | 'toolOutput.contextStore'
 
-export interface SuiteFeatureSnapshot {
-  readonly id: SuiteFeatureId
+export interface EngineeringFeatureSnapshot {
+  readonly id: EngineeringFeatureId
   readonly enabled: boolean
   readonly available: boolean
 }
 
 /** Derived feature switches shared by the settings page and the other UI surfaces. */
-export function deriveSuiteFeatures(details: Record<string, unknown>): readonly SuiteFeatureSnapshot[] {
+export function deriveEngineeringFeatures(details: Record<string, unknown>): readonly EngineeringFeatureSnapshot[] {
   const compression = details['compression']
   const memory = details['memory']
   const toolOutput = details['toolOutput']
@@ -1413,7 +1413,7 @@ export function deriveSuiteFeatures(details: Record<string, unknown>): readonly 
 }
 
 /** Unified global snapshot. Legacy `/api` stays available; new UI reads this shape. */
-export function buildSuiteOverview(service: ContextSuiteService, ctx: DshPluginContext): Record<string, unknown> {
+export function buildEngineeringOverview(service: ContextEngineeringService, ctx: DshPluginContext): Record<string, unknown> {
   const activePlugins = readActivePluginIds(ctx)
   const status = service.status(activePlugins)
   const details = collectDetails(ctx)
@@ -1424,7 +1424,7 @@ export function buildSuiteOverview(service: ContextSuiteService, ctx: DshPluginC
     ...status,
     activePlugins,
     details,
-    features: deriveSuiteFeatures(details),
+    features: deriveEngineeringFeatures(details),
     generatedAt: new Date().toISOString(),
   }
 }
@@ -1440,7 +1440,7 @@ interface MemorySnapshotSource {
  * session are returned as null or explicitly marked global instead of being
  * silently guessed from global counters.
  */
-export function buildSuiteSessionSnapshot(ctx: DshPluginContext, sessionId: string): Record<string, unknown> {
+export function buildEngineeringSessionSnapshot(ctx: DshPluginContext, sessionId: string): Record<string, unknown> {
   const details = collectDetails(ctx)
   const core = getService<ContextCore>(ctx, CONTEXT_CORE_SERVICE)
   const usageRecord = core !== undefined && typeof core.lastUsage === 'function' ? core.lastUsage(sessionId) : null
@@ -1548,110 +1548,110 @@ export function buildSuiteSessionSnapshot(ctx: DshPluginContext, sessionId: stri
 }
 
 /**
- * GET  /context-suite/api                      read-only status (legacy shape)
- * GET  /context-suite/api/overview             unified global snapshot
- * GET  /context-suite/api/session?sessionId=   unified session snapshot
- * POST /context-suite/api/settings            whitelisted row config switch
- * POST /context-suite/api/config               whitelisted numeric row config
- * POST /context-suite/api/algorithm-setting   save/reset one per-algorithm setting override
- * POST /context-suite/api/providers/toggle     enable/disable a built-in provider
- * POST /context-suite/api/conflicts/disable   disable one active competing plugin
+ * GET  /context-engineering/api                      read-only status (legacy shape)
+ * GET  /context-engineering/api/overview             unified global snapshot
+ * GET  /context-engineering/api/session?sessionId=   unified session snapshot
+ * POST /context-engineering/api/settings            whitelisted row config switch
+ * POST /context-engineering/api/config               whitelisted numeric row config
+ * POST /context-engineering/api/algorithm-setting   save/reset one per-algorithm setting override
+ * POST /context-engineering/api/providers/toggle     enable/disable a built-in provider
+ * POST /context-engineering/api/conflicts/disable   disable one active competing plugin
  */
-export function createSuiteStatusHandler(service: ContextSuiteService, ctx: DshPluginContext) {
+export function createEngineeringStatusHandler(service: ContextEngineeringService, ctx: DshPluginContext) {
   return (req: HttpRequestLike, res: HttpResponseLike): void | Promise<void> => {
     const method = String(req.method ?? 'GET').toUpperCase()
-    const rawUrl = typeof req.url === 'string' ? req.url : SUITE_API_PATH
+    const rawUrl = typeof req.url === 'string' ? req.url : ENGINEERING_API_PATH
     let url: URL
     try {
       url = new URL(rawUrl, 'http://localhost')
     } catch {
-      sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-url', message: 'invalid request URL' } })
+      sendJson(res, 400, { ok: false, error: { code: 'engineering/invalid-url', message: 'invalid request URL' } })
       return
     }
     const pathname = url.pathname
-    const subpath = pathname === SUITE_API_PATH ? '' : pathname.startsWith(`${SUITE_API_PATH}/`) ? pathname.slice(SUITE_API_PATH.length) : undefined
+    const subpath = pathname === ENGINEERING_API_PATH ? '' : pathname.startsWith(`${ENGINEERING_API_PATH}/`) ? pathname.slice(ENGINEERING_API_PATH.length) : undefined
     if (subpath === undefined) {
-      sendJson(res, 404, { ok: false, error: { code: 'suite/not-found', message: 'unknown API path' } })
+      sendJson(res, 404, { ok: false, error: { code: 'engineering/not-found', message: 'unknown API path' } })
       return
     }
 
   if (method === 'POST' && (subpath === '/settings' || subpath === '/config' || subpath === '/algorithm-setting' || subpath === '/conflicts/disable' || subpath === '/providers/toggle')) {
       return handleWriteRequest(res, url, subpath, service, ctx).catch((error) => {
-        sendJson(res, 500, { ok: false, error: { code: 'suite/write-failed', message: error instanceof Error ? error.message : String(error) } })
+        sendJson(res, 500, { ok: false, error: { code: 'engineering/write-failed', message: error instanceof Error ? error.message : String(error) } })
     })
   }
   if (method === 'POST' && subpath === '/providers/direct') {
     return handleProviderDirectRequest(res, url, ctx).catch((error) => {
-      sendJson(res, 500, { ok: false, error: { code: 'suite/write-failed', message: error instanceof Error ? error.message : String(error) } })
+      sendJson(res, 500, { ok: false, error: { code: 'engineering/write-failed', message: error instanceof Error ? error.message : String(error) } })
     })
   }
   if (method === 'POST' && subpath === '/providers/implementation') {
     return handleProviderImplementationRequest(res, url, ctx).catch((error) => {
-      sendJson(res, 500, { ok: false, error: { code: 'suite/write-failed', message: error instanceof Error ? error.message : String(error) } })
+      sendJson(res, 500, { ok: false, error: { code: 'engineering/write-failed', message: error instanceof Error ? error.message : String(error) } })
     })
   }
   if (method === 'POST' && subpath === '/memory-adapters/test') {
     return handleMemoryAdapterTestRequest(res, url, ctx).catch((error) => {
-      sendJson(res, 500, { ok: false, error: { code: 'suite/write-failed', message: error instanceof Error ? error.message : String(error) } })
+      sendJson(res, 500, { ok: false, error: { code: 'engineering/write-failed', message: error instanceof Error ? error.message : String(error) } })
     })
   }
   if (method === 'POST' && subpath === '/providers/bootstrap/retry') {
     return handleProviderBootstrapRetryRequest(res, url, ctx).catch((error) => {
-      sendJson(res, 500, { ok: false, error: { code: 'suite/write-failed', message: error instanceof Error ? error.message : String(error) } })
+      sendJson(res, 500, { ok: false, error: { code: 'engineering/write-failed', message: error instanceof Error ? error.message : String(error) } })
     })
   }
   if (method === 'POST' && subpath === '/providers/bootstrap/cancel') {
     return handleProviderBootstrapCancelRequest(res, url, ctx).catch((error) => {
-      sendJson(res, 500, { ok: false, error: { code: 'suite/write-failed', message: error instanceof Error ? error.message : String(error) } })
+      sendJson(res, 500, { ok: false, error: { code: 'engineering/write-failed', message: error instanceof Error ? error.message : String(error) } })
     })
   }
   if (method === 'POST' && subpath === '/providers/bootstrap/install') {
     return handleProviderBootstrapInstallRequest(res, url, ctx).catch((error) => {
-      sendJson(res, 500, { ok: false, error: { code: 'suite/write-failed', message: error instanceof Error ? error.message : String(error) } })
+      sendJson(res, 500, { ok: false, error: { code: 'engineering/write-failed', message: error instanceof Error ? error.message : String(error) } })
     })
   }
   if (method === 'POST' && subpath === '/providers/bootstrap/consent') {
     return handleProviderBootstrapConsentRequest(res, url, ctx).catch((error) => {
-      sendJson(res, 500, { ok: false, error: { code: 'suite/write-failed', message: error instanceof Error ? error.message : String(error) } })
+      sendJson(res, 500, { ok: false, error: { code: 'engineering/write-failed', message: error instanceof Error ? error.message : String(error) } })
     })
   }
 
     if (method !== 'GET') {
-      sendJson(res, 405, { ok: false, error: { code: 'suite/method-not-allowed', message: 'GET only' } })
+      sendJson(res, 405, { ok: false, error: { code: 'engineering/method-not-allowed', message: 'GET only' } })
       return
     }
     if (subpath === '/overview') {
       try {
-        sendJson(res, 200, buildSuiteOverview(service, ctx))
+        sendJson(res, 200, buildEngineeringOverview(service, ctx))
       } catch (error) {
-        sendJson(res, 500, { ok: false, error: { code: 'suite/internal', message: error instanceof Error ? error.message : String(error) } })
+        sendJson(res, 500, { ok: false, error: { code: 'engineering/internal', message: error instanceof Error ? error.message : String(error) } })
       }
       return
     }
     if (subpath === '/session') {
       const sessionId = typeof url.searchParams.get('sessionId') === 'string' ? url.searchParams.get('sessionId')?.trim() ?? '' : ''
       if (sessionId === '') {
-        sendJson(res, 400, { ok: false, error: { code: 'suite/session-id-required', message: 'sessionId query parameter is required' } })
+        sendJson(res, 400, { ok: false, error: { code: 'engineering/session-id-required', message: 'sessionId query parameter is required' } })
         return
       }
       try {
-        sendJson(res, 200, buildSuiteSessionSnapshot(ctx, sessionId))
+        sendJson(res, 200, buildEngineeringSessionSnapshot(ctx, sessionId))
       } catch (error) {
-        sendJson(res, 500, { ok: false, error: { code: 'suite/internal', message: error instanceof Error ? error.message : String(error) } })
+        sendJson(res, 500, { ok: false, error: { code: 'engineering/internal', message: error instanceof Error ? error.message : String(error) } })
       }
       return
     }
     if (subpath !== '' && subpath !== '/') {
-      sendJson(res, 404, { ok: false, error: { code: 'suite/not-found', message: 'unknown API path' } })
+      sendJson(res, 404, { ok: false, error: { code: 'engineering/not-found', message: 'unknown API path' } })
       return
     }
     try {
       const activePlugins = readActivePluginIds(ctx)
       const status = service.status(activePlugins)
       const details = collectDetails(ctx)
-      sendJson(res, 200, { ...status, activePlugins, details, features: deriveSuiteFeatures(details) })
+      sendJson(res, 200, { ...status, activePlugins, details, features: deriveEngineeringFeatures(details) })
     } catch (error) {
-      sendJson(res, 500, { ok: false, error: { code: 'suite/internal', message: error instanceof Error ? error.message : String(error) } })
+      sendJson(res, 500, { ok: false, error: { code: 'engineering/internal', message: error instanceof Error ? error.message : String(error) } })
     }
   }
 }
@@ -1663,11 +1663,11 @@ async function handleProviderDirectRequest(res: HttpResponseLike, url: URL, ctx:
     ? undefined
     : providerService?.registry?.get?.(providerId) ?? BUILTIN_PROVIDER_PACKS.find((entry) => entry.manifest.id === providerId)
   if (pack === undefined) {
-    sendJson(res, 404, { ok: false, error: { code: 'suite/provider-not-found', message: `provider not found: ${providerId}` } })
+    sendJson(res, 404, { ok: false, error: { code: 'engineering/provider-not-found', message: `provider not found: ${providerId}` } })
     return
   }
   if (pack.manifest.direct === undefined) {
-    sendJson(res, 400, { ok: false, error: { code: 'suite/direct-unsupported', message: '该 Provider 不支持直连运行时' } })
+    sendJson(res, 400, { ok: false, error: { code: 'engineering/direct-unsupported', message: '该 Provider 不支持直连运行时' } })
     return
   }
   const runtime = url.searchParams.get('runtime') ?? 'auto'
@@ -1681,30 +1681,30 @@ async function handleProviderDirectRequest(res: HttpResponseLike, url: URL, ctx:
           entry: url.searchParams.get('entry') ?? '',
         })
   } catch (error) {
-    sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-direct', message: error instanceof Error ? error.message : String(error) } })
+    sendJson(res, 400, { ok: false, error: { code: 'engineering/invalid-direct', message: error instanceof Error ? error.message : String(error) } })
     return
   }
   let probe: ReturnType<typeof probeDirectRuntime> | null = null
   if (normalized.runtime !== 'auto') {
     probe = probeDirectRuntime(pack.manifest, normalized)
     if (!probe.ok) {
-      sendJson(res, 400, { ok: false, error: { code: 'suite/direct-probe-failed', message: probe.message }, probe })
+      sendJson(res, 400, { ok: false, error: { code: 'engineering/direct-probe-failed', message: probe.message }, probe })
       return
     }
   }
   const loader = getService<LoaderLike>(ctx, 'loader')
   if (loader === undefined || typeof loader.entries !== 'function') {
-    sendJson(res, 503, { ok: false, error: { code: 'suite/loader-unavailable', message: 'host loader is unavailable' } })
+    sendJson(res, 503, { ok: false, error: { code: 'engineering/loader-unavailable', message: 'host loader is unavailable' } })
     return
   }
   const entry = findRowEntry(loader, 'dsh-context-provider', '@morning-start/dsh-context-provider')
   if (entry === undefined || entry.options === undefined) {
-    sendJson(res, 404, { ok: false, error: { code: 'suite/row-not-found', message: 'row not found: dsh-context-provider' } })
+    sendJson(res, 404, { ok: false, error: { code: 'engineering/row-not-found', message: 'row not found: dsh-context-provider' } })
     return
   }
   const editor = getService<ConfigEditorLike>(ctx, 'configEditor')
   if (editor === undefined || typeof editor.editRow !== 'function') {
-    sendJson(res, 503, { ok: false, error: { code: 'suite/config-editor-unavailable', message: 'host config editor is unavailable' } })
+    sendJson(res, 503, { ok: false, error: { code: 'engineering/config-editor-unavailable', message: 'host config editor is unavailable' } })
     return
   }
   const stopActiveProvider = async (): Promise<void> => {
@@ -1727,16 +1727,16 @@ async function handleProviderDirectRequest(res: HttpResponseLike, url: URL, ctx:
 async function handleProviderImplementationRequest(res: HttpResponseLike, url: URL, ctx: DshPluginContext): Promise<void> {
   const providerId = (url.searchParams.get('providerId') ?? '').trim()
   if (providerId !== 'context-mode') {
-    sendJson(res, 400, { ok: false, error: { code: 'suite/implementation-unsupported', message: '只有 context-mode provider 支持选择实现' } })
+    sendJson(res, 400, { ok: false, error: { code: 'engineering/implementation-unsupported', message: '只有 context-mode provider 支持选择实现' } })
     return
   }
   const rawValue = url.searchParams.get('value') ?? ''
   if (rawValue !== 'context-mode' && rawValue !== 'context-moon') {
-    sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-implementation', message: 'value must be context-mode or context-moon' } })
+    sendJson(res, 400, { ok: false, error: { code: 'engineering/invalid-implementation', message: 'value must be context-mode or context-moon' } })
     return
   }
   if (rawValue === 'context-moon' && !contextModeImplementationOptions().includes('context-moon')) {
-    sendJson(res, 400, { ok: false, error: { code: 'suite/implementation-unavailable', message: 'context-moon 当前只支持 Windows x64 与 Linux x64' } })
+    sendJson(res, 400, { ok: false, error: { code: 'engineering/implementation-unavailable', message: 'context-moon 当前只支持 Windows x64 与 Linux x64' } })
     return
   }
   const loader = getService<LoaderLike>(ctx, 'loader')
@@ -1746,12 +1746,12 @@ async function handleProviderImplementationRequest(res: HttpResponseLike, url: U
   }
   const entry = findRowEntry(loader, 'dsh-context-provider', '@morning-start/dsh-context-provider')
   if (entry === undefined || entry.options === undefined) {
-    sendJson(res, 404, { ok: false, error: { code: 'suite/row-not-found', message: 'row not found: dsh-context-provider' } })
+    sendJson(res, 404, { ok: false, error: { code: 'engineering/row-not-found', message: 'row not found: dsh-context-provider' } })
     return
   }
   const editor = getService<ConfigEditorLike>(ctx, 'configEditor')
   if (editor === undefined || typeof editor.editRow !== 'function') {
-    sendJson(res, 503, { ok: false, error: { code: 'suite/config-editor-unavailable', message: 'host config editor is unavailable' } })
+    sendJson(res, 503, { ok: false, error: { code: 'engineering/config-editor-unavailable', message: 'host config editor is unavailable' } })
     return
   }
   const stopActiveProvider = async (): Promise<void> => {
@@ -1772,17 +1772,17 @@ async function handleProviderImplementationRequest(res: HttpResponseLike, url: U
 async function handleMemoryAdapterTestRequest(res: HttpResponseLike, url: URL, ctx: DshPluginContext): Promise<void> {
   const kind = (url.searchParams.get('kind') ?? '').trim()
   if (kind !== 'embedding' && kind !== 'rerank') {
-    sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-adapter-kind', message: 'kind must be embedding or rerank' } })
+    sendJson(res, 400, { ok: false, error: { code: 'engineering/invalid-adapter-kind', message: 'kind must be embedding or rerank' } })
     return
   }
   const loader = getService<LoaderLike>(ctx, 'loader')
   if (loader === undefined || typeof loader.entries !== 'function') {
-    sendJson(res, 503, { ok: false, error: { code: 'suite/loader-unavailable', message: 'host loader is unavailable' } })
+    sendJson(res, 503, { ok: false, error: { code: 'engineering/loader-unavailable', message: 'host loader is unavailable' } })
     return
   }
   const entry = findRowEntry(loader, 'dsh-context-memory', '@morning-start/dsh-context-memory')
   if (entry === undefined || entry.options === undefined) {
-    sendJson(res, 404, { ok: false, error: { code: 'suite/row-not-found', message: 'row not found: dsh-context-memory' } })
+    sendJson(res, 404, { ok: false, error: { code: 'engineering/row-not-found', message: 'row not found: dsh-context-memory' } })
     return
   }
   const raw = configObject(entry.options.config)
@@ -1790,10 +1790,10 @@ async function handleMemoryAdapterTestRequest(res: HttpResponseLike, url: URL, c
   try {
     if (kind === 'embedding') {
       if (ports.embedding === undefined) {
-        sendJson(res, 400, { ok: false, error: { code: 'suite/adapter-not-configured', message: 'embedding endpoint is not configured' } })
+        sendJson(res, 400, { ok: false, error: { code: 'engineering/adapter-not-configured', message: 'embedding endpoint is not configured' } })
         return
       }
-      const result = await ports.embedding.embed(['context-suite connection test'], { purpose: 'recall' })
+      const result = await ports.embedding.embed(['context-engineering connection test'], { purpose: 'recall' })
       const vectors = Array.isArray(result) ? result : []
       if (vectors.length === 0) throw new Error('empty embedding response')
       const dimension = Array.isArray(vectors[0]) ? vectors[0].length : 0
@@ -1801,11 +1801,11 @@ async function handleMemoryAdapterTestRequest(res: HttpResponseLike, url: URL, c
       return
     }
     if (ports.rerank === undefined) {
-      sendJson(res, 400, { ok: false, error: { code: 'suite/adapter-not-configured', message: 'rerank endpoint is not configured' } })
+      sendJson(res, 400, { ok: false, error: { code: 'engineering/adapter-not-configured', message: 'rerank endpoint is not configured' } })
       return
     }
     const result = await ports.rerank.rerank({
-      query: 'context-suite connection test',
+      query: 'context-engineering connection test',
       documents: ['pnpm tests', 'unrelated note'],
       topK: 2,
     })
@@ -1815,7 +1815,7 @@ async function handleMemoryAdapterTestRequest(res: HttpResponseLike, url: URL, c
     if (results.length === 0) throw new Error('empty rerank response')
     sendJson(res, 200, { ok: true, kind, message: `Rerank OK (${results.length} results)`, results: results.length })
   } catch (error) {
-    sendJson(res, 502, { ok: false, error: { code: 'suite/adapter-test-failed', message: error instanceof Error ? error.message : String(error) } })
+    sendJson(res, 502, { ok: false, error: { code: 'engineering/adapter-test-failed', message: error instanceof Error ? error.message : String(error) } })
   }
 }
 
@@ -1823,17 +1823,17 @@ async function handleProviderBootstrapRetryRequest(res: HttpResponseLike, url: U
   const providerId = (url.searchParams.get('providerId') ?? '').trim()
   const root = (url.searchParams.get('root') ?? '').trim()
   if (providerId === '' || root === '') {
-    sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-request', message: 'providerId and root are required' } })
+    sendJson(res, 400, { ok: false, error: { code: 'engineering/invalid-request', message: 'providerId and root are required' } })
     return
   }
   const providerService = getService<{ retryBootstrap?(providerId: string, root: string): Promise<unknown> }>(ctx, CONTEXT_PROVIDER_SERVICE)
   if (providerService === undefined || typeof providerService.retryBootstrap !== 'function') {
-    sendJson(res, 503, { ok: false, error: { code: 'suite/provider-service-unavailable', message: 'contextProvider bootstrap is unavailable' } })
+    sendJson(res, 503, { ok: false, error: { code: 'engineering/provider-service-unavailable', message: 'contextProvider bootstrap is unavailable' } })
     return
   }
   const progress = await providerService.retryBootstrap(providerId, root)
   if (progress === undefined) {
-    sendJson(res, 404, { ok: false, error: { code: 'suite/bootstrap-unsupported', message: `bootstrap is not available for ${providerId}` } })
+    sendJson(res, 404, { ok: false, error: { code: 'engineering/bootstrap-unsupported', message: `bootstrap is not available for ${providerId}` } })
     return
   }
   sendJson(res, 200, { ok: true, progress })
@@ -1843,12 +1843,12 @@ async function handleProviderBootstrapCancelRequest(res: HttpResponseLike, url: 
   const providerId = (url.searchParams.get('providerId') ?? '').trim()
   const root = (url.searchParams.get('root') ?? '').trim()
   if (providerId === '' || root === '') {
-    sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-request', message: 'providerId and root are required' } })
+    sendJson(res, 400, { ok: false, error: { code: 'engineering/invalid-request', message: 'providerId and root are required' } })
     return
   }
   const providerService = getService<{ cancelBootstrap?(providerId: string, root: string): boolean }>(ctx, CONTEXT_PROVIDER_SERVICE)
   if (providerService === undefined || typeof providerService.cancelBootstrap !== 'function') {
-    sendJson(res, 503, { ok: false, error: { code: 'suite/provider-service-unavailable', message: 'contextProvider bootstrap is unavailable' } })
+    sendJson(res, 503, { ok: false, error: { code: 'engineering/provider-service-unavailable', message: 'contextProvider bootstrap is unavailable' } })
     return
   }
   sendJson(res, 200, { ok: true, providerId, root, cancelled: providerService.cancelBootstrap(providerId, root) })
@@ -1858,17 +1858,17 @@ async function handleProviderBootstrapInstallRequest(res: HttpResponseLike, url:
   const providerId = (url.searchParams.get('providerId') ?? '').trim()
   const root = (url.searchParams.get('root') ?? '').trim()
   if (providerId === '' || root === '') {
-    sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-request', message: 'providerId and root are required' } })
+    sendJson(res, 400, { ok: false, error: { code: 'engineering/invalid-request', message: 'providerId and root are required' } })
     return
   }
   const providerService = getService<{ installBootstrap?(providerId: string, root: string): Promise<unknown> }>(ctx, CONTEXT_PROVIDER_SERVICE)
   if (providerService === undefined || typeof providerService.installBootstrap !== 'function') {
-    sendJson(res, 503, { ok: false, error: { code: 'suite/provider-service-unavailable', message: 'contextProvider bootstrap is unavailable' } })
+    sendJson(res, 503, { ok: false, error: { code: 'engineering/provider-service-unavailable', message: 'contextProvider bootstrap is unavailable' } })
     return
   }
   const progress = await providerService.installBootstrap(providerId, root)
   if (progress === undefined) {
-    sendJson(res, 404, { ok: false, error: { code: 'suite/bootstrap-unsupported', message: `bootstrap install is not available for ${providerId}` } })
+    sendJson(res, 404, { ok: false, error: { code: 'engineering/bootstrap-unsupported', message: `bootstrap install is not available for ${providerId}` } })
     return
   }
   sendJson(res, 200, { ok: true, progress })
@@ -1878,22 +1878,22 @@ async function handleProviderBootstrapConsentRequest(res: HttpResponseLike, url:
   const providerId = (url.searchParams.get('providerId') ?? '').trim()
   const rawValue = url.searchParams.get('value')
   if (providerId === '' || (rawValue !== 'true' && rawValue !== 'false')) {
-    sendJson(res, 400, { ok: false, error: { code: 'suite/invalid-request', message: 'providerId and value=true|false are required' } })
+    sendJson(res, 400, { ok: false, error: { code: 'engineering/invalid-request', message: 'providerId and value=true|false are required' } })
     return
   }
   const loader = getService<LoaderLike>(ctx, 'loader')
   if (loader === undefined || typeof loader.entries !== 'function') {
-    sendJson(res, 503, { ok: false, error: { code: 'suite/loader-unavailable', message: 'host loader is unavailable' } })
+    sendJson(res, 503, { ok: false, error: { code: 'engineering/loader-unavailable', message: 'host loader is unavailable' } })
     return
   }
   const entry = findRowEntry(loader, 'dsh-context-provider', '@morning-start/dsh-context-provider')
   if (entry === undefined || entry.options === undefined) {
-    sendJson(res, 404, { ok: false, error: { code: 'suite/row-not-found', message: 'row not found: dsh-context-provider' } })
+    sendJson(res, 404, { ok: false, error: { code: 'engineering/row-not-found', message: 'row not found: dsh-context-provider' } })
     return
   }
   const editor = getService<ConfigEditorLike>(ctx, 'configEditor')
   if (editor === undefined || typeof editor.editRow !== 'function') {
-    sendJson(res, 503, { ok: false, error: { code: 'suite/config-editor-unavailable', message: 'host config editor is unavailable' } })
+    sendJson(res, 503, { ok: false, error: { code: 'engineering/config-editor-unavailable', message: 'host config editor is unavailable' } })
     return
   }
   const consent = rawValue === 'true'
@@ -1908,7 +1908,7 @@ async function handleProviderBootstrapConsentRequest(res: HttpResponseLike, url:
   sendJson(res, 200, { ok: true, providerId, consent })
 }
 
-function registerStatusRoute(ctx: DshPluginContext, service: ContextSuiteService): void {
+function registerStatusRoute(ctx: DshPluginContext, service: ContextEngineeringService): void {
   const mount = (webCtx: DshPluginContext): void => {
     const webServer = getService<WebServerLike>(webCtx, 'webServer') ?? getService<WebServerLike>(ctx, 'webServer')
     if (webServer === undefined || typeof webServer.register !== 'function') return
@@ -1916,23 +1916,23 @@ function registerStatusRoute(ctx: DshPluginContext, service: ContextSuiteService
       if (typeof webServer.register !== 'function') return
       webServer.register({
         kind: 'prefix',
-        path: SUITE_API_PATH,
+        path: ENGINEERING_API_PATH,
         auth: 'required',
-        handler: createSuiteStatusHandler(service, ctx),
+        handler: createEngineeringStatusHandler(service, ctx),
       })
       webServer.register({
         kind: 'exact',
-        path: SUITE_DETAIL_PATH,
+        path: ENGINEERING_DETAIL_PATH,
         auth: 'required',
-        handler: createSuiteDetailPageHandler(),
+        handler: createEngineeringDetailPageHandler(),
       })
     }
     try {
-      if (typeof webCtx.effect === 'function') webCtx.effect(register, 'context-suite: api route')
+      if (typeof webCtx.effect === 'function') webCtx.effect(register, 'context-engineering: api route')
       else register()
     } catch (error) {
       try {
-        ctx.logger?.warn?.(`[dsh-context-suite] could not register ${SUITE_API_PATH}: ${error instanceof Error ? error.message : String(error)}`)
+        ctx.logger?.warn?.(`[dsh-context-engineering] could not register ${ENGINEERING_API_PATH}: ${error instanceof Error ? error.message : String(error)}`)
       } catch {
         /* ignore */
       }
@@ -1943,7 +1943,7 @@ function registerStatusRoute(ctx: DshPluginContext, service: ContextSuiteService
       ctx.inject(['webServer'], (webCtx) => mount(webCtx))
     } catch (error) {
       try {
-        ctx.logger?.warn?.(`[dsh-context-suite] could not wait for webServer: ${error instanceof Error ? error.message : String(error)}`)
+        ctx.logger?.warn?.(`[dsh-context-engineering] could not wait for webServer: ${error instanceof Error ? error.message : String(error)}`)
       } catch {
         /* ignore */
       }

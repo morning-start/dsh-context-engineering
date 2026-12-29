@@ -8,7 +8,7 @@
 
 ## 改了什么
 
-### 1. 左侧选择面（`ContextSuitePanel`）
+### 1. 左侧选择面（`ContextEngineeringPanel`）
 
 - **中文元数据**：为 18 个内置算法补 `zh` 标题（含缩写，如「目标 + 失败 + 约束（GFC）」）、一句简介、2–4 个特性标签；未知/自定义算法回退服务端 `title`/`description`，标签回退 `确定性` / `需模型`。0006 当轮未改 SDK；0007 随后在 SDK 增 lifecycle 字段。
 - **卡片结构**：radio + 标题 → 等宽 id + `默认`（0006 当时；0007 起改为生命周期徽标）+ `✓ 当前使用` → 特性标签 → 描述。选中时蓝色描边并轻微着色；hover 有蓝色描边；radio 的 `accent-color` 跟随主题。
@@ -23,7 +23,7 @@
 - 开关改为 `button[role=switch][aria-checked]`（与 lighten 一致），显示「已启用」或「已停用」；启用但尚未就绪时显示底层状态，`registered` 归为「已启用」，失败为红点。
 - 提示 `已保存 · Context7: 已停用` 放在工具区标题下；自定义只读 Provider 保留「去 row 配置维护」提示。
 
-### 3. 设置页（`SuiteSettings`）
+### 3. 设置页（`EngineeringSettings`）
 
 - 4 个布尔设置从「已启用/已停用」文字按钮换成同一套 `ToggleSwitch`（`role=switch`、`aria-checked`、`aria-label` 保留状态），旁边保留状态文字；点开关仍走原 `/settings`，无接口变化。
 - 分区标题同选择面：标题 + 短提示 + 底边；标题字号从 20→22px；保存/恢复/刷新按钮加 hover/focus-visible/disabled 的统一 CSS。
@@ -39,9 +39,9 @@
 
 以下为 0006 当轮结果（当时生命周期尚未补回）；加入 lifecycle 后的最终验证见 0007 与 `docs/caption/algorithm-lifecycle.md`。
 
-- `node --check packages/context-suite/client.js` 通过。
+- `node --check packages/context-engineering/client.js` 通过。
 - `pnpm build`、`pnpm typecheck`、`pnpm test` 通过，共 108 项测试。
-- `dsh_plugin_check`：0 fail / 2 既有 warn / 20 pass；`dsh_project_check packages/context-suite`：11 pass / 0 fail。
+- `dsh_plugin_check`：0 fail / 2 既有 warn / 20 pass；`dsh_project_check packages/context-engineering`：11 pass / 0 fail。
 - 沙盒 3101 CDP（1440×1100，真实鼠标事件）：
   - 选择面 18 张算法卡 / 7 个 Provider / 7 个 `role=switch`；三个默认项各有 `默认` 徽标，55 个中文标签；`保存选择` 初始 `opacity: 0.48`；页面无「最近压缩次数 / Claim 数量」。
   - 点 `hybrid-recall` → 保存 → 选中态为 `window-digest / hybrid-recall / ruled-extractor`，按钮旁出现「选择已保存」；恢复默认 → 回到原默认并显示「已恢复默认选择」。
@@ -55,11 +55,11 @@
 
 - 用户反馈：视觉验收后，选择面内容虽已超出视口，但左侧栏无法用滚轮向下滑动。
 - 原因：DSH 的 `mainPanel` 是 `flex:1 1 0%`、高度 1100，但 `overflow-y: visible`；其父级 `centerCol` 为 `overflow-y: hidden`。旧实现的内容根（`.cs-ui-root`）高度 2210、没有自己的滚动层，滚轮没有可滚动的目标。先前 `scrollIntoView()` 能改变父级 `scrollTop`，掩盖了滚轮不可用的问题。
-- 修复：为 `ContextSuitePanel` 加外层 `.cs-scroll-surface`（`height:100%; min-height:0; overflow-y:auto; box-sizing:border-box; overscroll-behavior:contain`），内层 `.cs-page` 保持 960px 内容宽度并居中；`[data-suite-selection]` 移到滚动层上，保存/Provider 等事件都不变。
-- 复验（CDP 真实 `mouseWheel`，1440×1100）：`[data-suite-selection]` 现为 `clientHeight=1100`、`scrollHeight=2210`、`overflowY=auto`；在首张算法卡上滚轮 `deltaY=500` 后 `scrollTop: 0→500`，首卡 top 由 130 变 -370；底部 Provider 与保存区可滚动到；`Runtime.exceptionThrown` 仍为空；`cdp-verify` 现在会在 scrollTop 仍为 0 时直接报错。
+- 修复：为 `ContextEngineeringPanel` 加外层 `.cs-scroll-surface`（`height:100%; min-height:0; overflow-y:auto; box-sizing:border-box; overscroll-behavior:contain`），内层 `.cs-page` 保持 960px 内容宽度并居中；`[data-engineering-selection]` 移到滚动层上，保存/Provider 等事件都不变。
+- 复验（CDP 真实 `mouseWheel`，1440×1100）：`[data-engineering-selection]` 现为 `clientHeight=1100`、`scrollHeight=2210`、`overflowY=auto`；在首张算法卡上滚轮 `deltaY=500` 后 `scrollTop: 0→500`，首卡 top 由 130 变 -370；底部 Provider 与保存区可滚动到；`Runtime.exceptionThrown` 仍为空；`cdp-verify` 现在会在 scrollTop 仍为 0 时直接报错。
 
 ## 已知边界
 
-- 生命周期与推荐默认已于 0007 补回；「点开调整参数」详情页仍未做：suite 没有算法级参数写接口，算法参数仍在 row 配置。
+- 生命周期与推荐默认已于 0007 补回；「点开调整参数」详情页仍未做：bundle 没有算法级参数写接口，算法参数仍在 row 配置。
 - 未做这一版卡片的 390px 专项截图/键盘逐项回归；开关是原生 button，保留既有键盘可达性，但本轮只跑了鼠标真实点击。
-- 这是同构的视觉对齐，不是参考页的 1:1 复刻（suite 使用 DSH 自带的中性外观；卡片中文内容来自本仓库的摘要与描述，不复制 forge 的完整长文）。
+- 这是同构的视觉对齐，不是参考页的 1:1 复刻（bundle 使用 DSH 自带的中性外观；卡片中文内容来自本仓库的摘要与描述，不复制 forge 的完整长文）。

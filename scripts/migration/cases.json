@@ -16,12 +16,12 @@
     {"id":"M2-PUBLISH","milestone":"M2","implementationStatus":"待决","requirements":["future"],"cases":[],"openDecisions":["npm 发布暂停，不在本轮授权"]}
   ],
   "wiring": [
-    {"path":"packages/context-suite/cordis.patch.yml","contains":["id: dsh-context-core","id: dsh-context-compression","id: dsh-context-memory","id: dsh-context-provider","id: dsh-context-tool-output","id: dsh-context-suite"]},
+    {"path":"packages/context-engineering/cordis.patch.yml","contains":["id: dsh-context-core","id: dsh-context-compression","id: dsh-context-memory","id: dsh-context-provider","id: dsh-context-tool-output","id: dsh-context-engineering"]},
     {"path":"packages/context-core/src/index.ts","contains":["registry.register(createContextRetrieveTool(core.context))","registry.register(createContextSearchTool(core.context))","ctx.on('agent/pre-step'"]},
     {"path":"packages/context-tool-output/src/index.ts","contains":["registerStrategy(createToolOutputContextStrategy"]},
     {"path":"packages/context-memory/src/service.ts","contains":["registerStrategy(createMemoryExtractStrategy","registerStrategy(createMemoryRecallStrategy"]},
     {"path":"packages/context-compression/src/service.ts","contains":["registerStrategy(createCompressionDigestStrategy"]},
-    {"path":"packages/context-suite/client.js","contains":["budget","pipeline"]}
+    {"path":"packages/context-engineering/client.js","contains":["budget","pipeline"]}
   ],
   "cases": [
     {"id":"budget-final","kind":"test"},

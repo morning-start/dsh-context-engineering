@@ -1,6 +1,6 @@
 # @morning-start/dsh-context-memory
 
-Context Suite 的 row 3，提供 `contextMemory` 服务，并在 `contextCore` 上注册 `memory:recall` phase（order 20）：
+Context Engineering 的 row 3，提供 `contextMemory` 服务，并在 `contextCore` 上注册 `memory:recall` phase（order 20）：
 
 - **claim store**（v0 进程内 `InMemoryClaimStore`）：`list` / `get` / `put` / `update` / `mark` / `delete`；`scoreKey '*'` 对所有 scope 可见
 - **提取器注册表** + 内置 `ruled-extractor` v1：确定性、离线；只从 user 消息里按指令词（必须/记得/不要/…）提取 claim
@@ -11,7 +11,7 @@ Context Suite 的 row 3，提供 `contextMemory` 服务，并在 `contextCore` �
 
 ## 宿主接线
 
-- **持久化**：默认写入 `<DSH_HOME>/context-suite/memory/claims.json`（原子写）；插件启动时读回，重启不丢；`persist: false` 关闭，`storagePath` 可覆盖路径；
+- **持久化**：默认写入 `<DSH_HOME>/context-engineering/memory/claims.json`（原子写）；插件启动时读回，重启不丢；`persist: false` 关闭，`storagePath` 可覆盖路径；
 - **自动提取**：`agent/turn-stopping` 时读取会话的 user 消息，用 `ruled-extractor` 提取并按「scope + 归一化文本」去重后写入；
 - **提取策略**：M4b 起 extractor 通过 core 的 `memory-extract` stage 策略（`memory:extract`）运行：transcript 作为 `ContextItem`，提取出的 claims 作为 `add` proposal 的 `claim-draft` item，由 core 校验/commit/trace；未注册策略时回退 `runMemoryExtractor()` 直连；失败通过 trace 的 `strategy-error` 消息 `memory-failed:<message>` 传回；
 - **召回策略**：M4c 起 recaller 通过 core 的 `memory-recall` stage 策略（`memory:recall-hits`）运行：query 作为 `ContextItem`，命中作为 `add` proposal 的 `recall-hit` item，由 core 校验/commit/trace；未注册策略时回退 `runMemoryRecaller()` 直连；召回失败仍返回空命中，trace 留下 `memory-recall-failed:<message>`；
@@ -29,6 +29,6 @@ Context Suite 的 row 3，提供 `contextMemory` 服务，并在 `contextCore` �
   recall?: { enabled?: boolean, limit?: number, budgetTokens?: number, priority?: number },
   extractOnTurnEnd?: boolean,  // 默认 true
   persist?: boolean,           // 默认 true
-  storagePath?: string         // 默认 <DSH_HOME>/context-suite/memory/claims.json
+  storagePath?: string         // 默认 <DSH_HOME>/context-engineering/memory/claims.json
 }
 ```

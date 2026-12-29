@@ -1,7 +1,7 @@
 /**
  * @morning-start/dsh-context-tool-output
  *
- * Row 5 of the Context Suite bundle (optional). Provides the
+ * Row 5 of the Context Engineering bundle (optional). Provides the
  * `contextToolOutput` service: an ordered interceptor pipeline plus a
  * deterministic truncation interceptor. It owns its own control-plane surface
  * and never writes session history or the claim store.
@@ -281,7 +281,7 @@ async function callContextModeTool(
     batch = await tools.execute({
       calls: [{
         type: 'tool-call',
-        id: `context-suite-sessionhook-${++hookToolSequence}`,
+        id: `context-engineering-sessionhook-${++hookToolSequence}`,
         name: `mcp__${serverName}__${toolName}`,
         arguments: JSON.stringify(args),
       }],

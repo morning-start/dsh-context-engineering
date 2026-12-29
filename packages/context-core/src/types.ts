@@ -1,5 +1,5 @@
 /**
- * Structural types for the host surface the suite touches. They are deliberately
+ * Structural types for the host surface the bundle touches. They are deliberately
  * minimal so the packages compile and test without importing the DSH runtime.
  */
 export interface LoggerLike {
@@ -13,7 +13,7 @@ export interface ToolRegistryLike {
   register?(tool: unknown): unknown
 }
 
-/** The slice of a Cordis-style plugin context the suite uses. */
+/** The slice of a Cordis-style plugin context the bundle uses. */
 export interface DshPluginContext {
   on?(event: string, listener: (...args: never[]) => unknown): unknown
   get?(name: string): unknown
@@ -75,7 +75,7 @@ export function provideService(ctx: DshPluginContext, name: string, value: unkno
     return true
   } catch (error) {
     try {
-      ctx.logger?.warn?.(`[context-suite] could not provide service ${name}: ${errorMessage(error)}`)
+      ctx.logger?.warn?.(`[context-engineering] could not provide service ${name}: ${errorMessage(error)}`)
     } catch {
       /* ignore */
     }

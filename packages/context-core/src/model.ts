@@ -2,7 +2,7 @@ import { getService, type DshPluginContext } from './types.js'
 
 /**
  * Host model adapter shared by the compression and memory engines. It keeps the
- * suite's SDK contracts free of DSH specifics: an algorithm only sees
+ * bundle's SDK contracts free of DSH specifics: an algorithm only sees
  * `complete(prompt) -> text`, while provider/model selection and streaming stay
  * with the host. Selection is read on every call so the port follows the
  * user's current default model.

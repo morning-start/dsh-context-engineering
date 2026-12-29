@@ -13,7 +13,7 @@
 - readMemoryServiceConfig 从 raw config 的 embedding/rerank 段读取，url/model/apiKeyEnv trim，timeout 默认 20000 clamp 1000..600000；
 - 原始 config 中的 apiKey 仍只由 index 的 createMemoryHttpPorts 读取，不出现在 UI overview config。
 
-## 2. Suite config patches
+## 2. Engineering config patches
 
 STRING_PATCHES 新增（row dsh-context-memory）：
 
@@ -46,8 +46,8 @@ STRING_PATCHES 新增（row dsh-context-memory）：
 ## 4. 修改文件
 
 - `packages/context-memory/src/service.ts`：MemoryServiceConfig embedding/rerank public view + read parse。
-- `packages/context-suite/src/index.ts`：6 个 STRING_PATCHES + string validation 分支。
-- `packages/context-suite/client.js`：中英 labels；TextSetting allowEmpty；memoryEmbedding/memoryRerank 读取；6 TextSetting + 标题/hint。
+- `packages/context-engineering/src/index.ts`：6 个 STRING_PATCHES + string validation 分支。
+- `packages/context-engineering/client.js`：中英 labels；TextSetting allowEmpty；memoryEmbedding/memoryRerank 读取；6 TextSetting + 标题/hint。
 - 文档：本文件、README、migration-status。
 
 ## 5. 验证

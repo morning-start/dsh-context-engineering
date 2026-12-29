@@ -23,7 +23,7 @@ export function defaultCompressionStatePath(): string {
   const home = typeof process.env['DSH_HOME'] === 'string' && process.env['DSH_HOME'].trim() !== ''
     ? process.env['DSH_HOME']
     : join(homedir(), '.dsh')
-  return join(home, 'context-suite', 'compression', 'state.json')
+  return join(home, 'context-engineering', 'compression', 'state.json')
 }
 
 /** In-memory state used by tests and custom hosts. */
@@ -48,7 +48,7 @@ export class InMemoryCompressionStateStore implements CompressionStateStore {
   }
 }
 
-/** Persistent per-session algorithm state: `<DSH_HOME>/context-suite/compression/state.json`. */
+/** Persistent per-session algorithm state: `<DSH_HOME>/context-engineering/compression/state.json`. */
 export class FileCompressionStateStore implements CompressionStateStore {
   readonly path: string
 

@@ -14,9 +14,9 @@ Forge 源：`dsh-context-forge/algorithms/compression-hierarchical-summary.mjs`�
 - 上层（level ≥ 2）节点在后续 pre-step 注入，避免长会话反复压缩时更早阶段完全丢失；
 - 树只存摘要文本与来源 covers / children，不存原文；原文由已有 `context_restore` 按 seq 恢复。
 
-Suite 缺少 forge 的 provider state/session 生命周期。本轮新增最小通用 `CompressionStatePort` 与文件 store，不把 HS 的状态塞进 settings。
+Engineering 缺少 forge 的 provider state/session 生命周期。本轮新增最小通用 `CompressionStatePort` 与文件 store，不把 HS 的状态塞进 settings。
 
-## 2. Suite 状态端口与持久化
+## 2. Engineering 状态端口与持久化
 
 ### 2.1 SDK 可选端口
 
@@ -42,7 +42,7 @@ export interface CompressionPorts {
 
 - `CompressionStateStore` = `CompressionStatePort`；
 - `InMemoryCompressionStateStore`（测试/自定义宿主，JSON 深拷贝）；
-- `FileCompressionStateStore` 默认 `<DSH_HOME>/context-suite/compression/state.json`，结构 `{version:1,sessions:{sessionId:{key:value}}}`；mkdir + tmp + rename 原子写；读取/解析异常按空处理，写失败静默不影响压缩。
+- `FileCompressionStateStore` 默认 `<DSH_HOME>/context-engineering/compression/state.json`，结构 `{version:1,sessions:{sessionId:{key:value}}}`；mkdir + tmp + rename 原子写；读取/解析异常按空处理，写失败静默不影响压缩。
 
 `createCompressionService` 新增 `stateStore?` option，默认 File store；engine 的 ports 合并为 `{...options.ports, state: adapter}`，因此模型端口原样保留。HS 状态 key 为 `hierarchical-summary:tree:v1`，按 `request.sessionId` 隔离。
 
@@ -87,7 +87,7 @@ export interface CompressionPorts {
 - `packages/context-compression/src/service.ts`：stateStore option + ports state 适配；`hierarchyInjections`；`compression:hierarchy` phase；常量。
 - `packages/context-compression/src/index.ts`：导出 state。
 - `packages/context-compression/test/compression.test.mjs`：FileState round-trip、HS tree 4 次调用/三层/模型 merge、HS injection phase、phase 列表预期；built-in id 列表。
-- `packages/context-suite/client.js`：HS 中文元数据 + summaryChars 标签。
+- `packages/context-engineering/client.js`：HS 中文元数据 + summaryChars 标签。
 - 文档：本文件、README、migration-status、0011 SHS 生命周期说明。
 
 ## 7. 验证

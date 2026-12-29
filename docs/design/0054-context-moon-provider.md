@@ -1,6 +1,6 @@
 # 0054 · context-mode Provider 切换到 context-moon（Windows x64）
 
-> 更新（2026-12-28）：context-moon 已停止 npm 发布，改为 GitHub Releases 原生二进制；suite 现在默认仍用上游 context-mode，可在 context-mode 配置里可选切换到 context-moon（Windows x64 / Linux x64，直接注册工具），见 [0055](0055-direct-tool-provider.md)。本文的 npm / 每会话 MCP 描述保留为历史记录。
+> 更新（2026-12-28）：context-moon 已停止 npm 发布，改为 GitHub Releases 原生二进制；bundle 现在默认仍用上游 context-mode，可在 context-mode 配置里可选切换到 context-moon（Windows x64 / Linux x64，直接注册工具），见 [0055](0055-direct-tool-provider.md)。本文的 npm / 每会话 MCP 描述保留为历史记录。
 
 - 日期：2026-12-27
 - 触发：确认当前项目的 `context-mode` 能否改用 [morning-start/context-moon](https://github.com/morning-start/context-moon) 的实现。
@@ -21,7 +21,7 @@
 
 - `packages/context-provider/src/builtins.ts`：内置 `context-mode` provider 的 title/version/package/entry/minVersion，以及 MCP 的 npx package spec 全部来自 `contextModeDistribution`。provider id 仍为 `context-mode`，serverName 仍为 `context-mode`，`tools.deny` 仍为 `ctx_upgrade` / `ctx_doctor`，现有配置与工具前缀不变。
 - `packages/context-tool-output/src/context-mode-hooks.ts`：hook runner 使用同一个 `contextModeDistribution`，因此 hook 与 MCP 不会落到不同实现或不同版本。
-- 没有加入 context-moon 的 `hosts/dsh` 伴生插件：它直接注册 9 个 `ctx_*` 工具，与本 suite 的 provider 生命周期/工具可见性会重复；这里走现有 Provider → stdio MCP 路径。
+- 没有加入 context-moon 的 `hosts/dsh` 伴生插件：它直接注册 9 个 `ctx_*` 工具，与本 bundle 的 provider 生命周期/工具可见性会重复；这里走现有 Provider → stdio MCP 路径。
 - 没有改成 context-moon 的自定义共享 daemon RPC provider：context-moon 文档明确该 DSH Provider 路线尚未实现。当前切换仍保留每会话 stdio MCP 薄桥与 npx wrapper，但底层引擎已经是 context-moon 的共享 daemon。
 
 ## 3. 实测兼容性

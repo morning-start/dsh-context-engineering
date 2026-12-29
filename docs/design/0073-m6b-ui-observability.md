@@ -21,7 +21,7 @@
 
 ## 2. 验证
 
-- `node --check packages/context-suite/client.js`：通过；
+- `node --check packages/context-engineering/client.js`：通过；
 - 用临时脚本 `tmp/m6b-client-smoke.mjs` 从 `client.js` 中抽出 `buildSessionModels`，以 stub `h`/`KV`/`styles` 对「有预算与 trace」和「空数据」两组输入运行：两次都返回 7 张卡，`budget`/`pipeline` 的 `detail` 均生成；
 - `pnpm build` / `pnpm typecheck` / `pnpm -r --if-present test`（210 pass / 0 fail）/ `git diff --check`：通过；
 - 未启动浏览器做真实渲染验收；沙盒 web 未在本轮启动。
@@ -30,4 +30,4 @@
 
 - 浏览器里的真实点击/视觉/浅深色与 390px 回归未做；
 - `pipeline` 卡标为全局，因为 trace 不带 sessionId；
-- 独立只读详情页（`/context-suite/detail`）仍使用自己的简化渲染，没有单独为这两张卡扩展。
+- 独立只读详情页（`/context-engineering/detail`）仍使用自己的简化渲染，没有单独为这两张卡扩展。

@@ -36,24 +36,24 @@ stage settings < strategySettingsById[strategy.id]
 
 `packages/context-strategy-example` 新增 `settings.fields.replacement`（string，默认 `[REDACTED]`），并在 `plan()` 中实际使用。
 
-## 3. Suite API 与设置页
+## 3. Engineering API 与设置页
 
 - `details.strategies` 的每项增加 `settings` schema 与 `settingsValues`；
 - `details.strategyPackages` 暴露当前配置路径；
-- `/context-suite/api/algorithm-setting?kind=strategy&id=...&field=...&value=...` 写入 `context-core` 的 `strategySettingsById`；
-- `/context-suite/api/config?setting=core.strategyPackages` 接受逗号/换行分隔的路径并写入 `strategyPackages` 数组；
+- `/context-engineering/api/algorithm-setting?kind=strategy&id=...&field=...&value=...` 写入 `context-core` 的 `strategySettingsById`；
+- `/context-engineering/api/config?setting=core.strategyPackages` 接受逗号/换行分隔的路径并写入 `strategyPackages` 数组；
 - 设置页新增“框架策略”区：列出策略 id/stage/title，按 schema 渲染 number/boolean/string/enum 字段，可保存；同时提供“策略包路径”文本框。
 
 ## 4. 验证
 
 - `pnpm build` / `pnpm typecheck` / `pnpm -r --if-present test`：**194 pass / 0 fail**；
-- `node --check packages/context-suite/client.js`：通过；
+- `node --check packages/context-engineering/client.js`：通过；
 - `git diff --check`：通过；
-- `dsh_plugin_check packages/context-suite`：0 fail / 2 既有 warn；
-- `dsh_project_check packages/context-suite`：11 pass / 0 warn / 0 fail；
+- `dsh_plugin_check packages/context-engineering`：0 fail / 2 既有 warn；
+- `dsh_project_check packages/context-engineering`：11 pass / 0 warn / 0 fail；
 - 新增 core 测试：策略专属 settings 覆盖 stage settings；
 - 新增 example 测试：自定义 replacement；
-- 新增 suite 测试：`kind=strategy` 写入 `strategySettingsById`、`core.strategyPackages` 写入数组。
+- 新增 bundle 测试：`kind=strategy` 写入 `strategySettingsById`、`core.strategyPackages` 写入数组。
 
 ## 5. 未验证/未完成
 

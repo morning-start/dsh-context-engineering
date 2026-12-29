@@ -1,7 +1,7 @@
 /**
  * @morning-start/dsh-context-core
  *
- * Row 1 of the Context Suite bundle. It owns the shared protocol (injection
+ * Row 1 of the Context Engineering bundle. It owns the shared protocol (injection
  * shape + merge rules), the single-writer registry, the competing-plugin list
  * and the one `agent/pre-step` pipeline every injection goes through.
  *

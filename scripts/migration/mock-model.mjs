@@ -50,7 +50,7 @@ function usageOf(input) {
 /** In-process fixture with an ephemeral loopback port by default. close() is idempotent. */
 export async function startMock(options = {}) {
   const port = options.port ?? 0;
-  if (!Number.isInteger(port) || port < 0 || port > 65535 || [3101, 63394].includes(port)) throw new Error('reserved/invalid mock port');
+  if (!Number.isInteger(port) || port < 0 || port > 65535 || [3100, 63394].includes(port)) throw new Error('reserved/invalid mock port');
   const identity = options.identity ?? randomUUID();
   const logFile = options.logFile && path.resolve(options.logFile);
   if (logFile) {

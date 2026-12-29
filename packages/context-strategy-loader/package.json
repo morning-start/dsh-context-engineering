@@ -2,7 +2,7 @@
   "name": "@morning-start/dsh-context-strategy-loader",
   "version": "0.1.0",
   "private": true,
-  "description": "Loads community context strategy packages (manifest + strategies) into the Context Suite pipeline.",
+  "description": "Loads community context strategy packages (manifest + strategies) into the Context Engineering pipeline.",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",

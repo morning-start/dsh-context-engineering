@@ -187,7 +187,7 @@ export async function createMock(run, options = {}) {
 }
 export function renderOverlay(run, { baseURL, contextWindow = 20000, relative = 'profile.patch.yml' } = {}) {
   const url = new URL(baseURL);
-  if (url.hostname !== '127.0.0.1' || url.protocol !== 'http:' || !url.port || [3101, 63394].includes(Number(url.port)) || url.pathname !== '/v1' || url.username || url.password || url.search || url.hash) throw fail('mock-url', 'only dedicated loopback mock /v1 URL allowed');
+  if (url.hostname !== '127.0.0.1' || url.protocol !== 'http:' || !url.port || [3100, 63394].includes(Number(url.port)) || url.pathname !== '/v1' || url.username || url.password || url.search || url.hash) throw fail('mock-url', 'only dedicated loopback mock /v1 URL allowed');
   if (!Number.isSafeInteger(contextWindow) || contextWindow < 1024) throw fail('overlay', 'invalid context window');
   const template = fs.readFileSync(path.join(ROOT, 'scripts', 'migration', 'profile.patch.yml'), 'utf8');
   const text = template.replaceAll('{{MOCK_BASE_URL}}', url.href.replace(/\/$/, '')).replaceAll('{{CONTEXT_WINDOW}}', String(contextWindow));
@@ -195,26 +195,26 @@ export function renderOverlay(run, { baseURL, contextWindow = 20000, relative = 
   writeEvidence(run, relative, text); return runPath(run, relative);
 }
 
-export function readSandbox(name = 'suite-check', root = ROOT) {
-  if (name !== 'suite-check') throw fail('sandbox-identity', 'only approved suite-check sandbox allowed');
+export function readSandbox(name = 'engineering-check', root = ROOT) {
+  if (name !== 'engineering-check') throw fail('sandbox-identity', 'only approved engineering-check sandbox allowed');
   const index = readJSON(path.join(root, '.dsh-sandbox.json'));
   const sb = index.sandboxes?.[name];
-  if (!sb || sb.id !== name || sb.profile !== 'sb-suite-check' || sb.port !== 3101) throw fail('sandbox-identity', 'sandbox index identity mismatch');
+  if (!sb || sb.id !== name || sb.profile !== 'sb-engineering-check' || sb.port !== 3100) throw fail('sandbox-identity', 'sandbox index identity mismatch');
   for (const key of ['home', 'workspace', 'plugin']) if (!path.isAbsolute(sb[key] ?? '') || !fs.statSync(sb[key]).isDirectory()) throw fail('sandbox-identity', `invalid actual ${key}`);
-  const expectedHome = path.join(os.tmpdir(), 'dsh-sandboxes', 'suite-check', 'home');
+  const expectedHome = path.join(os.tmpdir(), 'dsh-sandboxes', 'engineering-check', 'home');
   if (!same(canonical(sb.home), canonical(expectedHome))) throw fail('sandbox-identity', 'unexpected sandbox home');
   const profileDir = path.join(sb.home, 'profiles', sb.profile);
   const pkg = readJSON(path.join(profileDir, 'package.json'));
-  const spec = pkg.dependencies?.['@morning-start/dsh-context-suite'];
-  if (!spec?.startsWith('link:')) throw fail('sandbox-link', 'suite dependency is not workspace link');
+  const spec = pkg.dependencies?.['@morning-start/dsh-context-engineering'];
+  if (!spec?.startsWith('link:')) throw fail('sandbox-link', 'bundle dependency is not workspace link');
   const link = path.resolve(profileDir, spec.slice(5));
-  const expected = path.join(root, 'packages', 'context-suite');
+  const expected = path.join(root, 'packages', 'context-engineering');
   if (!same(canonical(link), canonical(expected)) || !same(canonical(sb.plugin), canonical(expected))) throw fail('sandbox-link', 'index/profile package link mismatch');
-  const installed = path.join(profileDir, 'node_modules', '@morning-start', 'dsh-context-suite');
+  const installed = path.join(profileDir, 'node_modules', '@morning-start', 'dsh-context-engineering');
   if (!same(canonical(installed), canonical(expected))) throw fail('sandbox-link', 'actual node_modules link is stale');
-  const suite = readJSON(path.join(expected, 'package.json'));
+  const bundle = readJSON(path.join(expected, 'package.json'));
   const files = [path.join(profileDir, 'package.json'), path.join(profileDir, 'cordis.yml'), path.join(profileDir, 'cordis.patch.yml')];
-  return { ...sb, profileDir, packageVersion: suite.version, actualLink: canonical(installed), configFingerprint: sha256(Buffer.concat(files.map(f => fs.readFileSync(f)))), ignoredIndexPid: sb.listenerPid };
+  return { ...sb, profileDir, packageVersion: bundle.version, actualLink: canonical(installed), configFingerprint: sha256(Buffer.concat(files.map(f => fs.readFileSync(f)))), ignoredIndexPid: sb.listenerPid };
 }
 
 // Windows command metadata is collected via explicit files, not default child pipe.
@@ -237,21 +237,21 @@ export async function discoverHost(run) {
   if (!/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(version)) throw fail('host-version', 'invalid host version output');
   return { executable, cli, version, source };
 }
-export async function listenerIdentity(run, port = 3101) {
-  if (port !== 3101) throw fail('listener-boundary', 'only sandbox listener can be inspected');
+export async function listenerIdentity(run, port = 3100) {
+  if (port !== 3100) throw fail('listener-boundary', 'only sandbox listener can be inspected');
   const data = await powershellJSON(run, `$c = @(Get-NetTCPConnection -LocalPort ${port} -State Listen -ErrorAction SilentlyContinue); @($c | ForEach-Object { $p = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $_.OwningProcess); [pscustomobject]@{ pid=$p.ProcessId; commandLine=$p.CommandLine; executable=$p.ExecutablePath; createdAt=$p.CreationDate; address=$_.LocalAddress } }) | ConvertTo-Json -Compress`, 'listener-identity');
   return Array.isArray(data) ? data : data ? [data] : [];
 }
 export async function sandboxFetch(sandbox, resource = '/', { timeoutMs = 10000, token, redirect = 'error', ...options } = {}) {
-  if (sandbox.id !== 'suite-check' || sandbox.port !== 3101 || !resource.startsWith('/') || resource.startsWith('//')) throw fail('http-boundary', 'not an approved sandbox route');
-  const url = new URL(resource, 'http://127.0.0.1:3101');
-  if (url.origin !== 'http://127.0.0.1:3101') throw fail('http-boundary', 'route escaped sandbox');
+  if (sandbox.id !== 'engineering-check' || sandbox.port !== 3100 || !resource.startsWith('/') || resource.startsWith('//')) throw fail('http-boundary', 'not an approved sandbox route');
+  const url = new URL(resource, 'http://127.0.0.1:3100');
+  if (url.origin !== 'http://127.0.0.1:3100') throw fail('http-boundary', 'route escaped sandbox');
   if (token) url.searchParams.set('token', token);
   return fetch(url, { ...options, redirect, signal: AbortSignal.timeout(timeoutMs) });
 }
 
 function hostTokenFromOutput(text) {
-  const matches = [...text.matchAll(/dsh web: (http:\/\/127\.0\.0\.1:3101\/\?token=[^\s]+)/g)]
+  const matches = [...text.matchAll(/dsh web: (http:\/\/127\.0\.0\.1:3100\/\?token=[^\s]+)/g)]
   return matches.length ? new URL(matches.at(-1)[1]).searchParams.get('token') : undefined
 }
 
@@ -292,13 +292,13 @@ async function startSandboxHost(run, sb, host) {
     if (token) break
     if (!Number.isSafeInteger(child.pid) || child.exitCode !== null) break
   }
-  if (!token) throw fail('listener-health', `suite-check did not print an authenticated URL; see ${stdout} and ${stderr}`)
+  if (!token) throw fail('listener-health', `engineering-check did not print an authenticated URL; see ${stdout} and ${stderr}`)
   writeEvidence(run, 'sandbox-host.session.json', { pid: child.pid, token })
   return { token, pid: child.pid }
 }
 
 /** Reuse a verified sandbox host; if its port is free, start only this approved isolated profile. */
-export async function preflight({ sandbox = 'suite-check', run, expectedHostVersion, token } = {}) {
+export async function preflight({ sandbox = 'engineering-check', run, expectedHostVersion, token } = {}) {
   run ??= createRun();
   let launched
   try {
@@ -319,7 +319,7 @@ export async function preflight({ sandbox = 'suite-check', run, expectedHostVers
     }
     if (unique.length !== 1) throw fail('listener-health', 'approved sandbox listener not found');
     const listener = listeners[0];
-    if (!listener.commandLine?.includes(`--profile ${sb.profile}`) || !listener.commandLine.includes(`--port ${sb.port}`) || !listener.executable || !same(canonical(listener.executable), canonical(host.executable))) throw fail('listener-ownership', '3101 belongs to unrelated or unverified process; will not stop it');
+    if (!listener.commandLine?.includes(`--profile ${sb.profile}`) || !listener.commandLine.includes(`--port ${sb.port}`) || !listener.executable || !same(canonical(listener.executable), canonical(host.executable))) throw fail('listener-ownership', '3100 belongs to unrelated or unverified process; will not stop it');
     const startFile = runPath(run, 'sandbox-host.start.json');
     if (!fs.existsSync(startFile)) throw fail('listener-provenance', 'no runner launch record for the live host; refusing to trust the sandbox index');
     const start = readJSON(startFile);
@@ -359,7 +359,7 @@ export async function preflight({ sandbox = 'suite-check', run, expectedHostVers
     let boot; try { boot = proof && JSON.parse(proof[1]); } catch { /* fail closed below */ }
     const liveVersion = boot?.release?.version;
     if (liveVersion !== host.version) throw fail('version-mismatch', 'live host version missing or differs from installed host');
-    if (!Array.isArray(boot.entries) || !boot.entries.some(entry => entry.id === '@morning-start/dsh-context-suite')) throw fail('listener-provenance', 'live client manifest does not include the suite bundle');
+    if (!Array.isArray(boot.entries) || !boot.entries.some(entry => entry.id === '@morning-start/dsh-context-engineering')) throw fail('listener-provenance', 'live client manifest does not include the bundle bundle');
     const summary = { sandbox: sb.id, home: sb.home, profile: sb.profile, workspace: sb.workspace, actualLink: sb.actualLink, packageVersion: sb.packageVersion, hostVersion: host.version, configFingerprint: sb.configFingerprint, listenerPid: listener.pid, listenerCreatedAt: listener.createdAt, healthy: true, codeRevision: await codeRevision(run) };
     writeEvidence(run, 'preflight.json', summary);
     record(run, { caseId: 'runtime-preflight', status: 'pass', ...summary, evidence: ['preflight.json'] });
@@ -400,7 +400,7 @@ export async function codeRevision(run) {
 }
 /** Caller must first obtain successful preflight. No implicit host start or profile creation. */
 export async function runCLI(context, args, { profile, patch, timeoutMs = 120000, label = 'headless', dshHome, cwd, ...options } = {}) {
-  if (!context?.summary?.healthy || context.sandbox?.id !== 'suite-check') throw fail('preflight-required', 'successful real preflight required');
+  if (!context?.summary?.healthy || context.sandbox?.id !== 'engineering-check') throw fail('preflight-required', 'successful real preflight required');
   const selected = profile ?? context.sandbox.profile;
   const home = dshHome ? path.resolve(dshHome) : context.sandbox.home;
   if (dshHome) {
@@ -437,8 +437,8 @@ export async function selfTest() {
     fs.unlinkSync(link);
     await negative('PID/index ownership forgery', () => stopOwned(run, { pid: process.pid }), 'process-ownership');
     await negative('unknown child wait', () => waitOwned(run, { pid: 1 }), 'process-ownership');
-    await negative('protected user GUI', () => sandboxFetch({ id: 'suite-check', port: 63394 }), 'http-boundary');
-    await negative('reserved mock port', () => startMock({ port: 3101 }));
+    await negative('protected user GUI', () => sandboxFetch({ id: 'engineering-check', port: 63394 }), 'http-boundary');
+    await negative('reserved mock port', () => startMock({ port: 3100 }));
     await negative('external mock log', () => startMock({ runDir: run.directory, logFile: path.join(run.directory, '..', 'escape.log') }));
     await negative('overlay external URL', () => renderOverlay(run, { baseURL: 'https://example.com/v1' }), 'mock-url');
     const child = spawnOwned(run, process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { label: 'timeout-child' });
@@ -486,8 +486,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (process.argv.includes('--self-test')) console.log(JSON.stringify(await selfTest()));
     else if (process.argv.includes('--preflight')) {
       const run = arg('--run') ? (fs.existsSync(path.resolve(ROOT, arg('--run'))) ? openRun(arg('--run')) : createRun({ run: arg('--run') })) : createRun();
-      try { const result = await preflight({ run, sandbox: arg('--sandbox') ?? 'suite-check', expectedHostVersion: arg('--host-version') }); console.log(JSON.stringify(result.summary)); }
+      try { const result = await preflight({ run, sandbox: arg('--sandbox') ?? 'engineering-check', expectedHostVersion: arg('--host-version') }); console.log(JSON.stringify(result.summary)); }
       finally { await cleanup(run); }
-    } else throw fail('usage', 'use --self-test or --preflight --sandbox suite-check [--run <run-dir>]');
+    } else throw fail('usage', 'use --self-test or --preflight --sandbox engineering-check [--run <run-dir>]');
   } catch (error) { console.error(JSON.stringify({ status: 'blocked', code: error.code ?? 'runtime', message: error.message })); process.exitCode = 1; }
 }

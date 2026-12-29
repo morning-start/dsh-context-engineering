@@ -24,7 +24,7 @@ pointer 预览现在是 `1: *** mu`，并且 `context_retrieve` 的 pointer id �
 
 ## 2. 设置页框架策略区
 
-`packages/context-suite/client.js` 做了一轮可读性调整：
+`packages/context-engineering/client.js` 做了一轮可读性调整：
 
 - 空态改用专门的 `noStrategies` 文案，不再复用“没有注册算法”；
 - 策略行补充 `order` 和 `usesModel` 元信息；
@@ -35,7 +35,7 @@ pointer 预览现在是 `1: *** mu`，并且 `context_retrieve` 的 pointer id �
 
 - example 测试新增 `order < 10` 断言；
 - `pnpm build` / `pnpm typecheck` / `pnpm -r --if-present test`：**194 pass / 0 fail**；
-- `node --check packages/context-suite/client.js`：通过；
+- `node --check packages/context-engineering/client.js`：通过；
 - `git diff --check`：通过；
 - headless pointer 脱敏预览通过。
 

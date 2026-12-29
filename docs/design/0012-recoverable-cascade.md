@@ -3,12 +3,12 @@
 - 日期：2026-12-27
 - 状态：已实现并在沙盒真实入口验证
 - 触发：用户「继续完成迁移」，承接 [migration-status](../migration-status.md) 的剩余压缩算法清单。
-- 关系：在 [0011](0011-structured-handoff.md) 的 SHS 之后新增第 10 个压缩算法 / 第 20 张算法卡；复用 0010 的逐算法 schema 表单；给 suite 增加首个 bookmark 持久化与恢复工具。
+- 关系：在 [0011](0011-structured-handoff.md) 的 SHS 之后新增第 10 个压缩算法 / 第 20 张算法卡；复用 0010 的逐算法 schema 表单；给 bundle 增加首个 bookmark 持久化与恢复工具。
 - 选择此切片的原因：RC 是剩余算法中最能形成完整用户能力闭环的一项——`[bookmarks]` 不再只是提示文本，而能通过 `context_restore` 真正取回原文；HS 需要新的 session state，SGC/SGCM 需要额外的对象 planner，memory embedding/rerank 需要新端口。
 
 ## 1. RC 消息级算法
 
-Forge 源：`dsh-context-forge/algorithms/compression-recoverable-cascade.mjs` + `context-bookmarks.mjs`。Suite 的 `CompressionRequest` 只有 `seq/role/text`，没有 event 类型/对象图，因此按消息角色适配。
+Forge 源：`dsh-context-forge/algorithms/compression-recoverable-cascade.mjs` + `context-bookmarks.mjs`。Engineering 的 `CompressionRequest` 只有 `seq/role/text`，没有 event 类型/对象图，因此按消息角色适配。
 
 ### 1.1 settings
 
@@ -24,7 +24,7 @@ Forge 源：`dsh-context-forge/algorithms/compression-recoverable-cascade.mjs` +
 | `recentDecisions` | number 0–6 | 2 |
 | `budgetTokens` | number 40–40000 | 500 |
 
-（`budgetTokens` 是 suite 算法的显式设置；forge 由引擎传 budget。）
+（`budgetTokens` 是 bundle 算法的显式设置；forge 由引擎传 budget。）
 
 ### 1.2 锚点
 
@@ -50,7 +50,7 @@ Forge 源：`dsh-context-forge/algorithms/compression-recoverable-cascade.mjs` +
   - `CompressionBookmarkRecord {seq, role, text, bookmark, capturedAt}`；
   - `CompressionBookmarkStore` 接口（save/restore/list）；
   - `InMemoryCompressionBookmarkStore` 供单测/自定义宿主；
-  - `FileCompressionBookmarkStore` 默认路径 `<DSH_HOME>/context-suite/compression/bookmarks.json`，结构 `{version:1, sessions:{sessionId:{seq:record}}}`；写入 mkdir + tmp + rename；读取时校验并丢弃非法记录。
+  - `FileCompressionBookmarkStore` 默认路径 `<DSH_HOME>/context-engineering/compression/bookmarks.json`，结构 `{version:1, sessions:{sessionId:{seq:record}}}`；写入 mkdir + tmp + rename；读取时校验并丢弃非法记录。
 - `session-compression.ts` 的 `attempt()` 在 net-saving 通过、`applySurfaceReplacement` 成功之后，用 `result.meta.bookmarks` 的 `seq/id` 从本次 middle messages 取回完整 `text/role`，写 store（`capturedAt=now()`）。`not-enough-net-saving`、plan/覆盖失败、apply 失败等都在此之前 return，不落盘。
 - 原文不进入 digest；digest 只含 bookmark 的 seq 指针。store 只按 `sessionId` 隔离。
 - `CompressionService.restoreBookmark(sessionId, seq)` 仅查询 store，返回 record 或 null；`CreateCompressionServiceOptions.bookmarkStore` 可注入自己的 store。
@@ -77,7 +77,7 @@ Forge 源：`dsh-context-forge/algorithms/compression-recoverable-cascade.mjs` +
 - `packages/context-compression/src/service.ts`：`restoreBookmark` / bookmarkStore option。
 - `packages/context-compression/src/tools.ts`：`createRestoreTool` / args 解析。
 - `packages/context-compression/src/index.ts`：导出 bookmarks + 注册 `context_restore`。
-- `packages/context-suite/client.js`：RC 中文元数据 + 2 个 setting 标签。
+- `packages/context-engineering/client.js`：RC 中文元数据 + 2 个 setting 标签。
 - `packages/context-compression/test/compression.test.mjs`：RC / FileStore / session 成功失败持久化 / restore tool / registered order 测试。
 - docs：本文件、migration-status、README；测试临时 mock/overlay 位于 `tmp/`（非产品代码）。
 
@@ -93,7 +93,7 @@ Forge 源：`dsh-context-forge/algorithms/compression-recoverable-cascade.mjs` +
 - 真实入口（headless `dsh --profile sb-headless --patch tmp/rc-headless-overlay.yml --json`，本地 mock OpenAI 3199，session `session-ad9a282e-78af-453a-ac74-f66d320934da`）：
   - RC 自动压缩日志 `algorithm=recoverable-cascade`、`replacedSeqs=[8,9,10,11,16]`；模型请求包含 `[bookmarks] ... p16.a=16`；
   - mock 模型实际发起 `tool_call context_restore {"seq":16}`；tool message `{ok:true, seq:16, role:"assistant", bookmark:"p16.a", textLength:2200, repeatedReplies:200}`，即原 assistant 的 200 次 `mock reply ` 完整 2200 字符；final 为 `RESTORE_OK ...`；
-  - `<sandbox DSH_HOME>/context-suite/compression/bookmarks.json` 存在，本 session 3 条、含 seq16。
+  - `<sandbox DSH_HOME>/context-engineering/compression/bookmarks.json` 存在，本 session 3 条、含 seq16。
 - 注：headless 第 2 轮未触发压缩属正常（当时还没有可替换 middle）；第 3 轮出现真实 digest 并触发压缩。第 1 次 mock 误把末尾 system reminder 当用户文本而返回 `RESTORE_SETUP_NOT_READY`；改为扫描全部 user 文本后恢复成功（记录为 dead end，不是产品失败）。
 
 ## 7. 已知边界 / 后续

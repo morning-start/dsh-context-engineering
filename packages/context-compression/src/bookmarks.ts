@@ -53,7 +53,7 @@ export function defaultCompressionBookmarkPath(): string {
   const home = typeof process.env['DSH_HOME'] === 'string' && process.env['DSH_HOME'].trim() !== ''
     ? process.env['DSH_HOME']
     : join(homedir(), '.dsh')
-  return join(home, 'context-suite', 'compression', 'bookmarks.json')
+  return join(home, 'context-engineering', 'compression', 'bookmarks.json')
 }
 
 /** In-memory implementation used by unit tests and custom hosts. */
@@ -86,7 +86,7 @@ export class InMemoryCompressionBookmarkStore implements CompressionBookmarkStor
   }
 }
 
-/** Persistent store: `<DSH_HOME>/context-suite/compression/bookmarks.json`. */
+/** Persistent store: `<DSH_HOME>/context-engineering/compression/bookmarks.json`. */
 export class FileCompressionBookmarkStore implements CompressionBookmarkStore {
   readonly path: string
 

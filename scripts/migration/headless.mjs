@@ -122,7 +122,7 @@ async function toolScenario(ctx) {
   const forbiddenId = `migration:forbidden:${runId}`
   const probeFile = runPath(run, 'tool-probe.txt')
   fs.writeFileSync(probeFile, `TOOL_PREFIX ${common} ${'x'.repeat(700)} ${marker}\n`)
-  const storeRoot = path.join(sandbox.home, 'context-suite', 'context-store')
+  const storeRoot = path.join(sandbox.home, 'context-engineering', 'context-store')
   fs.mkdirSync(storeRoot, { recursive: true })
   const forbiddenFile = path.join(storeRoot, `${createHash('sha256').update(forbiddenId).digest('hex')}.json`)
   const forbiddenItem = {
@@ -248,7 +248,7 @@ function copySandboxHome(ctx, label) {
   const destination = runPath(ctx.run, `copies/${label}/home`)
   if (fs.existsSync(destination)) throw new Error(`copy fixture already exists: ${destination}`)
   fs.mkdirSync(destination, { recursive: true })
-  for (const name of ['.anonymous-user-id', '.credentials.yaml', 'settings.yaml.imported', 'profiles', 'storages', 'sessions', 'context-suite']) {
+  for (const name of ['.anonymous-user-id', '.credentials.yaml', 'settings.yaml.imported', 'profiles', 'storages', 'sessions', 'context-engineering']) {
     const from = path.join(source, name)
     if (!fs.existsSync(from)) continue
     fs.cpSync(from, path.join(destination, name), { recursive: true, dereference: false, force: false })
@@ -325,7 +325,7 @@ async function memoryScenario(ctx) {
     assert.ok(Number.isInteger(seq))
     assert.equal(claim.support[0].quote.includes(marker), true)
     const evidenceId = `memory:evidence:${sourceId}:${seq}`
-    const evidenceFile = path.join(sandbox.home, 'context-suite', 'context-store', `${createHash('sha256').update(evidenceId).digest('hex')}.json`)
+    const evidenceFile = path.join(sandbox.home, 'context-engineering', 'context-store', `${createHash('sha256').update(evidenceId).digest('hex')}.json`)
     assert.ok(fs.existsSync(evidenceFile), 'extraction did not mirror raw evidence to the shared Store')
     const rawEvidence = JSON.parse(fs.readFileSync(evidenceFile, 'utf8'))
     assert.equal(rawEvidence.id, evidenceId)
@@ -395,7 +395,7 @@ async function memoryScenario(ctx) {
   await mockB.close()
 
   const copyHome = copySandboxHome(ctx, `memory-missing-${randomUUID().slice(0, 6)}`)
-  const copyStore = path.join(copyHome, 'context-suite', 'context-store')
+  const copyStore = path.join(copyHome, 'context-engineering', 'context-store')
   for (const name of fs.readdirSync(copyStore)) {
     const file = path.join(copyStore, name)
     if (!name.endsWith('.json') || !fs.statSync(file).isFile()) continue
@@ -613,12 +613,12 @@ async function compressionScenario(ctx) {
 
   const makeCopy = async (label, keepStore) => {
     const home = copySandboxHome(ctx, `${label}-${randomUUID().slice(0, 6)}`)
-    const bookmarksFile = path.join(home, 'context-suite', 'compression', 'bookmarks.json')
+    const bookmarksFile = path.join(home, 'context-engineering', 'compression', 'bookmarks.json')
     const bookmarks = JSON.parse(fs.readFileSync(bookmarksFile, 'utf8'))
     assert.ok(bookmarks.sessions?.[sessionId]?.[String(bookmarkSeq)], 'original bookmark missing before copy test')
     delete bookmarks.sessions[sessionId]
     fs.writeFileSync(bookmarksFile, `${JSON.stringify(bookmarks, null, 2)}\n`)
-    const storeRoot = path.join(home, 'context-suite', 'context-store')
+    const storeRoot = path.join(home, 'context-engineering', 'context-store')
     if (!keepStore) {
       for (const name of fs.readdirSync(storeRoot)) {
         const file = path.join(storeRoot, name)
@@ -804,8 +804,8 @@ async function deterministicScenarios(ctx) {
 
 async function main() {
   const runInput = arg('--run')
-  if (!runInput) throw new Error('usage: node scripts/migration/headless.mjs --sandbox suite-check --run tmp/migration-closure/<run-id>')
-  const sandboxName = arg('--sandbox') ?? 'suite-check'
+  if (!runInput) throw new Error('usage: node scripts/migration/headless.mjs --sandbox engineering-check --run tmp/migration-closure/<run-id>')
+  const sandboxName = arg('--sandbox') ?? 'engineering-check'
   const run = openRun(runInput)
   const ctx = await preflight({ sandbox: sandboxName, run })
   ctx.sandbox = readSandbox(sandboxName, run.root)
