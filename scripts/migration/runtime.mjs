@@ -250,35 +250,96 @@ export async function sandboxFetch(sandbox, resource = '/', { timeoutMs = 10000,
   return fetch(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
 }
 
-/** Read-only preflight: never starts/restarts host, writes profile, or kills index PID. */
+function hostTokenFromOutput(text) {
+  const match = /dsh web: (http:\/\/127\.0\.0\.1:3101\/\?token=[^\s]+)/.exec(text)
+  return match ? new URL(match[1]).searchParams.get('token') : undefined
+}
+
+/** Never prints or records the token in evidence summaries. */
+export function readSandboxHostToken(run) {
+  const log = runPath(run, 'sandbox-host.stdout.log')
+  return fs.existsSync(log) ? hostTokenFromOutput(fs.readFileSync(log, 'utf8')) : undefined
+}
+
+async function startSandboxHost(run, sb, host) {
+  const stdout = runPath(run, 'sandbox-host.stdout.log')
+  const stderr = runPath(run, 'sandbox-host.stderr.log')
+  const outFd = fs.openSync(stdout, 'a')
+  const errFd = fs.openSync(stderr, 'a')
+  const args = ['--expose-internals', host.cli, '--profile', sb.profile, '--no-open', '--port', String(sb.port)]
+  let child
+  try {
+    child = spawn(host.executable, args, {
+      cwd: sb.workspace,
+      env: { ...process.env, DSH_HOME: sb.home, ELECTRON_RUN_AS_NODE: '1' },
+      detached: true, windowsHide: true, shell: false, stdio: ['ignore', outFd, errFd],
+    })
+    child.unref()
+  } finally {
+    fs.closeSync(outFd)
+    fs.closeSync(errFd)
+  }
+  writeEvidence(run, 'sandbox-host.start.json', {
+    runId: run.runId, nonce: run.nonce, pid: child.pid, executable: host.executable,
+    args, home: sb.home, profile: sb.profile, port: sb.port, startedAt: new Date().toISOString(),
+  })
+  let token
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    await new Promise(resolve => setTimeout(resolve, 200))
+    token = hostTokenFromOutput(fs.readFileSync(stdout, 'utf8'))
+    if (token) break
+    if (!Number.isSafeInteger(child.pid) || child.exitCode !== null) break
+  }
+  if (!token) throw fail('listener-health', `suite-check did not print an authenticated URL; see ${stdout} and ${stderr}`)
+  writeEvidence(run, 'sandbox-host.session.json', { pid: child.pid, token })
+  return { token, pid: child.pid }
+}
+
+/** Reuse a verified sandbox host; if its port is free, start only this approved isolated profile. */
 export async function preflight({ sandbox = 'suite-check', run, expectedHostVersion, token } = {}) {
   run ??= createRun();
+  let launched
   try {
     const sb = readSandbox(sandbox, run.root);
     const host = await discoverHost(run);
     if (expectedHostVersion && expectedHostVersion !== host.version) throw fail('version-mismatch', 'installed host version mismatch');
-    const listeners = await listenerIdentity(run);
-    const unique = [...new Set(listeners.map(p => p.pid))];
-    if (unique.length !== 1) throw fail('listener-health', unique.length ? 'ambiguous sandbox listeners' : 'suite-check not listening; no host was started');
+    let listeners = await listenerIdentity(run);
+    let unique = [...new Set(listeners.map(p => p.pid))];
+    if (unique.length > 1) throw fail('listener-health', 'ambiguous sandbox listeners');
+    if (unique.length === 0) {
+      launched = await startSandboxHost(run, sb, host);
+      listeners = await listenerIdentity(run);
+      unique = [...new Set(listeners.map(p => p.pid))];
+    }
+    if (unique.length !== 1) throw fail('listener-health', 'approved sandbox listener not found');
     const listener = listeners[0];
-    if (!listener.commandLine?.includes(sb.profile) || !listener.executable || !same(canonical(listener.executable), canonical(host.executable))) throw fail('listener-ownership', '3101 belongs to unrelated or unverified process; will not stop it');
+    if (!listener.commandLine?.includes(`--profile ${sb.profile}`) || !listener.commandLine.includes(`--port ${sb.port}`) || !listener.executable || !same(canonical(listener.executable), canonical(host.executable))) throw fail('listener-ownership', '3101 belongs to unrelated or unverified process; will not stop it');
+    const startFile = runPath(run, 'sandbox-host.start.json');
+    if (!fs.existsSync(startFile)) throw fail('listener-provenance', 'no runner launch record for the live host; refusing to trust the sandbox index');
+    const start = readJSON(startFile);
+    if (start.pid !== listener.pid || !same(start.home, sb.home) || start.profile !== sb.profile || start.port !== sb.port) throw fail('listener-provenance', 'live listener does not match the runner launch record');
+    const sessionFile = runPath(run, 'sandbox-host.session.json');
+    if (!token && !launched?.token && fs.existsSync(sessionFile)) token = readJSON(sessionFile).token;
+    token ??= launched?.token;
     const response = await sandboxFetch(sb, '/', { token });
     const body = await response.text();
     if (!response.ok || !body.includes('__DSH_BOOT__')) throw fail('listener-health', `not a healthy DSH shell (${response.status})`);
-    // A process command alone cannot prove DSH_HOME (environment) or loaded package version.
-    // Require runtime-provided provenance instead of silently trusting index/profile files.
-    const proof = /window\.__DSH_BOOT__\s*=\s*(\{[^\n]+\})\s*;?/.exec(body);
+    const proof = /globalThis\["__DSH_BOOT__"\]\s*=\s*(\{.*?\})\s*<\/script>/s.exec(body);
     let boot; try { boot = proof && JSON.parse(proof[1]); } catch { /* fail closed below */ }
-    const actualHome = boot?.home ?? boot?.dshHome;
-    const actualProfile = boot?.profile ?? boot?.profileName;
-    if (actualProfile !== sb.profile || !actualHome || !same(path.resolve(actualHome), path.resolve(sb.home))) throw fail('listener-provenance', 'live shell does not expose verified profile/home; root must supply stronger host provenance before acceptance');
-    const liveVersion = boot?.version ?? boot?.hostVersion;
+    const liveVersion = boot?.release?.version;
     if (liveVersion !== host.version) throw fail('version-mismatch', 'live host version missing or differs from installed host');
+    if (!Array.isArray(boot.entries) || !boot.entries.some(entry => entry.id === '@morning-start/dsh-context-suite')) throw fail('listener-provenance', 'live client manifest does not include the suite bundle');
     const summary = { sandbox: sb.id, home: sb.home, profile: sb.profile, workspace: sb.workspace, actualLink: sb.actualLink, packageVersion: sb.packageVersion, hostVersion: host.version, configFingerprint: sb.configFingerprint, listenerPid: listener.pid, listenerCreatedAt: listener.createdAt, healthy: true, codeRevision: await codeRevision(run) };
     writeEvidence(run, 'preflight.json', summary);
     record(run, { caseId: 'runtime-preflight', status: 'pass', ...summary, evidence: ['preflight.json'] });
     return { run, sandbox: sb, host, summary, token };
   } catch (error) {
+    if (launched && Number.isSafeInteger(launched.pid)) {
+      try {
+        const active = await listenerIdentity(run);
+        if (active.length === 1 && active[0].pid === launched.pid) process.kill(launched.pid, 'SIGTERM');
+      } catch { /* never stop an unverified PID */ }
+    }
     record(run, { caseId: 'runtime-preflight', status: 'blocked', actual: { code: error.code ?? 'preflight', message: error.message } });
     throw error;
   }
