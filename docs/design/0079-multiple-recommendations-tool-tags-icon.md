@@ -59,14 +59,17 @@ Provider 选择卡片与 Provider 详情共用 `providerTags()`。内置 Provide
 
 ## 3. 统一图标
 
-沿用本项目已有的插件图标：深色圆角底、三条蓝/青色横条和右侧箭头；不引入其他项目的图标素材。`packages/context-engineering/icon.svg` 继续作为包与插件管理器的图标资源。
+`packages/context-engineering/icon.svg` 继续作为包与插件管理器的完整图标资源（深色圆角底、三条蓝/青色横条和右侧箭头），不引入其他项目的图标素材。
 
-左侧边栏 `sidebar.panellist` 的 `EngineeringPanelIcon` 改为这个图标；设置导航新增 `settings.section.icon` 注册，id 与 `settings.section` 同为 `context-engineering`，使用同一个组件。此前设置导航没有注册图标，宿主回退到通用齿轮图标。现在两个位置渲染同一个 16px SVG，因此视图一致。
+左侧边栏与设置导航属于宿主的线性图标列表，不能直接使用带底色和品牌色的方形图。导航图标从本项目插件图标的骨架（三条逐级缩短的横条 + 右侧箭头）派生为单色线性版本：去掉深色底和固定色，改用 `currentColor`、`fill: none` 和圆头描边，16×16 视图。这样在浅色、深色以及选中状态下都继承相邻导航图标的文字色。
+
+左侧边栏 `sidebar.panellist` 与设置导航 `settings.section.icon`（id 与 `settings.section` 同为 `context-engineering`）共用同一个 `EngineeringPanelIcon` 组件。此前设置导航没有注册图标，宿主回退到通用齿轮图标；现在两个位置渲染同一个 16px SVG，视图一致。
 
 ## 4. 验证
 
 - 确定性门禁：`pnpm build`、`pnpm test`（251 pass / 0 fail）、`pnpm typecheck`、`pnpm check`、`node --check packages/context-engineering/client.js`、`dsh_plugin_check packages/context-engineering`、`dsh_project_check packages/context-engineering`。
 - 隔离 Web 沙盒 `engineering-check`：1440×1200 与 390×1100、浅色与深色；23 张算法卡中 `recommended` 8 / `stable` 3 / `experimental` 5 / `deprecated` 7；默认选中 GFC / HR / UCE；7 个 Provider 均显示分组标签；设置导航图标与左侧图标 `outerHTML` 完全一致；页面横向溢出为 0；运行时异常为 0。
+- 导航图标在浅色与深色下都是 `currentColor` 线性描边；设置导航与侧边栏的颜色分别同为深色字和浅色字，且没有深色底或固定品牌色。
 - 关键截图留在 `tmp/ui-reco/`（未跟踪）：`selection-1440.png`（浅色）、`settings-light-1440.png`、`settings-dark-1440.png`、`tools-light-1440.png`、`tools-dark-1440.png` 及对应的 390 宽度截图。
 
 ## 5. 未做 / 边界

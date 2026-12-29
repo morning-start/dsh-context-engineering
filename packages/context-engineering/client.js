@@ -2214,15 +2214,24 @@ tags: ['综合召回', '链接传播', '可选向量'],
       return h('svg', {
         width: dimension,
         height: dimension,
-        viewBox: '0 0 48 48',
+        viewBox: '0 0 16 16',
+        fill: 'none',
         'aria-hidden': 'true',
         focusable: 'false',
       },
-        h('rect', { width: 48, height: 48, rx: 12, fill: '#0f172a' }),
-        h('rect', { x: 9, y: 10, width: 26, height: 7, rx: 3.5, fill: '#60a5fa' }),
-        h('rect', { x: 9, y: 20, width: 19, height: 7, rx: 3.5, fill: '#38bdf8' }),
-        h('rect', { x: 9, y: 30, width: 12, height: 7, rx: 3.5, fill: '#22d3ee' }),
-        h('path', { d: 'M34 22l5 4-5 4', fill: 'none', stroke: '#e2e8f0', strokeWidth: 2.4, strokeLinecap: 'round', strokeLinejoin: 'round' }),
+        h('path', {
+          d: 'M2.25 4.1h7.1M2.25 8h4.9M2.25 11.9h3.1',
+          stroke: 'currentColor',
+          strokeWidth: 1.5,
+          strokeLinecap: 'round',
+        }),
+        h('path', {
+          d: 'M11.1 5.2l2.7 2.8-2.7 2.8',
+          stroke: 'currentColor',
+          strokeWidth: 1.5,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+        }),
       )
     }
 
