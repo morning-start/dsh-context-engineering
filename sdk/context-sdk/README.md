@@ -14,10 +14,7 @@ Context Engineering 的统一上下文契约 SDK。它只导出类型、校验�
 
 ## 发布
 
-本包从 M2a 起不再是 `private`，并声明 `publishConfig.access = "public"`。本机已验证：
-
-```text
-pnpm --filter @morning-start/dsh-context-sdk pack --pack-destination tmp
-```
-
-可以产出 `morning-start-dsh-context-sdk-0.1.0.tgz`；实际 npm publish 尚未执行。
+本包现在是私有源码包，不再单独发布。公开 SDK 随
+`@morning-start/dsh-context-engineering` 的 `./sdk` 子路径出口提供；
+策略包依赖 bundle，并从 `@morning-start/dsh-context-engineering/sdk` 导入。
+这是单包发布决策的一部分，见 `docs/design/0076-single-package-bundle.md`。

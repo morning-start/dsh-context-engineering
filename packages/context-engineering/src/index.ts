@@ -189,35 +189,35 @@ function section(config: ConfigObject, key: string): ConfigObject {
 const SETTING_PATCHES: Readonly<Record<string, EngineeringSettingPatch>> = Object.freeze({
   'compression.auto': {
     rowId: 'dsh-context-compression',
-    rowName: '@morning-start/dsh-context-compression',
+    rowName: '@morning-start/dsh-context-engineering/compression',
     apply: (config, value) => {
       section(config, 'policy')['enabled'] = value
     },
   },
   'memory.recall': {
     rowId: 'dsh-context-memory',
-    rowName: '@morning-start/dsh-context-memory',
+    rowName: '@morning-start/dsh-context-engineering/memory',
     apply: (config, value) => {
       section(config, 'recall')['enabled'] = value
     },
   },
   'memory.extract': {
     rowId: 'dsh-context-memory',
-    rowName: '@morning-start/dsh-context-memory',
+    rowName: '@morning-start/dsh-context-engineering/memory',
     apply: (config, value) => {
       config['extractOnTurnEnd'] = value
     },
   },
   'toolOutput.hook': {
     rowId: 'dsh-context-tool-output',
-    rowName: '@morning-start/dsh-context-tool-output',
+    rowName: '@morning-start/dsh-context-engineering/tool-output',
     apply: (config, value) => {
       section(config, 'hook')['enabled'] = value
     },
   },
   'toolOutput.contextStore': {
     rowId: 'dsh-context-tool-output',
-    rowName: '@morning-start/dsh-context-tool-output',
+    rowName: '@morning-start/dsh-context-engineering/tool-output',
     apply: (config, value) => {
       section(config, 'contextStore')['enabled'] = value
     },
@@ -228,7 +228,7 @@ const SETTING_PATCHES: Readonly<Record<string, EngineeringSettingPatch>> = Objec
 const CONFIG_PATCHES: Readonly<Record<string, EngineeringConfigPatch>> = Object.freeze({
   'compression.triggerRatio': {
     rowId: 'dsh-context-compression',
-    rowName: '@morning-start/dsh-context-compression',
+    rowName: '@morning-start/dsh-context-engineering/compression',
     min: 0.05,
     max: 0.95,
     apply: (config, value) => {
@@ -237,7 +237,7 @@ const CONFIG_PATCHES: Readonly<Record<string, EngineeringConfigPatch>> = Object.
   },
   'compression.targetRatio': {
     rowId: 'dsh-context-compression',
-    rowName: '@morning-start/dsh-context-compression',
+    rowName: '@morning-start/dsh-context-engineering/compression',
     min: 0.05,
     max: 0.95,
     apply: (config, value) => {
@@ -246,7 +246,7 @@ const CONFIG_PATCHES: Readonly<Record<string, EngineeringConfigPatch>> = Object.
   },
   'compression.cooldownMs': {
     rowId: 'dsh-context-compression',
-    rowName: '@morning-start/dsh-context-compression',
+    rowName: '@morning-start/dsh-context-engineering/compression',
     min: 0,
     max: 86_400_000,
     integer: true,
@@ -256,7 +256,7 @@ const CONFIG_PATCHES: Readonly<Record<string, EngineeringConfigPatch>> = Object.
   },
   'memory.recallLimit': {
     rowId: 'dsh-context-memory',
-    rowName: '@morning-start/dsh-context-memory',
+    rowName: '@morning-start/dsh-context-engineering/memory',
     min: 1,
     max: 50,
     integer: true,
@@ -266,7 +266,7 @@ const CONFIG_PATCHES: Readonly<Record<string, EngineeringConfigPatch>> = Object.
   },
   'memory.recallBudgetTokens': {
     rowId: 'dsh-context-memory',
-    rowName: '@morning-start/dsh-context-memory',
+    rowName: '@morning-start/dsh-context-engineering/memory',
     min: 1,
     max: 100_000,
     integer: true,
@@ -276,7 +276,7 @@ const CONFIG_PATCHES: Readonly<Record<string, EngineeringConfigPatch>> = Object.
   },
   'memory.recallPriority': {
     rowId: 'dsh-context-memory',
-    rowName: '@morning-start/dsh-context-memory',
+    rowName: '@morning-start/dsh-context-engineering/memory',
     min: -10_000,
     max: 10_000,
     integer: true,
@@ -286,7 +286,7 @@ const CONFIG_PATCHES: Readonly<Record<string, EngineeringConfigPatch>> = Object.
   },
   'memory.reconcileUpdateSimilarity': {
     rowId: 'dsh-context-memory',
-    rowName: '@morning-start/dsh-context-memory',
+    rowName: '@morning-start/dsh-context-engineering/memory',
     min: 0,
     max: 1,
     apply: (config, value) => {
@@ -295,7 +295,7 @@ const CONFIG_PATCHES: Readonly<Record<string, EngineeringConfigPatch>> = Object.
   },
   'memory.reconcileRelatedSimilarity': {
     rowId: 'dsh-context-memory',
-    rowName: '@morning-start/dsh-context-memory',
+    rowName: '@morning-start/dsh-context-engineering/memory',
     min: 0,
     max: 1,
     apply: (config, value) => {
@@ -304,7 +304,7 @@ const CONFIG_PATCHES: Readonly<Record<string, EngineeringConfigPatch>> = Object.
   },
   'memory.reconcileMaxRelated': {
     rowId: 'dsh-context-memory',
-    rowName: '@morning-start/dsh-context-memory',
+    rowName: '@morning-start/dsh-context-engineering/memory',
     min: 0,
     max: 20,
     integer: true,
@@ -314,7 +314,7 @@ const CONFIG_PATCHES: Readonly<Record<string, EngineeringConfigPatch>> = Object.
   },
   'memory.embeddingTimeoutMs': {
     rowId: 'dsh-context-memory',
-    rowName: '@morning-start/dsh-context-memory',
+    rowName: '@morning-start/dsh-context-engineering/memory',
     min: 1000,
     max: 600_000,
     integer: true,
@@ -324,7 +324,7 @@ const CONFIG_PATCHES: Readonly<Record<string, EngineeringConfigPatch>> = Object.
   },
   'memory.rerankTimeoutMs': {
     rowId: 'dsh-context-memory',
-    rowName: '@morning-start/dsh-context-memory',
+    rowName: '@morning-start/dsh-context-engineering/memory',
     min: 1000,
     max: 600_000,
     integer: true,
@@ -334,7 +334,7 @@ const CONFIG_PATCHES: Readonly<Record<string, EngineeringConfigPatch>> = Object.
   },
   'toolOutput.maxChars': {
     rowId: 'dsh-context-tool-output',
-    rowName: '@morning-start/dsh-context-tool-output',
+    rowName: '@morning-start/dsh-context-engineering/tool-output',
     min: 1,
     max: 1_000_000,
     integer: true,
@@ -344,7 +344,7 @@ const CONFIG_PATCHES: Readonly<Record<string, EngineeringConfigPatch>> = Object.
   },
   'toolOutput.maxLines': {
     rowId: 'dsh-context-tool-output',
-    rowName: '@morning-start/dsh-context-tool-output',
+    rowName: '@morning-start/dsh-context-engineering/tool-output',
     min: 1,
     max: 100_000,
     integer: true,
@@ -354,7 +354,7 @@ const CONFIG_PATCHES: Readonly<Record<string, EngineeringConfigPatch>> = Object.
   },
   'toolOutput.contextReplaceTriggerBytes': {
     rowId: 'dsh-context-tool-output',
-    rowName: '@morning-start/dsh-context-tool-output',
+    rowName: '@morning-start/dsh-context-engineering/tool-output',
     min: 1,
     max: 10_000_000,
     integer: true,
@@ -364,7 +364,7 @@ const CONFIG_PATCHES: Readonly<Record<string, EngineeringConfigPatch>> = Object.
   },
   'toolOutput.contextErrorPreviewChars': {
     rowId: 'dsh-context-tool-output',
-    rowName: '@morning-start/dsh-context-tool-output',
+    rowName: '@morning-start/dsh-context-engineering/tool-output',
     min: 0,
     max: 100_000,
     integer: true,
@@ -374,7 +374,7 @@ const CONFIG_PATCHES: Readonly<Record<string, EngineeringConfigPatch>> = Object.
   },
   'toolOutput.contextReadDenyBytes': {
     rowId: 'dsh-context-tool-output',
-    rowName: '@morning-start/dsh-context-tool-output',
+    rowName: '@morning-start/dsh-context-engineering/tool-output',
     min: 1024,
     max: 1_048_576,
     integer: true,
@@ -384,7 +384,7 @@ const CONFIG_PATCHES: Readonly<Record<string, EngineeringConfigPatch>> = Object.
   },
   'toolOutput.contextStoreMinChars': {
     rowId: 'dsh-context-tool-output',
-    rowName: '@morning-start/dsh-context-tool-output',
+    rowName: '@morning-start/dsh-context-engineering/tool-output',
     min: 1,
     max: 1_000_000,
     integer: true,
@@ -394,7 +394,7 @@ const CONFIG_PATCHES: Readonly<Record<string, EngineeringConfigPatch>> = Object.
   },
   'toolOutput.contextStorePreviewChars': {
     rowId: 'dsh-context-tool-output',
-    rowName: '@morning-start/dsh-context-tool-output',
+    rowName: '@morning-start/dsh-context-engineering/tool-output',
     min: 0,
     max: 100_000,
     integer: true,
@@ -404,7 +404,7 @@ const CONFIG_PATCHES: Readonly<Record<string, EngineeringConfigPatch>> = Object.
   },
   'toolOutput.contextStoreMaxInlineTokens': {
     rowId: 'dsh-context-tool-output',
-    rowName: '@morning-start/dsh-context-tool-output',
+    rowName: '@morning-start/dsh-context-engineering/tool-output',
     min: 1,
     max: 100_000,
     integer: true,
@@ -414,7 +414,7 @@ const CONFIG_PATCHES: Readonly<Record<string, EngineeringConfigPatch>> = Object.
   },
   'provider.idleMs': {
     rowId: 'dsh-context-provider',
-    rowName: '@morning-start/dsh-context-provider',
+    rowName: '@morning-start/dsh-context-engineering/provider',
     min: 0,
     max: 86_400_000,
     integer: true,
@@ -427,84 +427,84 @@ const CONFIG_PATCHES: Readonly<Record<string, EngineeringConfigPatch>> = Object.
 const STRING_PATCHES: Readonly<Record<string, EngineeringStringPatch>> = Object.freeze({
   'compression.algorithmId': {
     rowId: 'dsh-context-compression',
-    rowName: '@morning-start/dsh-context-compression',
+    rowName: '@morning-start/dsh-context-engineering/compression',
     apply: (config, value) => {
       config['algorithmId'] = value
     },
   },
   'memory.scopeKey': {
     rowId: 'dsh-context-memory',
-    rowName: '@morning-start/dsh-context-memory',
+    rowName: '@morning-start/dsh-context-engineering/memory',
     apply: (config, value) => {
       config['scopeKey'] = value
     },
   },
   'memory.recallerId': {
     rowId: 'dsh-context-memory',
-    rowName: '@morning-start/dsh-context-memory',
+    rowName: '@morning-start/dsh-context-engineering/memory',
     apply: (config, value) => {
       config['recallerId'] = value
     },
   },
   'memory.extractorId': {
     rowId: 'dsh-context-memory',
-    rowName: '@morning-start/dsh-context-memory',
+    rowName: '@morning-start/dsh-context-engineering/memory',
     apply: (config, value) => {
       config['extractorId'] = value
     },
   },
   'memory.embeddingUrl': {
     rowId: 'dsh-context-memory',
-    rowName: '@morning-start/dsh-context-memory',
+    rowName: '@morning-start/dsh-context-engineering/memory',
     apply: (config, value) => {
       section(config, 'embedding')['url'] = value
     },
   },
   'memory.embeddingModel': {
     rowId: 'dsh-context-memory',
-    rowName: '@morning-start/dsh-context-memory',
+    rowName: '@morning-start/dsh-context-engineering/memory',
     apply: (config, value) => {
       section(config, 'embedding')['model'] = value
     },
   },
   'memory.embeddingApiKeyEnv': {
     rowId: 'dsh-context-memory',
-    rowName: '@morning-start/dsh-context-memory',
+    rowName: '@morning-start/dsh-context-engineering/memory',
     apply: (config, value) => {
       section(config, 'embedding')['apiKeyEnv'] = value
     },
   },
   'memory.rerankUrl': {
     rowId: 'dsh-context-memory',
-    rowName: '@morning-start/dsh-context-memory',
+    rowName: '@morning-start/dsh-context-engineering/memory',
     apply: (config, value) => {
       section(config, 'rerank')['url'] = value
     },
   },
   'memory.rerankModel': {
     rowId: 'dsh-context-memory',
-    rowName: '@morning-start/dsh-context-memory',
+    rowName: '@morning-start/dsh-context-engineering/memory',
     apply: (config, value) => {
       section(config, 'rerank')['model'] = value
     },
   },
   'memory.rerankApiKeyEnv': {
     rowId: 'dsh-context-memory',
-    rowName: '@morning-start/dsh-context-memory',
+    rowName: '@morning-start/dsh-context-engineering/memory',
     apply: (config, value) => {
       section(config, 'rerank')['apiKeyEnv'] = value
     },
   },
   'toolOutput.truncateMode': {
     rowId: 'dsh-context-tool-output',
-    rowName: '@morning-start/dsh-context-tool-output',
+    rowName: '@morning-start/dsh-context-engineering/tool-output',
     apply: (config, value) => {
       section(config, 'truncate')['mode'] = value
     },
   },
   'core.strategyPackages': {
     rowId: 'dsh-context-core',
-    rowName: '@morning-start/dsh-context-core',
+    rowName: '@morning-start/dsh-context-engineering/core',
     apply: (config, value) => {
       config['strategyPackages'] = value
         .split(/[\n,]/)
@@ -539,22 +539,22 @@ interface AlgorithmSettingTarget {
 const ALGORITHM_SETTING_TARGETS: Readonly<Record<AlgorithmSettingKind, AlgorithmSettingTarget>> = Object.freeze({
   compression: {
     rowId: 'dsh-context-compression',
-    rowName: '@morning-start/dsh-context-compression',
+    rowName: '@morning-start/dsh-context-engineering/compression',
     configKey: 'algorithmSettingsById',
   },
   recaller: {
     rowId: 'dsh-context-memory',
-    rowName: '@morning-start/dsh-context-memory',
+    rowName: '@morning-start/dsh-context-engineering/memory',
     configKey: 'recallerSettingsById',
   },
   extractor: {
     rowId: 'dsh-context-memory',
-    rowName: '@morning-start/dsh-context-memory',
+    rowName: '@morning-start/dsh-context-engineering/memory',
     configKey: 'extractorSettingsById',
   },
   strategy: {
     rowId: 'dsh-context-core',
-    rowName: '@morning-start/dsh-context-core',
+    rowName: '@morning-start/dsh-context-engineering/core',
     configKey: 'strategySettingsById',
   },
 })
@@ -903,7 +903,7 @@ async function handleWriteRequest(
       return
     }
     const enabled = rawEnabled === 'true'
-    const entry = findRowEntry(loader, 'dsh-context-provider', '@morning-start/dsh-context-provider')
+    const entry = findRowEntry(loader, 'dsh-context-provider', '@morning-start/dsh-context-engineering/provider')
     if (entry === undefined || entry.options === undefined) {
       sendJson(res, 404, { ok: false, error: { code: 'engineering/row-not-found', message: 'row not found: dsh-context-provider' } })
       return
@@ -1334,7 +1334,7 @@ function recentTracesOf(core: ContextCore | undefined): readonly Record<string, 
 function collectDetails(ctx: DshPluginContext): Record<string, unknown> {
   const core = getService<ContextCore>(ctx, CONTEXT_CORE_SERVICE)
   const loader = getService<LoaderLike>(ctx, 'loader')
-  const providerEntry = loader !== undefined ? findRowEntry(loader, 'dsh-context-provider', '@morning-start/dsh-context-provider') : undefined
+  const providerEntry = loader !== undefined ? findRowEntry(loader, 'dsh-context-provider', '@morning-start/dsh-context-engineering/provider') : undefined
   const providerConfig = configObject(providerEntry?.options?.config)
   const readStatus = (name: string): unknown => {
     const target = getService<{ status?: () => unknown }>(ctx, name)
@@ -1697,7 +1697,7 @@ async function handleProviderDirectRequest(res: HttpResponseLike, url: URL, ctx:
     sendJson(res, 503, { ok: false, error: { code: 'engineering/loader-unavailable', message: 'host loader is unavailable' } })
     return
   }
-  const entry = findRowEntry(loader, 'dsh-context-provider', '@morning-start/dsh-context-provider')
+  const entry = findRowEntry(loader, 'dsh-context-provider', '@morning-start/dsh-context-engineering/provider')
   if (entry === undefined || entry.options === undefined) {
     sendJson(res, 404, { ok: false, error: { code: 'engineering/row-not-found', message: 'row not found: dsh-context-provider' } })
     return
@@ -1744,7 +1744,7 @@ async function handleProviderImplementationRequest(res: HttpResponseLike, url: U
     loaderUnavailable(res)
     return
   }
-  const entry = findRowEntry(loader, 'dsh-context-provider', '@morning-start/dsh-context-provider')
+  const entry = findRowEntry(loader, 'dsh-context-provider', '@morning-start/dsh-context-engineering/provider')
   if (entry === undefined || entry.options === undefined) {
     sendJson(res, 404, { ok: false, error: { code: 'engineering/row-not-found', message: 'row not found: dsh-context-provider' } })
     return
@@ -1780,7 +1780,7 @@ async function handleMemoryAdapterTestRequest(res: HttpResponseLike, url: URL, c
     sendJson(res, 503, { ok: false, error: { code: 'engineering/loader-unavailable', message: 'host loader is unavailable' } })
     return
   }
-  const entry = findRowEntry(loader, 'dsh-context-memory', '@morning-start/dsh-context-memory')
+  const entry = findRowEntry(loader, 'dsh-context-memory', '@morning-start/dsh-context-engineering/memory')
   if (entry === undefined || entry.options === undefined) {
     sendJson(res, 404, { ok: false, error: { code: 'engineering/row-not-found', message: 'row not found: dsh-context-memory' } })
     return
@@ -1886,7 +1886,7 @@ async function handleProviderBootstrapConsentRequest(res: HttpResponseLike, url:
     sendJson(res, 503, { ok: false, error: { code: 'engineering/loader-unavailable', message: 'host loader is unavailable' } })
     return
   }
-  const entry = findRowEntry(loader, 'dsh-context-provider', '@morning-start/dsh-context-provider')
+  const entry = findRowEntry(loader, 'dsh-context-provider', '@morning-start/dsh-context-engineering/provider')
   if (entry === undefined || entry.options === undefined) {
     sendJson(res, 404, { ok: false, error: { code: 'engineering/row-not-found', message: 'row not found: dsh-context-provider' } })
     return

@@ -9,6 +9,7 @@
 - 框架目标与边界：[0056-context-engineering-framework.md](docs/design/0056-context-engineering-framework.md)；它修订了 0001 的长期目标，与旧文档冲突时以 0056 为准。
 - 当前验收与未完成项：[migration-closure.md](docs/verification/migration-closure.md)；状态为 **`partial`**，不要把部分实现说成整体完成。
 - 更名与数据边界：[0075-rename-to-dsh-context-engineering.md](docs/design/0075-rename-to-dsh-context-engineering.md)；旧数据不自动迁移。
+- 单包发布与模块子路径：[0076-single-package-bundle.md](docs/design/0076-single-package-bundle.md)；内部包只用于开发/构建，不可再拆成多个发布包。
 - SDK 与依赖规则：[0003-sdk-boundaries.md](docs/design/0003-sdk-boundaries.md)。
 - 改 UI、API 或安装流程时，再看 [bundle README](packages/context-engineering/README.md) 和对应 `docs/design/` 记录。
 
@@ -21,11 +22,11 @@
 | `packages/context-memory` | claim store、提取/召回、reconcile、TVR 证据、记忆工具、HTTP embedding/rerank adapter |
 | `packages/context-provider` | Provider 目录、MCP/skills 生命周期、bootstrap、direct runtime、作用域与工具可见性 |
 | `packages/context-tool-output` | 工具输出拦截、截断、Context Mode、`contextStore` 路径、pre-execute 读取拒绝 |
-| `packages/context-engineering` | 唯一安装入口 bundle：6 个 Host row、统一 API/read model、Web UI、冲突检测 |
+| `packages/context-engineering` | 唯一安装入口 bundle：单包内用子路径导出的 6 个 Host row、统一 API/read model、Web UI、冲突检测 |
 | `packages/context-strategy-loader`、`context-strategy-example` | 社区策略包加载与示例 |
 | `packages/context-store` | ContextItem 内存/文件 Store |
-| `sdk/context-sdk` | 公开的共享契约（ContextItem / Proposal / Strategy / Budget / Store） |
-| `sdk/*-sdk` | 压缩、记忆、Provider、工具输出四个域 SDK；当前为特化门面，均为私有包（`context-sdk` 除外） |
+| `sdk/context-sdk` | 公开共享契约（ContextItem / Proposal / Strategy / Budget / Store）；经 bundle 的 `./sdk` 子路径出口提供，不单独发布 |
+| `sdk/*-sdk` | 压缩、记忆、Provider、工具输出四个域 SDK；当前为特化门面，均为私有包 |
 
 根目录的 `package.json` 只是私有 pnpm workspace；真正可安装的包是 `packages/context-engineering`。不要把实现塞进 bundle 的入口文件。
 
@@ -37,14 +38,14 @@
 - **不要让第二个插件与 bundle 抢压缩/记忆写入**：`COMPETING_CONTEXT_PLUGINS` 已列出常见冲突插件（包括旧 forge/enhance），通过冲突检测暴露，不要在业务代码里静默吞掉。
 - **不要把 Provider 生命周期搬进压缩/记忆引擎**：Provider 是控制面，只接外部 MCP、skills、direct tools 和 bootstrap；它不写 digest/claim。
 - **不要把工具输出当历史压缩**：`tools/post-execute` 只处理单次工具结果；历史窗口压缩在 pre-step。`contextStore` 是 opt-in，默认保留旧截断和 Context Mode 回退。
-- **不要发布或改版本**：`npm publish` 仍暂停，内部实现包和四个域 SDK 是私有包；bundle 的打包/发布策略与 Trusted Publisher 未定，见 0056 和 README 的“尚未完成”。不要顺手 bump 版本或新增发布 workflow。
+- **不要发布或改版本**：`npm publish` 仍暂停；对外只发布 `@morning-start/dsh-context-engineering` 一个包，内部实现包和四个域 SDK 保持私有，`context-sdk` 也通过 bundle 的 `./sdk` 子路径出口提供而不单独发布（见 0076）。Trusted Publisher 与实际 publish 仍未完成；不要顺手 bump 版本、拆发内部包或新增发布 workflow。
 - **不要自动迁移用户数据**：旧 `<DSH_HOME>/context-suite` 不会搬到 `<DSH_HOME>/context-engineering`；不要擅自删除或移动用户目录。
 - **不要在 mock 证据上宣称真实模型质量或价格/成本**：mock 只证明接线与回退；当前只针对 token 计量/token 口径（预算、trace、压缩与截断的 token 变化），token 估算必须标 `estimated`。价格/货币成本暂时列为后续实现，不要新增价格表、货币换算或成本 UI，除非用户明确要求。
 - **不要未经授权改当前用户 profile 做测试**：用隔离沙盒；只有用户明确要求时才动 desktop profile。当前 bundle 可能是 link 安装，`client.js` 改后需要页面刷新/重新组合确认。
 
 ## 契约与实现约束
 
-1. **SDK 边界**：SDK 只导出契约、校验和运行包装，不依赖 DSH、Cordis、React 或任何 engine；域 SDK 是特化门面，不要合并成一个“大 SDK”。公开扩展优先走 `context-sdk`；`context-core` 依赖共享 SDK/Store/loader，SDK 不得反向依赖实现包。
+1. **SDK 边界**：SDK 只导出契约、校验和运行包装，不依赖 DSH、Cordis、React 或任何 engine；域 SDK 是特化门面，不要合并成一个“大 SDK”。公开扩展优先走 `context-sdk`（发布时从 bundle 的 `./sdk` 导入）；`context-core` 依赖共享 SDK/Store/loader，SDK 不得反向依赖实现包。
 2. **单一写入者**：压缩和记忆各自由 core 的 writer registry 管理；实现使用执行期 lease，冲突快速失败（`writer-conflict` / `writer-busy`），异常和失败要释放 lease、回滚本次操作，不删除此前已经成功的 claim。
 3. **会话隔离**：`context_retrieve` / `context_search` 只能读当前会话允许的条目；跨会话必须返回 `forbidden` 或隐藏。共享 Store 是附加证据，不替代原域数据所有权。
 4. **Store 与指针**：模型可见内容与原文/派生项用稳定 id 关联；大工具输出被替换为指针时保留非文本块，指针/检索结果不得继续无限指针化。
@@ -65,7 +66,7 @@
 ```powershell
 pnpm install
 pnpm build
-pnpm test          # 构建 + 各包 node --test；当前基线 230 pass
+pnpm test          # 构建 + 各包 node --test；当前基线 233 pass
 pnpm typecheck
 pnpm check
 ```
@@ -85,6 +86,6 @@ dsh_project_check packages/context-engineering
 
 ## 当前范围提醒
 
-- M3-REQUEST（完整请求预算）、M4-WRITER 的手动 `remember` / `memory_mark` 语义、M5 新运行面/后端、M6 稳定前缀/评测/反馈、M2-PUBLISH 仍未完成；价格/货币成本另列后续实现，当前只做 token。需要独立规格，不要从“已有实现”推断它们已经可做。
+- M3-REQUEST（完整请求预算）、M4-WRITER 的手动 `remember` / `memory_mark` 语义、M5 新运行面/后端、M6 稳定前缀/评测/反馈仍未完成；M2-PUBLISH 的单包打包已落地，但 npm publish / Trusted Publisher 仍未执行。价格/货币成本另列后续实现，当前只做 token。需要独立规格，不要从“已有实现”推断它们已经可做。
 - Provider direct tools、真实 Agent scope restrict / scoped skills、direct runtime 在线重启等仍有 E2E 缺口；涉及这些路径时先明确未验证项。
-- 数据目录迁移、npm 发布、Trusted Publisher 和私有依赖打包都要用户明确决策后再动。
+- 数据目录迁移、npm 发布和 Trusted Publisher 仍要用户明确决策后再动；单包打包方式已按 0076 决定，不要再拆出新的发布包。

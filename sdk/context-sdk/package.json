@@ -1,7 +1,7 @@
 {
   "name": "@morning-start/dsh-context-sdk",
   "version": "0.1.0",
-  "private": false,
+  "private": true,
   "description": "Common context contract SDK for dsh-context-engineering: ContextItem, proposals, budgets, traces, stores and strategies.",
   "license": "MIT",
   "type": "module",
@@ -19,9 +19,6 @@
     "src",
     "README.md"
   ],
-  "publishConfig": {
-    "access": "public"
-  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",

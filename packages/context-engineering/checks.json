@@ -21,7 +21,7 @@
     {
       "id": "bundle:entry",
       "type": "file-exists",
-      "path": "dist/index.js"
+      "path": "dist/modules/engineering/index.js"
     },
     {
       "id": "bundle:patch",
@@ -47,6 +47,7 @@
         "checks.json",
         "dsh-checks.json",
         "market.json",
+        "scripts",
         "test",
         ".github/workflows/release.yml"
       ]
@@ -54,7 +55,10 @@
     {
       "id": "session:messages",
       "type": "session-message-identity",
-      "root": "."
+      "root": ".",
+      "exclude": [
+        "^dist/"
+      ]
     },
     {
       "id": "manifest:dsh-shape",
@@ -69,7 +73,10 @@
     {
       "id": "depends:bare-name",
       "type": "bare-name-dependency",
-      "root": "."
+      "root": ".",
+      "exclude": [
+        "^test/engineering\\.test\\.mjs$"
+      ]
     },
     {
       "id": "session:custom-event",

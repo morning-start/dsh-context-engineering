@@ -4,6 +4,8 @@
 - 状态：外部安装路径已验证；真实 npm publish 阻塞
 - 范围：用真实 tarball 安装 `context-sdk`，在其上构建一个独立策略包并跑 loader/core；检查 npm 首次发布与 Trusted Publisher 条件。
 
+> 后续决定（2026-12-29）：发布路线改为单包 `@morning-start/dsh-context-engineering`；`context-sdk` 不再单独发布，外部策略包从 bundle 的 `./sdk` 导入。本文的独立 SDK tarball 安装证据保留为历史，见 [0076-single-package-bundle.md](0076-single-package-bundle.md)。
+
 ## 1. 外部安装路径
 
 打包：

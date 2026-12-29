@@ -1,11 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { apply as applyCore, contextModeImplementationSupported } from '@morning-start/dsh-context-core'
-import { apply as applyCompression } from '@morning-start/dsh-context-compression'
-import { apply as applyMemory } from '@morning-start/dsh-context-memory'
-import { apply as applyProvider } from '@morning-start/dsh-context-provider'
-import { apply as applyToolOutput } from '@morning-start/dsh-context-tool-output'
-import { apply as applyEngineering, CONTEXT_ENGINEERING_SERVICE, createEngineeringStatusHandler, ENGINEERING_API_PATH } from '../dist/index.js'
+import { apply as applyCore, contextModeImplementationSupported } from '@morning-start/dsh-context-engineering/core'
+import { apply as applyCompression } from '@morning-start/dsh-context-engineering/compression'
+import { apply as applyMemory } from '@morning-start/dsh-context-engineering/memory'
+import { apply as applyProvider } from '@morning-start/dsh-context-engineering/provider'
+import { apply as applyToolOutput } from '@morning-start/dsh-context-engineering/tool-output'
+import { apply as applyEngineering, CONTEXT_ENGINEERING_SERVICE, createEngineeringStatusHandler, ENGINEERING_API_PATH } from '@morning-start/dsh-context-engineering'
+import { CONTEXT_SDK_VERSION } from '@morning-start/dsh-context-engineering/sdk'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const packageDir = join(dirname(fileURLToPath(import.meta.url)), '..')
 
 function createHost() {
   const services = new Map()
@@ -260,25 +266,25 @@ test('settings write and conflict disable update row config/disabled through the
       {
         options: {
           id: 'dsh-context-memory',
-          name: '@morning-start/dsh-context-memory',
+          name: '@morning-start/dsh-context-engineering/memory',
           config: { recall: { limit: 7 }, extractOnTurnEnd: true },
         },
         fiber: {},
       },
       {
-        options: { id: 'dsh-context-tool-output', name: '@morning-start/dsh-context-tool-output', config: {} },
+        options: { id: 'dsh-context-tool-output', name: '@morning-start/dsh-context-engineering/tool-output', config: {} },
         fiber: {},
       },
       {
-        options: { id: 'dsh-context-provider', name: '@morning-start/dsh-context-provider', config: {} },
+        options: { id: 'dsh-context-provider', name: '@morning-start/dsh-context-engineering/provider', config: {} },
         fiber: {},
       },
       {
-        options: { id: 'dsh-context-compression', name: '@morning-start/dsh-context-compression', config: {} },
+        options: { id: 'dsh-context-compression', name: '@morning-start/dsh-context-engineering/compression', config: {} },
         fiber: {},
       },
       {
-        options: { id: 'dsh-context-core', name: '@morning-start/dsh-context-core', config: {} },
+        options: { id: 'dsh-context-core', name: '@morning-start/dsh-context-engineering/core', config: {} },
         fiber: {},
       },
       { options: { id: 'old-headroom', name: '@acme/dsh-headroom' }, fiber: {} },
@@ -607,7 +613,7 @@ test('provider toggle edits the provider row whitelist and rejects unknown ids',
   const providerRow = {
     options: {
       id: 'dsh-context-provider',
-      name: '@morning-start/dsh-context-provider',
+      name: '@morning-start/dsh-context-engineering/provider',
       config: { providers: ['context7', { manifest: { id: 'codegraph', title: 'CodeGraph', scope: 'global', mcp: { transport: 'stdio', command: 'codegraph' } } }] },
     },
     fiber: {},
@@ -658,7 +664,7 @@ test('provider implementation endpoint selects context-moon only where supported
   const providerRow = {
     options: {
       id: 'dsh-context-provider',
-      name: '@morning-start/dsh-context-provider',
+      name: '@morning-start/dsh-context-engineering/provider',
       config: { providers: ['context-mode'] },
     },
     fiber: {},
@@ -696,4 +702,51 @@ test('provider implementation endpoint selects context-moon only where supported
   assert.equal(invalidProvider.res.statusCode, 400)
   const invalidValue = await call('POST', `${ENGINEERING_API_PATH}/providers/implementation?providerId=context-mode&value=other`)
   assert.equal(invalidValue.res.statusCode, 400)
+})
+
+test('one package exposes every Host row and the public SDK', async () => {
+  const manifest = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8'))
+  assert.equal(manifest.dependencies, undefined, 'published package must not depend on private workspace packages')
+  assert.equal(existsSync(join(packageDir, 'dist', 'modules', 'engineering', 'index.js')), true)
+  for (const row of ['core', 'compression', 'memory', 'provider', 'tool-output']) {
+    const plugin = await import(`@morning-start/dsh-context-engineering/${row}`)
+    assert.equal(typeof plugin.apply, 'function', `${row} subpath must export apply`)
+  }
+  assert.equal(CONTEXT_SDK_VERSION, '0.1.0')
+})
+
+test('the bundle patch names package subpaths, not workspace packages', () => {
+  const patch = readFileSync(join(packageDir, 'cordis.patch.yml'), 'utf8')
+  const names = [...patch.matchAll(/^\s*name:\s*'([^']+)'/gm)].map((match) => match[1])
+  assert.deepEqual(names, [
+    '@morning-start/dsh-context-engineering/core',
+    '@morning-start/dsh-context-engineering/compression',
+    '@morning-start/dsh-context-engineering/memory',
+    '@morning-start/dsh-context-engineering/provider',
+    '@morning-start/dsh-context-engineering/tool-output',
+    '@morning-start/dsh-context-engineering',
+  ])
+})
+
+test('published modules have no unresolved workspace package imports', () => {
+  const modulesDir = join(packageDir, 'dist', 'modules')
+  const stack = [modulesDir]
+  const files = []
+  while (stack.length > 0) {
+    const directory = stack.pop()
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const absolute = join(directory, entry.name)
+      if (entry.isDirectory()) stack.push(absolute)
+      else if (entry.name.endsWith('.js') || entry.name.endsWith('.d.ts')) files.push(absolute)
+    }
+  }
+  assert.ok(files.length > 0, 'the assembled dist must contain module files')
+  for (const file of files) {
+    const source = readFileSync(file, 'utf8')
+    assert.doesNotMatch(
+      source,
+      /(?:\bfrom\s*\(?|\bimport\s*\(?)\s*['"]@morning-start\/dsh-context-/,
+      `${file} still imports a workspace package`,
+    )
+  }
 })

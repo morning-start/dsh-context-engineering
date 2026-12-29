@@ -1,4 +1,4 @@
-import { defineContextStrategy, type ContextItem, type ContextStrategy } from '@morning-start/dsh-context-sdk'
+import { defineContextStrategy, type ContextItem, type ContextStrategy } from '@morning-start/dsh-context-engineering/sdk'
 
 const SECRET = /SECRET_[A-Z0-9]+/g
 

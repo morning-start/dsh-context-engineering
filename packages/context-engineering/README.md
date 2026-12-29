@@ -1,15 +1,15 @@
 # @morning-start/dsh-context-engineering
 
-DeepSeek Harness 上下文工程的统一安装入口。
+DeepSeek Harness 上下文工程的统一安装入口。对外只有一个 npm 包 `@morning-start/dsh-context-engineering`；内部模块以子路径导出，安装后仍挂载 6 个可独立开关的 Host row。
 
 bundle 的 `cordis.patch.yml` 挂载 6 个 Host row（按顺序）：
 
-1. `dsh-context-core` → `contextCore`：注入协议/仲裁、single-writer、统一 `agent/pre-step` 管线
-2. `dsh-context-compression` → `contextCompression`：算法注册表、压力策略、引擎；`compression:auto` phase 做 surface 原位替换，另提供 `context_compress_now` 工具
-3. `dsh-context-memory` → `contextMemory`：claim store（JSON 持久化）、提取/召回、`memory:recall` phase、`agent/turn-stopping` 自动提取及 `memory_search` / `memory_mark` / `memory_extract_now` 工具
-4. `dsh-context-provider` → `contextProvider`：Provider 注册表 + 懒启动/空闲回收；MCP via 宿主 `mcpClientHost`，内置 opt-in manifest 清单
-5. `dsh-context-tool-output` → `contextToolOutput`：`tools/post-execute` 拦截器管线、截断、可选 Context Mode 外置
-6. `dsh-context-engineering` → `contextEngineering`：统一状态（`status(activePluginIds?)`）与冲突插件检测；`GET /context-engineering/api`（含 `activePlugins`、`conflicts`、各行详情）、`POST /context-engineering/api/settings` 与 `POST /context-engineering/api/conflicts/disable`（需宿主 `webServer`，缺失时自动跳过）
+1. `dsh-context-core`（包内 `./core`）→ `contextCore`：注入协议/仲裁、single-writer、统一 `agent/pre-step` 管线
+2. `dsh-context-compression`（包内 `./compression`）→ `contextCompression`：算法注册表、压力策略、引擎；`compression:auto` phase 做 surface 原位替换，另提供 `context_compress_now` 工具
+3. `dsh-context-memory`（包内 `./memory`）→ `contextMemory`：claim store（JSON 持久化）、提取/召回、`memory:recall` phase、`agent/turn-stopping` 自动提取及 `memory_search` / `memory_mark` / `memory_extract_now` 工具
+4. `dsh-context-provider`（包内 `./provider`）→ `contextProvider`：Provider 注册表 + 懒启动/空闲回收；MCP via 宿主 `mcpClientHost`，内置 opt-in manifest 清单
+5. `dsh-context-tool-output`（包内 `./tool-output`）→ `contextToolOutput`：`tools/post-execute` 拦截器管线、截断、可选 Context Mode 外置
+6. `dsh-context-engineering`（包根）→ `contextEngineering`：统一状态（`status(activePluginIds?)`）与冲突插件检测；`GET /context-engineering/api`（含 `activePlugins`、`conflicts`、各行详情）、`POST /context-engineering/api/settings` 与 `POST /context-engineering/api/conflicts/disable`（需宿主 `webServer`，缺失时自动跳过）
 
 ## 浏览器半边
 
@@ -28,11 +28,11 @@ bundle 的 `cordis.patch.yml` 挂载 6 个 Host row（按顺序）：
 
 ## 开发
 
-源码在 `src/`，编译产物在 `dist/`；宿主加载 `dist/index.js`。
+源码仍按仓库内的 `packages/*`、`sdk/*` 分开；对外发布物是单包。`scripts/build.mjs` 先编译 bundle 入口，再把内部模块的编译产物收进 `dist/modules/`，并把编译代码中的内部包引用改写为包内相对路径。宿主加载 `dist/modules/engineering/index.js`，各 row 通过本包的 `./core` 等子路径导出加载；运行时不再依赖其他 `@morning-start/*` 包。公开 SDK 从本包的 `./sdk` 子路径导出。
 
 ```bash
 pnpm install
-pnpm --filter @morning-start/dsh-context-engineering build
+pnpm build
 pnpm --filter @morning-start/dsh-context-engineering test
 ```
 
@@ -43,17 +43,18 @@ dsh_plugin_check <this directory>
 dsh_project_check <this directory>
 ```
 
-`bundle:entry` 指向 `dist/index.js`；新增内部包或改动 bundle 结构后同步 `package.json`、`cordis.patch.yml` 与 `checks.json`。
+`bundle:entry` 指向 `dist/modules/engineering/index.js`；新增或调整模块时同步 `package.json` 的 `exports`、`cordis.patch.yml`、`scripts/build.mjs` 与 `checks.json`。
 
 ## 范围
 
 - 只做统一入口、编排和状态，不在这里实现具体压缩/记忆算法；
 - `GET /context-engineering/api` 返回各行 service 是否就绪、已注册 phase、writer、活动插件、冲突、压缩/记忆/Provider/工具输出详情，供设置页、沙盒与故障排查使用；写接口只接受白名单设置键与当前冲突插件名；
-- 内部插件按 `context-core`、`context-compression`、`context-memory`、`context-provider`、`context-tool-output` 拆分；
+- 内部源码按 `context-core`、`context-compression`、`context-memory`、`context-provider`、`context-tool-output` 拆分，发布时收进同一个包；
+- 内部实现包只作为开发/构建依赖，不作为独立 npm 包发布；公开契约从本包 `./sdk` 导出；
 - 第一阶段只使用 TypeScript。
 
 ## 安装
 
-当前 npm 尚未发布，只能本地目录安装：先在仓库根目录执行 `pnpm install && pnpm build`，再在 DSH 的 **Plugins → Add plugin** 选择本目录，或由 agent 使用插件管理工具安装。
+当前 npm 尚未发布；单包打包已落地并验证，但实际 `npm publish` 与 Trusted Publisher 仍未执行。本地安装仍先在仓库根目录执行 `pnpm install && pnpm build`，再在 DSH 的 **Plugins → Add plugin** 选择本目录，或由 agent 使用插件管理工具安装。发布后用户只需安装 `@morning-start/dsh-context-engineering` 一个包，不要拆发内部实现包或 SDK。
 
 安装后旧 `dsh-context-forge` / `@morning-start/dsh-context-enhance` 会被识别为冲突插件，请在 **设置 →「上下文工程」→ 冲突处理** 中禁用它们。开发验证优先使用隔离沙盒，不要直接在用户正在使用的 profile 上调试。旧 `<DSH_HOME>/context-suite/` 数据不会自动迁移到 `<DSH_HOME>/context-engineering/`。

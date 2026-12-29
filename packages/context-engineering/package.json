@@ -7,13 +7,40 @@
     "dsh": "^0.3.0-rc.3"
   },
   "exports": {
-    ".": "./dist/index.js",
+    ".": {
+      "types": "./dist/modules/engineering/index.d.ts",
+      "default": "./dist/modules/engineering/index.js"
+    },
+    "./core": {
+      "types": "./dist/modules/core/index.d.ts",
+      "default": "./dist/modules/core/index.js"
+    },
+    "./compression": {
+      "types": "./dist/modules/compression/index.d.ts",
+      "default": "./dist/modules/compression/index.js"
+    },
+    "./memory": {
+      "types": "./dist/modules/memory/index.d.ts",
+      "default": "./dist/modules/memory/index.js"
+    },
+    "./provider": {
+      "types": "./dist/modules/provider/index.d.ts",
+      "default": "./dist/modules/provider/index.js"
+    },
+    "./tool-output": {
+      "types": "./dist/modules/tool-output/index.d.ts",
+      "default": "./dist/modules/tool-output/index.js"
+    },
+    "./sdk": {
+      "types": "./dist/modules/sdk/index.d.ts",
+      "default": "./dist/modules/sdk/index.js"
+    },
     "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg",
     "./package.json": "./package.json"
   },
-  "main": "./dist/index.js",
+  "main": "./dist/modules/engineering/index.js",
   "files": [
     "dist",
     "src",
@@ -25,18 +52,16 @@
     "README.md"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "node scripts/build.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --test test/*.test.mjs"
   },
-  "dependencies": {
+  "devDependencies": {
     "@morning-start/dsh-context-compression": "workspace:^",
     "@morning-start/dsh-context-core": "workspace:^",
     "@morning-start/dsh-context-memory": "workspace:^",
     "@morning-start/dsh-context-provider": "workspace:^",
-    "@morning-start/dsh-context-tool-output": "workspace:^"
-  },
-  "devDependencies": {
+    "@morning-start/dsh-context-tool-output": "workspace:^",
     "react": "^19.3.1",
     "typescript": "^7.1.2"
   },

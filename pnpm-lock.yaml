@@ -202,7 +202,7 @@ importers:
         version: 7.1.2
 
   packages/context-engineering:
-    dependencies:
+    devDependencies:
       '@morning-start/dsh-context-compression':
         specifier: workspace:^
         version: link:../context-compression
@@ -218,7 +218,6 @@ importers:
       '@morning-start/dsh-context-tool-output':
         specifier: workspace:^
         version: link:../context-tool-output
-    devDependencies:
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -279,9 +278,9 @@ importers:
 
   packages/context-strategy-example:
     dependencies:
-      '@morning-start/dsh-context-sdk':
+      '@morning-start/dsh-context-engineering':
         specifier: workspace:^
-        version: link:../../sdk/context-sdk
+        version: link:../context-engineering
     devDependencies:
       typescript:
         specifier: ^7.1.2

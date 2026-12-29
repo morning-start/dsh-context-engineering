@@ -94,3 +94,7 @@ pnpm build && pnpm typecheck && pnpm -r --if-present test && git diff --check
 ```
 
 `headless.mjs` 会真实启动/复用隔离 profile、本地 mock、临时 overlay 和复制 home，并记录 SHA-256 证据；`ui.mjs` 会先验证并停止本 run 启动记录的宿主，再以同端口、同沙盒启动带 mock overlay 的宿主进行页面验收。两者只停止经过监听归属核对的进程，不操作当前用户 GUI。
+
+## 后续变更
+
+- 2026-12-29：单包发布打包已落地，内部模块通过 bundle 子路径导出，见 [0076-single-package-bundle.md](../design/0076-single-package-bundle.md)。本记录中的 “npm 发布没有执行 / 发布打包策略未定” 是当时状态；`npm publish` 仍未执行。

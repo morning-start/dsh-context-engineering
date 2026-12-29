@@ -199,6 +199,8 @@ DSH 是第一个 adapter；其他客户端通过 runtime 的 MCP server、CLI �
 
 M2a 已完成 `context-sdk` 可发布化、`context-strategy-loader`、示例策略包和 core 的 `strategyPackages` 接线，见 [0058-m2-strategy-loader.md](0058-m2-strategy-loader.md)。M2b 补了 `contextStore` 设置页、`details.strategies` 清单和 provider 的 `tools` inject，见 [0059-m2b-settings-and-provider.md](0059-m2b-settings-and-provider.md)。M2c 补了按策略保存 settings、设置页策略字段与 `strategyPackages` 配置入口，见 [0060-m2c-strategy-config.md](0060-m2c-strategy-config.md)。M2d 用 tarball 完成了 SDK 外部安装验证，见 [0061-m2d-external-install.md](0061-m2d-external-install.md)；M2 polish 修正示例策略顺序并验证 headless pointer 脱敏，见 [0062-m2-polish-strategy-order.md](0062-m2-polish-strategy-order.md)；真实 npm publish 当时因仓库没有 GitHub remote/Trusted Publisher 目标而暂停；GitHub remote 已于 2026-12-29 建立，Trusted Publisher 与发布打包决策仍待完成。
 
+> 后续决定（2026-12-29）：发布只保留 `@morning-start/dsh-context-engineering` 一个包，内部模块通过 `./core` 等子路径导出；`context-sdk` 不再单独发布，公开契约走 bundle 的 `./sdk`。见 [0076-single-package-bundle.md](0076-single-package-bundle.md)。上面关于单独发布 SDK 的描述是历史计划。
+
 范围：
 
 - 新增并发布 `context-sdk`；现有四类 SDK 保留为特化门面；
