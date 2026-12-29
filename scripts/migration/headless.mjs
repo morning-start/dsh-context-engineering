@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { randomUUID, createHash } from 'node:crypto'
 import {
   ROOT, openRun, preflight, createMock, renderOverlay, runCLI, cleanup,
-  writeEvidence, evidence, readSandbox, runPath,
+  writeEvidence, evidence, readSandbox, runPath, runCommand,
 } from './runtime.mjs'
 import { messageText, toolResponse } from './mock-model.mjs'
 
@@ -724,6 +724,84 @@ async function compressionScenario(ctx) {
   await missingMock?.close()
 }
 
+async function deterministicScenarios(ctx) {
+  const { run } = ctx
+  const specs = [
+    {
+      caseId: 'budget-final',
+      files: ['packages/context-core/test/core.test.mjs'],
+      pattern: 'final quota snapshot',
+      expected: '最终配额快照只统计保留项，slot/配额丢弃不计入 used，按会话隔离',
+    },
+    {
+      caseId: 'writer-conflict-busy-release',
+      files: [
+        'packages/context-core/test/core.test.mjs',
+        'packages/context-memory/test/memory.test.mjs',
+        'packages/context-compression/test/compression.test.mjs',
+      ],
+      pattern: 'writer leases|M4e|extractor and claim Store exceptions|failed multi-draft ingest|failed ingest rolls back|apply and planning exceptions',
+      expected: 'writer conflict/busy/异常释放符合契约；预持有 claim 不被误删；失败操作不留下部分 claim',
+    },
+    {
+      caseId: 'tool-fallback',
+      files: ['packages/context-tool-output/test/tool-output.test.mjs'],
+      pattern: 'contextStore opt-out|Store pointers preserve',
+      expected: 'opt-out 关闭与策略失败回退旧截断；非文本块保留；retrieve 结果不循环指针化',
+    },
+    {
+      caseId: 'legacy-data',
+      files: ['packages/context-memory/test/memory.test.mjs', 'packages/context-compression/test/compression.test.mjs'],
+      pattern: 'legacy bare claims|legacy state and bookmarks',
+      expected: '旧 claims/算法选择/compression state/bookmarks 无需破坏性迁移可读并保持 scope',
+    },
+    {
+      caseId: 'existing-adapters',
+      files: ['packages/context-tool-output/test/tool-output.test.mjs', 'packages/context-memory/test/memory.test.mjs'],
+      pattern: 'Context Mode hook answer parsing|Context Mode session hooks|plugin registers Context Mode|HTTP memory adapters',
+      expected: '已有 Context Mode 与 HTTP embedding/rerank adapter 运行与失败回退保持可用',
+    },
+  ]
+  const failures = []
+  for (const spec of specs) {
+    const label = `deterministic-${spec.caseId}-${randomUUID().slice(0, 8)}`
+    const args = ['--test', `--test-name-pattern=${spec.pattern}`, ...spec.files]
+    const command = `node ${args.join(' ')}`
+    try {
+      const result = await runCommand(run, process.execPath, args, { label, timeoutMs: 120000, cwd: ROOT })
+      const stdout = fs.readFileSync(result.stdout, 'utf8')
+      const stderr = fs.readFileSync(result.stderr, 'utf8')
+      const count = name => Number(new RegExp(`ℹ ${name} (\\d+)`).exec(stdout)?.[1] ?? NaN)
+      const tests = count('tests')
+      const pass = count('pass')
+      const fail = count('fail')
+      assert.ok(Number.isInteger(tests) && tests > 0, `no tests matched for ${spec.caseId}`)
+      assert.equal(fail, 0, `${spec.caseId} had ${fail} failing tests`)
+      assert.equal(pass, tests, `${spec.caseId} pass count mismatch`)
+      const evidenceFiles = [rel(run, result.stdout), rel(run, result.stderr)]
+      emitCase(ctx, {
+        caseId: spec.caseId, kind: 'test', status: '通过',
+        command, expected: spec.expected,
+        actual: { tests, pass, fail, files: spec.files, exitCode: result.code },
+        operations: [], evidence: evidenceFiles,
+      })
+    } catch (error) {
+      const failedEvidence = [label]
+      for (const suffix of ['.stdout.log', '.stderr.log']) {
+        const file = `${label}${suffix}`
+        if (fs.existsSync(runPath(run, file))) failedEvidence.push(file)
+      }
+      emitCase(ctx, {
+        caseId: spec.caseId, kind: 'test', status: '失败',
+        command, expected: spec.expected, actual: { error: String(error?.stack ?? error) },
+        operations: [], evidence: failedEvidence.filter(file => file !== label),
+      })
+      failures.push(`${spec.caseId}: ${error.message}`)
+    }
+  }
+  if (failures.length) throw new Error(failures.join('; '))
+}
+
 async function main() {
   const runInput = arg('--run')
   if (!runInput) throw new Error('usage: node scripts/migration/headless.mjs --sandbox suite-check --run tmp/migration-closure/<run-id>')
@@ -741,6 +819,9 @@ async function main() {
   }
   if (!only || only === 'compression') {
     try { await compressionScenario(ctx) } catch (error) { failures.push(`compression: ${error.message}`) }
+  }
+  if (!only) {
+    try { await deterministicScenarios(ctx) } catch (error) { failures.push(`deterministic: ${error.message}`) }
   }
   await cleanup(run)
   if (failures.length) {
