@@ -321,8 +321,22 @@ export async function preflight({ sandbox = 'suite-check', run, expectedHostVers
     const sessionFile = runPath(run, 'sandbox-host.session.json');
     if (!token && !launched?.token && fs.existsSync(sessionFile)) token = readJSON(sessionFile).token;
     token ??= launched?.token;
-    const response = await sandboxFetch(sb, '/', { token });
-    const body = await response.text();
+    let response
+    let body = ''
+    let lastError
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      try {
+        response = await sandboxFetch(sb, '/', { token, timeoutMs: 3000 });
+        body = await response.text();
+        if (response.ok && body.includes('__DSH_BOOT__')) break
+        lastError = new Error(`shell returned ${response.status}`)
+        if (response.status === 401) break
+      } catch (error) {
+        lastError = error
+      }
+      await new Promise(resolve => setTimeout(resolve, 200))
+    }
+    if (!response) throw lastError ?? fail('listener-health', 'shell did not respond')
     if (!response.ok || !body.includes('__DSH_BOOT__')) throw fail('listener-health', `not a healthy DSH shell (${response.status})`);
     const proof = /globalThis\["__DSH_BOOT__"\]\s*=\s*(\{.*?\})\s*<\/script>/s.exec(body);
     let boot; try { boot = proof && JSON.parse(proof[1]); } catch { /* fail closed below */ }
