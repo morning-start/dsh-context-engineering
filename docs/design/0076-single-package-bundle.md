@@ -1,7 +1,7 @@
 # 0076 · 单包发布：bundle 内包含全部模块
 
 - 日期：2026-12-29
-- 状态：打包已实现；`npm publish` 与 Trusted Publisher 未执行
+- 状态：打包已实现；初版 `0.1.0` 已发布，Trusted Publisher 已配置
 - 范围：把 `@morning-start/dsh-context-engineering` 从“发布包 + 私有依赖闭包”收敛为一个可安装包，保留源码模块边界和 6 个可独立开关的 Host row。
 
 ## 决策
@@ -73,3 +73,9 @@ row id、service 名、HTTP 路由、数据目录和 UI 行为不变。`src/inde
   - 本次 `dsh_sandbox` 工具在 worktree 中返回 `paths[0]` 错误，以上用同一沙盒引擎的 `scripts/sandbox.mjs` CLI 执行。
 
 未验证：真实 npm `publish`、Trusted Publisher、带模型的会话级流程。本次没有改 `client.js` 或 UI；浏览器视觉未重跑。
+
+## 发布落地（后续）
+
+- 2026-12-29：`@morning-start/dsh-context-engineering@0.1.0` 作为初版发布到 npm；本地首次发布没有 provenance。
+- 同一版本已配置 GitHub Trusted Publisher（repository `morning-start/dsh-context-engineering`，workflow `release.yml`）；仓库新增 tag 驱动的 Release workflow，后续版本由 CI OIDC 发布。
+- 初版发布后 registry 的 `latest` 指向 `0.1.0`，tarball 下载返回 200。上面的“未验证”段落是本次打包设计时的历史状态；CI tag 发布路径仍未实际运行。

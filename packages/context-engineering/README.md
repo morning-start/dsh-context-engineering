@@ -61,6 +61,6 @@ dsh_project_check <this directory>
 
 ## 安装
 
-当前 npm 尚未发布；单包打包已落地并验证，但实际 `npm publish` 与 Trusted Publisher 仍未执行。本地安装仍先在仓库根目录执行 `pnpm install && pnpm build`，再在 DSH 的 **Plugins → Add plugin** 选择本目录，或由 agent 使用插件管理工具安装。发布后用户只需安装 `@morning-start/dsh-context-engineering` 一个包，不要拆发内部实现包或 SDK。
+`@morning-start/dsh-context-engineering@0.1.0` 已发布到 npm，可在 DSH 中按包名安装。本地开发或离线安装仍先在仓库根目录执行 `pnpm install && pnpm build`，再在 DSH 的 **Plugins → Add plugin** 选择本目录，或由 agent 使用插件管理工具安装。用户只需安装 `@morning-start/dsh-context-engineering` 一个包，不要拆发内部实现包或 SDK。
 
 安装后旧 `dsh-context-forge` / `@morning-start/dsh-context-enhance` 会被识别为冲突插件，请在 **设置 →「上下文工程」→ 冲突处理** 中禁用它们。开发验证优先使用隔离沙盒，不要直接在用户正在使用的 profile 上调试。旧 `<DSH_HOME>/context-suite/` 数据不会自动迁移到 `<DSH_HOME>/context-engineering/`。

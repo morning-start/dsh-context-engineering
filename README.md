@@ -14,9 +14,9 @@ DeepSeek Harness（DSH）的上下文工程框架。对外只有一个安装入�
 | 项 | 状态 |
 | --- | --- |
 | 功能与迁移验收 | `migration-closure` 的七条验收要求通过；20/20 个必需场景、12 个迁移项有实现/验收状态；**整体迁移仍为 `partial`**，见 [迁移验收](docs/verification/migration-closure.md) |
-| 基线测试（2026-12-29） | `pnpm test`：240 pass / 0 fail；`pnpm typecheck` 通过；`dsh_plugin_check`：0 fail / 2 既有 warning / 20 pass；`dsh_project_check`：11 pass |
-| 安装 | **npm 尚未发布**，当前只能通过本地目录安装 |
-| 仍待完成 | 完整请求预算（M3-REQUEST）、手动记忆写入纳入 writer（M4-WRITER）、M5 新运行面/后端、M6 稳定前缀/评测/反馈（价格/成本另列后续，当前只做 token）、npm 发布（M2-PUBLISH） |
+| 基线测试（2026-12-29） | `pnpm test`：251 pass / 0 fail；`pnpm typecheck` 通过；`dsh_plugin_check`：0 fail / 2 既有 warning / 20 pass；`dsh_project_check`：11 pass |
+| 安装 | npm 已发布初版 `0.1.0`，可在 DSH 中按包名安装；本地目录安装仍可用 |
+| 仍待完成 | 完整请求预算（M3-REQUEST）、手动记忆写入纳入 writer（M4-WRITER）、M5 新运行面/后端、M6 稳定前缀/评测/反馈（价格/成本另列后续，当前只做 token） |
 
 验证边界：`mock` 只证明宿主接线、数据流、回退和渲染，不代表真实模型质量、tokenizer 精度或价格/成本收益；改名后完成了构建、类型检查、全量测试和隔离宿主加载，但还没有重跑全部浏览器验收。完整逐项状态见 [migration-closure.md](docs/verification/migration-closure.md)。
 
@@ -83,7 +83,7 @@ POST /context-engineering/api/conflicts/disable
 
 ## 安装
 
-> npm 还没有发布 `@morning-start/dsh-context-engineering`。`pnpm add` / `npm install` 目前不可用；请使用本地目录安装。内部的实现包和四个域 SDK 仍是 `private`，只有 `context-sdk` 具备发布形态。
+> `@morning-start/dsh-context-engineering@0.1.0` 已发布到 npm，可在 DSH 中按包名安装。下面的本地目录安装流程仍适用于开发和离线环境。内部的实现包和四个域 SDK 仍是 `private`，不要拆发；`context-sdk` 的公开契约通过 bundle 的 `./sdk` 出口提供。
 
 1. 在仓库根目录构建：
 
@@ -228,7 +228,7 @@ dsh_project_check packages/context-engineering
 2. **手动记忆写入语义（M4-WRITER）**：`remember` / `memory_mark` 还没有纳入 core writer；并发时的拒绝/排队/事务策略需要单独规格。
 3. **M5 运行面/后端**：对外 MCP server/CLI/proxy、Headroom、向量库、RAG 等新运行面或后端尚未选定首期场景；现有 Context Mode 与 HTTP embedding/rerank 是兼容 adapter。
 4. **M6 未来能力**：**价格/货币成本换算暂时列为后续实现**；当前只针对 token 计量（预算、trace、压缩/截断的 token 变化；没有真实 tokenizer 时标注 `estimated`），不做价格表、货币换算或成本收益展示。稳定前缀、评测和反馈闭环仍未定义。
-5. **npm 发布（M2-PUBLISH）**：仓库已有 GitHub remote，但还没有发布工作流和 Trusted Publisher；内部私有依赖的打包策略也待定，当前不发布。
+5. **CI 发布尚未实跑**：初版 `0.1.0` 是本地首次发布（无 provenance），Trusted Publisher 已配置，仓库已有 tag 驱动的 `.github/workflows/release.yml`；后续通过 tag 由 CI 用 OIDC 发布，这条路径还没有实际跑过。
 6. **端到端验证边界**：Provider 直接工具、真实 Agent scope restrict/scoped skills、direct runtime 在线重启等仍缺真实 Agent E2E；改名后未重跑完整浏览器验收。
 
 ## 文档

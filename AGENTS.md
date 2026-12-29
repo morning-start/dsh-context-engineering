@@ -42,7 +42,7 @@
 - **不要让第二个插件与 bundle 抢压缩/记忆写入**：`COMPETING_CONTEXT_PLUGINS` 已列出常见冲突插件（包括旧 forge/enhance），通过冲突检测暴露，不要在业务代码里静默吞掉。
 - **不要把 Provider 生命周期搬进压缩/记忆引擎**：Provider 是控制面，只接外部 MCP、skills、direct tools 和 bootstrap；它不写 digest/claim。
 - **不要把工具输出当历史压缩**：`tools/post-execute` 只处理单次工具结果；历史窗口压缩在 pre-step。`contextStore` 是 opt-in，默认保留旧截断和 Context Mode 回退。
-- **不要发布或改版本**：`npm publish` 仍暂停；对外只发布 `@morning-start/dsh-context-engineering` 一个包，内部实现包和四个域 SDK 保持私有，`context-sdk` 也通过 bundle 的 `./sdk` 子路径出口提供而不单独发布（见 0076）。Trusted Publisher 与实际 publish 仍未完成；不要顺手 bump 版本、拆发内部包或新增发布 workflow。
+- **发布需用户明确要求**：初版 `0.1.0` 已发布，Trusted Publisher 已配置；后续版本必须 bump → 提交 → tag → push，交给 `.github/workflows/release.yml` 用 OIDC 发布，不要在本地发布新版本。对外只发布 `@morning-start/dsh-context-engineering` 一个包，内部实现包和四个域 SDK 保持私有，`context-sdk` 也通过 bundle 的 `./sdk` 子路径出口提供而不单独发布（见 0076）；不要顺手 bump 版本或拆发内部包。
 - **不要让核心依赖 DSH**：核心包不得 import `@morning-start/dsh-context-dsh-adapter`、`@deepseek-ai/*`，也不得出现 `DshPluginContext`、`ctx.on/effect/inject`、DSH 行 `apply`。DSH 事件名、payload/decision 解码、工具注册、模型/token-meter 端口、Provider driver/builtins、session surface 写入只属于适配层；插件层只消费适配层与核心库。
 - **不要自动迁移用户数据**：旧 `<DSH_HOME>/context-suite` 不会搬到 `<DSH_HOME>/context-engineering`；不要擅自删除或移动用户目录。
 - **不要在 mock 证据上宣称真实模型质量或价格/成本**：mock 只证明接线与回退；当前只针对 token 计量/token 口径（预算、trace、压缩与截断的 token 变化），token 估算必须标 `estimated`。价格/货币成本暂时列为后续实现，不要新增价格表、货币换算或成本 UI，除非用户明确要求。
@@ -93,6 +93,6 @@ dsh_project_check packages/context-engineering
 ## 当前范围提醒
 
 - 自动压缩的自动区间按 `policy.retainRatio` 保护 token 尾部；`keepRecentTurns` / `tailProtectMessages` 已弃用、仅为旧配置解析兼容。压力达到 `policy.yieldRatio` 且发起本次 pre-step 的 agent scope 提供 `compaction.compactIfNeeded` 时让给原生 compaction；新 `compact-checkpoint` 会清空 HS 摘要树。默认 DSH Web 组合以 `disabled: true` 禁用 `compaction-basic`，该组合下 `hostCompaction=false`、让路不触发，长期旧摘要栈限制仍在；只有启用原生 compaction 的 profile（如 headless）才走已验证的交接路径。旧 forge 的完整自动策略（增长闸、硬顶、最小步数、每算法 autoTrigger、自动状态）仍未移植。
-- M3-REQUEST（完整请求预算）、M4-WRITER 的手动 `remember` / `memory_mark` 语义、M5 新运行面/后端、M6 稳定前缀/评测/反馈仍未完成；M2-PUBLISH 的单包打包已落地，但 npm publish / Trusted Publisher 仍未执行。价格/货币成本另列后续实现，当前只做 token。需要独立规格，不要从“已有实现”推断它们已经可做。
+- M3-REQUEST（完整请求预算）、M4-WRITER 的手动 `remember` / `memory_mark` 语义、M5 新运行面/后端、M6 稳定前缀/评测/反馈仍未完成；M2-PUBLISH 的初版 `0.1.0` 已发布，Trusted Publisher 已配置，后续 CI tag 发布尚未实跑。价格/货币成本另列后续实现，当前只做 token。需要独立规格，不要从“已有实现”推断它们已经可做。
 - Provider direct tools、真实 Agent scope restrict / scoped skills、direct runtime 在线重启等仍有 E2E 缺口；涉及这些路径时先明确未验证项。
-- 数据目录迁移、npm 发布和 Trusted Publisher 仍要用户明确决策后再动；单包打包方式已按 0076 决定，不要再拆出新的发布包。
+- 数据目录迁移和后续 npm 版本发布仍要用户明确决策后再动；初版 `0.1.0` 与 Trusted Publisher 已完成，单包打包方式已按 0076 决定，不要再拆出新的发布包。

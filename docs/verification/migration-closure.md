@@ -98,3 +98,4 @@ pnpm build && pnpm typecheck && pnpm -r --if-present test && git diff --check
 ## 后续变更
 
 - 2026-12-29：单包发布打包已落地，内部模块通过 bundle 子路径导出，见 [0076-single-package-bundle.md](../design/0076-single-package-bundle.md)。本记录中的 “npm 发布没有执行 / 发布打包策略未定” 是当时状态；`npm publish` 仍未执行。
+- 2026-12-29：`@morning-start/dsh-context-engineering@0.1.0` 已作为初版发布到 npm，Trusted Publisher 已配置，仓库加入 `.github/workflows/release.yml`。本记录第 40 行的 M2-PUBLISH 阻塞状态与“npm 发布没有执行”是验收 run `closure-20261229-final` 当时的历史快照，不代表当前发布状态；后续 CI tag 发布尚未实跑。
