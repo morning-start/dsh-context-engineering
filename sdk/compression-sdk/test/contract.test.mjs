@@ -29,14 +29,20 @@ test('defineCompressionAlgorithm accepts a valid descriptor and freezes it', () 
 test('compression lifecycle metadata is validated and preserved', () => {
   const algo = defineCompressionAlgorithm({
     ...valid,
-    lifecycle: { stage: 'recommended', since: '0.2.0', replacedBy: null, removeAfter: null, note: 'daily default' },
+    lifecycle: { stage: 'recommended', since: '0.2.0', default: true, replacedBy: null, removeAfter: null, note: 'daily default' },
   })
   assert.equal(algo.lifecycle?.stage, 'recommended')
+  assert.equal(algo.lifecycle?.default, true)
   assert.equal(algo.lifecycle?.note, 'daily default')
   assert.equal(validateCompressionAlgorithm({ ...valid, lifecycle: { stage: 'beta', since: '' } }).ok, false)
   const deprecated = validateCompressionAlgorithm({ ...valid, lifecycle: { stage: 'deprecated', since: '0.2.0' } })
   assert.equal(deprecated.ok, false)
   assert.ok(deprecated.errors.some((error) => error.path === 'lifecycle.replacedBy'))
+  const stableDefault = validateCompressionAlgorithm({ ...valid, lifecycle: { stage: 'stable', since: '0.2.0', default: true } })
+  assert.equal(stableDefault.ok, false)
+  assert.ok(stableDefault.errors.some((error) => error.path === 'lifecycle.default'))
+  const nonBooleanDefault = validateCompressionAlgorithm({ ...valid, lifecycle: { stage: 'recommended', since: '0.2.0', default: 'yes' } })
+  assert.equal(nonBooleanDefault.ok, false)
 })
 
 test('invalid ids and versions are reported with paths', () => {

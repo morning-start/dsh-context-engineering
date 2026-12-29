@@ -714,10 +714,15 @@ test('overview exposes algorithm descriptions and a provider catalog for sidebar
   const stages = ['experimental', 'stable', 'recommended', 'deprecated', 'retired']
   assert.ok(allAlgorithms.every((algorithm) => algorithm.lifecycle && stages.includes(algorithm.lifecycle.stage)))
   assert.ok(allAlgorithms.every((algorithm) => typeof algorithm.lifecycle.since === 'string' && algorithm.lifecycle.since.length > 0))
-  assert.equal(allAlgorithms.filter((algorithm) => algorithm.lifecycle.stage === 'recommended').length, 3)
+  assert.equal(allAlgorithms.filter((algorithm) => algorithm.lifecycle.stage === 'recommended').length, 8)
   assert.equal(payload.details.compression.algorithms.find((algorithm) => algorithm.id === 'goal-failure-constraint').lifecycle.stage, 'recommended')
   assert.equal(payload.details.memory.algorithms.recallers.find((algorithm) => algorithm.id === 'hybrid-recall').lifecycle.stage, 'recommended')
   assert.equal(payload.details.memory.algorithms.extractors.find((algorithm) => algorithm.id === 'user-constraint-extractive').lifecycle.stage, 'recommended')
+  assert.equal(payload.details.compression.algorithms.find((algorithm) => algorithm.id === 'goal-failure-constraint').lifecycle.default, true)
+  assert.equal(payload.details.memory.algorithms.recallers.find((algorithm) => algorithm.id === 'hybrid-recall').lifecycle.default, true)
+  assert.equal(payload.details.memory.algorithms.extractors.find((algorithm) => algorithm.id === 'user-constraint-extractive').lifecycle.default, true)
+  assert.equal(payload.details.compression.algorithms.find((algorithm) => algorithm.id === 'tool-output-compact').lifecycle.stage, 'recommended')
+  assert.equal(payload.details.compression.algorithms.find((algorithm) => algorithm.id === 'tool-output-compact').lifecycle.default, undefined)
 
   const catalog = payload.details.provider.catalog
   assert.ok(Array.isArray(catalog))

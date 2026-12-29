@@ -41,6 +41,8 @@ export type LifecycleStage = (typeof LIFECYCLE_STAGES)[number]
 export interface AlgorithmLifecycle {
   readonly stage: LifecycleStage
   readonly since: string
+  /** Marks the category default when no explicit algorithm id is configured. */
+  readonly default?: boolean
   readonly replacedBy?: string | null
   readonly removeAfter?: string | null
   readonly note?: string | null
@@ -430,6 +432,12 @@ function validateLifecycle(value: unknown, bad: (path: string, message: string) 
     bad('lifecycle.stage', `lifecycle.stage must be one of ${LIFECYCLE_STAGES.join('|')}`)
   }
   if (typeof value['since'] !== 'string' || value['since'].trim() === '') bad('lifecycle.since', 'lifecycle.since must be a non-empty string')
+  const isDefault = value['default']
+  if (isDefault !== undefined && typeof isDefault !== 'boolean') {
+    bad('lifecycle.default', 'lifecycle.default must be a boolean when present')
+  } else if (isDefault === true && stage !== 'recommended') {
+    bad('lifecycle.default', 'only recommended algorithms can be the default')
+  }
   const replacedBy = value['replacedBy']
   if (replacedBy !== undefined && replacedBy !== null && (typeof replacedBy !== 'string' || !ID_PATTERN.test(replacedBy))) {
     bad('lifecycle.replacedBy', 'lifecycle.replacedBy must be a kebab-case id or null when present')

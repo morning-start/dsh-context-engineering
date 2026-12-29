@@ -17,6 +17,9 @@ import {
   lexicalRecaller,
   loadClaimsFromFile,
   MEMORY_OWNER,
+  MemoryAlgorithmRegistry,
+  BUILTIN_MEMORY_EXTRACTORS,
+  BUILTIN_MEMORY_RECALLERS,
   memoryEvidenceId,
   ruleRecencyRecaller,
   ruledExtractor,
@@ -84,12 +87,26 @@ test('memory summaries expose lifecycle and default to recommended algorithms', 
   assert.equal(recaller?.settings?.fields?.evidenceWeight?.default, 0.3)
   assert.equal(summaries.extractors.find((algorithm) => algorithm.id === 'ruled-extractor')?.lifecycle?.stage, 'stable')
   assert.equal(summaries.recallers.find((algorithm) => algorithm.id === 'intent-aware-recall')?.lifecycle?.stage, 'experimental')
+  assert.equal(summaries.recallers.find((algorithm) => algorithm.id === 'lexical-recall')?.lifecycle?.stage, 'recommended')
+  assert.equal(summaries.extractors.find((algorithm) => algorithm.id === 'user-model-evidence-extraction')?.lifecycle?.stage, 'recommended')
+  assert.equal(recaller?.lifecycle?.default, true)
+  assert.equal(extractor?.lifecycle?.default, true)
   const outcome = await service.ingest({
     sessionId: 'default-selection',
     messages: [{ seq: 1, role: 'user', text: '必须使用 pnpm 跑测试' }],
   })
   assert.equal(outcome.ok, true)
   assert.equal(outcome.added[0]?.recordedBy.algorithm, 'user-constraint-extractive')
+})
+
+test('memory recommendation labels may be multiple while lifecycle.default stays the category default', () => {
+  const registry = new MemoryAlgorithmRegistry()
+  for (const extractor of BUILTIN_MEMORY_EXTRACTORS) registry.registerExtractor(extractor)
+  for (const recaller of BUILTIN_MEMORY_RECALLERS) registry.registerRecaller(recaller)
+  assert.equal(registry.listRecallers().filter((algorithm) => algorithm.lifecycle?.stage === 'recommended').length, 2)
+  assert.equal(registry.listExtractors().filter((algorithm) => algorithm.lifecycle?.stage === 'recommended').length, 2)
+  assert.equal(registry.selectRecaller()?.id, 'hybrid-recall')
+  assert.equal(registry.selectExtractor()?.id, 'user-constraint-extractive')
 })
 
 test('per-algorithm memory settings apply at runtime for extractors and recallers', async () => {

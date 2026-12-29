@@ -12,6 +12,7 @@
 - 单包发布与模块子路径：[0076-single-package-bundle.md](docs/design/0076-single-package-bundle.md)；内部包只用于开发/构建，不可再拆成多个发布包。
 - 三层边界：[0077-three-layer-boundary.md](docs/design/0077-three-layer-boundary.md)；核心层不依赖 DSH，DSH 适配层持有 plugin context/事件/工具，插件层负责本项目的 bundle/UI。
 - 自动压缩尾部和宿主交接：[0078-auto-compression-long-session.md](docs/design/0078-auto-compression-long-session.md)；token 尾部、策略水位、DSH native checkpoint 与 HS 摘要树 epoch。
+- 推荐多条、工具标签与统一图标：[0079-multiple-recommendations-tool-tags-icon.md](docs/design/0079-multiple-recommendations-tool-tags-icon.md)。
 - SDK 与依赖规则：[0003-sdk-boundaries.md](docs/design/0003-sdk-boundaries.md)。
 - 改 UI、API 或安装流程时，再看 [bundle README](packages/context-engineering/README.md) 和对应 `docs/design/` 记录。
 
@@ -62,6 +63,7 @@
 - 三个表面各司其职：左侧「上下文工程」是选择面；设置页只放配置；会话 `Context` tab 只读本会话运行详情；独立只读页 `/context-engineering/detail`。
 - `packages/context-engineering/client.js` 是手写 JS，没有构建步骤；改后跑 `node --check`、bundle 测试和隔离宿主验证。读取用 `/context-engineering/api/overview` / `/session`，写入只走白名单 POST 路由，由宿主 `configEditor` / `pluginManager` 持久化，不直接改 profile 文件。
 - 选择面点选即自动保存；算法与 Provider 卡片的上半区是选择区、下半区是描述 + 「点开查看详情」；保留键盘可达性、`role=switch`/`aria-checked`、可读的 `aria-label` 和中英 locale parity。
+- 推荐标签可以有多条；默认选择由 `lifecycle.default` 决定，恢复默认也必须走这个标记，不要再按“第一个 recommended”恢复。Provider 卡片带分组/侧重点标签。左侧边栏与设置导航共用同一个 `EngineeringPanelIcon`（设置侧通过 `settings.section.icon` 注册），改图标时两处一起改。
 - 详情表单不是数值输入框：`styles.input` 的 92px 宽度只用于数值；select 和路径输入必须使用 `styles.fieldInput`（占满字段宽度，`box-sizing: border-box`），避免 Provider/算法全局设置在窄面板里截断选项。
 - 390px 宽度下必须无横向溢出；改 UI 后至少验证 1440 与 390、浅色与深色、空态、错误重试和页面刷新/切换会话。没有跑过浏览器就不要声称视觉验收通过。
 
@@ -70,7 +72,7 @@
 ```powershell
 pnpm install
 pnpm build
-pnpm test          # 构建 + 各包 node --test；当前基线 249 pass
+pnpm test          # 构建 + 各包 node --test；当前基线 251 pass
 pnpm typecheck
 pnpm check
 ```

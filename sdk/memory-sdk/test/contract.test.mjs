@@ -10,6 +10,7 @@ import {
   runMemoryExtractor,
   runMemoryRecaller,
   validateMemoryExtractor,
+  validateMemoryRecaller,
   validateRecallResult,
 } from '../dist/index.js'
 
@@ -41,14 +42,21 @@ test('extractor/recaller descriptors validate and freeze', () => {
 })
 
 test('memory lifecycle metadata is validated and preserved on extractors and recallers', () => {
-  const lifecycle = { stage: 'recommended', since: '0.2.0', replacedBy: null, removeAfter: null, note: 'daily default' }
+  const lifecycle = { stage: 'recommended', since: '0.2.0', default: true, replacedBy: null, removeAfter: null, note: 'daily default' }
   const e = defineMemoryExtractor({ ...extractor, lifecycle })
   const r = defineMemoryRecaller({ ...recaller, lifecycle })
   assert.equal(e.lifecycle?.stage, 'recommended')
   assert.equal(r.lifecycle?.stage, 'recommended')
+  assert.equal(e.lifecycle?.default, true)
+  assert.equal(r.lifecycle?.default, true)
   assert.equal(validateMemoryExtractor({ ...extractor, lifecycle: { stage: 'beta', since: '' } }).ok, false)
   const deprecated = defineMemoryRecaller({ ...recaller, lifecycle: { stage: 'deprecated', since: '0.2.0', replacedBy: 'lexical-recall' } })
   assert.equal(deprecated.lifecycle?.replacedBy, 'lexical-recall')
+  const stableDefault = validateMemoryRecaller({ ...recaller, lifecycle: { stage: 'stable', since: '0.2.0', default: true } })
+  assert.equal(stableDefault.ok, false)
+  assert.ok(stableDefault.errors.some((error) => error.path === 'lifecycle.default'))
+  const nonBooleanDefault = validateMemoryExtractor({ ...extractor, lifecycle: { stage: 'recommended', since: '0.2.0', default: 'yes' } })
+  assert.equal(nonBooleanDefault.ok, false)
 })
 
 test('scope visibility: exact match or global wildcard', () => {

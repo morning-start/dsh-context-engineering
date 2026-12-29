@@ -110,11 +110,13 @@ POST /context-engineering/api/conflicts/disable
 
 ### 1. 先做选择
 
-打开左侧「上下文工程」，选择压缩、记忆召回、记忆提取算法和需要的 Provider。选中即自动保存；卡片下方的「点开查看详情」可查看简介、生命周期、逐算法参数和 Provider 状态。默认组合是：
+打开左侧「上下文工程」，选择压缩、记忆召回、记忆提取算法和需要的 Provider。选中即自动保存；卡片下方的「点开查看详情」可查看简介、生命周期、逐算法参数和 Provider 状态。推荐标签可以同时出现在多个适用算法上，默认组合是：
 
 - 压缩：`goal-failure-constraint`
 - 记忆召回：`hybrid-recall`
 - 记忆提取：`user-constraint-extractive`
+
+Provider 卡片显示分组与侧重点标签；设置导航与左侧边栏共用本项目插件图标。推荐多条、默认标记、工具标签与图标的约定见 [0079](docs/design/0079-multiple-recommendations-tool-tags-icon.md)。
 
 ### 2. 在设置页调参数
 
@@ -209,7 +211,7 @@ pnpm typecheck
 pnpm check
 ```
 
-当前基线：**240 tests pass / 0 fail**。
+当前基线：**251 tests pass / 0 fail**。
 
 bundle 级检查（DSH agent 环境）：
 

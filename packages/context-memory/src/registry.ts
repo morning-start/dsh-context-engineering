@@ -12,10 +12,14 @@ function stageOf(algorithm: MemoryExtractor | MemoryRecaller): AlgorithmLifecycl
   return stage ?? 'stable'
 }
 
-/** Default preference: recommended → stable → experimental → any selectable. */
+/**
+ * Default preference: the recommended algorithm marked `lifecycle.default`,
+ * then any recommended, stable, experimental, and any selectable algorithm.
+ */
 function pickDefault(map: ReadonlyMap<string, MemoryExtractor | MemoryRecaller>): MemoryExtractor | MemoryRecaller | undefined {
   const list = [...map.values()]
-  return list.find((algorithm) => stageOf(algorithm) === 'recommended')
+  return list.find((algorithm) => stageOf(algorithm) === 'recommended' && algorithm.lifecycle?.default === true)
+    ?? list.find((algorithm) => stageOf(algorithm) === 'recommended')
     ?? list.find((algorithm) => stageOf(algorithm) === 'stable')
     ?? list.find((algorithm) => stageOf(algorithm) === 'experimental')
     ?? list.find((algorithm) => stageOf(algorithm) !== 'deprecated' && stageOf(algorithm) !== 'retired')

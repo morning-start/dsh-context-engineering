@@ -338,7 +338,7 @@ export const toolOutputCompactAlgorithm: CompressionAlgorithm = defineCompressio
   title: 'Tool-output compact',
   description: 'Extracts a few literal key lines (failure, exit, summary, head, tail) from long tool-role messages. Best for tool-heavy windows.',
   lifecycle: {
-    stage: 'stable',
+    stage: 'recommended',
     since: '0.1.0',
     replacedBy: null,
     removeAfter: null,
@@ -422,7 +422,7 @@ export const observationMaskingAlgorithm: CompressionAlgorithm = defineCompressi
   title: 'Observation masking',
   description: 'Masks older tool outputs and keeps anchors plus key lines from the newest tool outputs. Deterministic and offline.',
   lifecycle: {
-    stage: 'stable',
+    stage: 'recommended',
     since: '0.1.0',
     replacedBy: null,
     removeAfter: null,
@@ -630,6 +630,7 @@ export const goalFailureConstraintAlgorithm: CompressionAlgorithm = defineCompre
   lifecycle: {
     stage: 'recommended',
     since: '0.1.0',
+    default: true,
     replacedBy: null,
     removeAfter: null,
     note: '日常默认：目标 + 失败 + 最近用户约束，零模型。',
@@ -1993,7 +1994,7 @@ export const hierarchicalSummaryAlgorithm: CompressionAlgorithm = defineCompress
   title: 'Hierarchical summary',
   description: 'Builds a per-session summary tree on top of structured handoff: every compression adds a level-1 node, three nodes at a level merge into a parent, and upper-level nodes are re-injected into later steps.',
   lifecycle: {
-    stage: 'stable',
+    stage: 'recommended',
     since: '0.1.0',
     replacedBy: null,
     removeAfter: null,

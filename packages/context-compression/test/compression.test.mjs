@@ -606,6 +606,20 @@ test('lifecycle metadata reaches summaries and recommended wins the default slot
   assert.equal(registry.select()?.id, 'goal-failure-constraint')
 })
 
+test('multiple recommended algorithms keep lifecycle.default as the category default', () => {
+  const registry = new CompressionAlgorithmRegistry()
+  registry.register(toolOutputCompactAlgorithm)
+  registry.register(observationMaskingAlgorithm)
+  registry.register(goalFailureConstraintAlgorithm)
+  const summaries = registry.summaries()
+  assert.equal(summaries.find((algorithm) => algorithm.id === 'tool-output-compact')?.lifecycle?.stage, 'recommended')
+  assert.equal(summaries.find((algorithm) => algorithm.id === 'observation-masking')?.lifecycle?.stage, 'recommended')
+  assert.equal(summaries.find((algorithm) => algorithm.id === 'goal-failure-constraint')?.lifecycle?.default, true)
+  assert.equal(summaries.find((algorithm) => algorithm.id === 'tool-output-compact')?.lifecycle?.default, undefined)
+  assert.equal(registry.select()?.id, 'goal-failure-constraint')
+  assert.equal(registry.select('observation-masking')?.id, 'observation-masking')
+})
+
 test('engine: success, empty digest, unknown seqs and the automatic plan', async () => {
   const registry = new CompressionAlgorithmRegistry()
   registry.register(windowDigestAlgorithm)

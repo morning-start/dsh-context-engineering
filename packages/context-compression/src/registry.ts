@@ -24,11 +24,13 @@ function stageOf(algorithm: CompressionAlgorithm): AlgorithmLifecycle['stage'] {
 }
 
 /**
- * Default preference: recommended → stable → experimental → any selectable.
+ * Default preference: the recommended algorithm marked `lifecycle.default`,
+ * then any recommended, stable, experimental, and any selectable algorithm.
  * An explicitly preferred id always wins, even when it is deprecated.
  */
 function pickDefault(algorithms: readonly CompressionAlgorithm[]): CompressionAlgorithm | undefined {
-  return algorithms.find((algorithm) => stageOf(algorithm) === 'recommended')
+  return algorithms.find((algorithm) => stageOf(algorithm) === 'recommended' && algorithm.lifecycle?.default === true)
+    ?? algorithms.find((algorithm) => stageOf(algorithm) === 'recommended')
     ?? algorithms.find((algorithm) => stageOf(algorithm) === 'stable')
     ?? algorithms.find((algorithm) => stageOf(algorithm) === 'experimental')
     ?? algorithms.find((algorithm) => stageOf(algorithm) !== 'deprecated' && stageOf(algorithm) !== 'retired')

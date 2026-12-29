@@ -4,7 +4,7 @@
 - 状态：已实现并在沙盒验证
 - 触发：视觉再修后，用户问「我设计的推荐，从那个实验推荐稳定之类的那一套东西呢，怎么也没了？」。上一轮把生命周期误判为「bundle 没有这项数据」而没有接入；这一轮按 forge 的成熟度体系补回。
 - 参考：`dsh-context-forge/packages/sdk/contract/provider.mjs` 的 lifecycle 字段与校验；`dsh-context-forge/packages/sdk/contract/selection.mjs` 的 recommended → stable → experimental 默认规则；forge 选择页的生命周期徽标 / 弃用折叠组。
-- 关系：在 [0005](0005-ui-ia-role-split.md)、[0006](0006-ui-visual-finish.md) 之上新增元数据与默认选择规则；不改三处入口的职责、不改配置字段形状、不改 Provider 开关。后续 [0008](0008-auto-save-selection.md) 取消保存按钮、改为切换自动保存并把「恢复默认设置」移到页头右上；[0009](0009-card-select-detail.md) 把生命周期徽标放进卡片上半选择区并在详情页展示详细生命周期；推荐档与本文档位表不变。
+- 关系：在 [0005](0005-ui-ia-role-split.md)、[0006](0006-ui-visual-finish.md) 之上新增元数据与默认选择规则；不改三处入口的职责、不改配置字段形状、不改 Provider 开关。后续 [0008](0008-auto-save-selection.md) 取消保存按钮、改为切换自动保存并把「恢复默认设置」移到页头右上；[0009](0009-card-select-detail.md) 把生命周期徽标放进卡片上半选择区并在详情页展示详细生命周期；推荐档与本文档位表在 0079 之前保持不变，其后由 [0079](0079-multiple-recommendations-tool-tags-icon.md) 修订。
 
 ## 1. 契约
 
@@ -94,3 +94,7 @@ interface AlgorithmLifecycle {
 - 迁移阶段沿用 forge 对同名算法的判断；bundle 独有的 `window-digest` / `model-summary` / `ruled-extractor` 先定 stable。`goal-and-recent-decisions` 的 forge 替代 hierarchical-summary 尚未移植，`replacedBy` 留空并以 note 说明，不指向不存在的算法。
 - 未做生命周期变更历史/晋升流程的自动化：目前是静态元数据 + UI 呈现；算法参数详情页仍不在本轮（bundle 没有参数写接口）。
 - 旧的显式配置不被改写；用户如果此前保存过 window-digest，需要点「恢复默认设置」或手动选 GFC 才会切换到推荐默认。
+
+## 7. 后续修订（0079）
+
+[0079](0079-multiple-recommendations-tool-tags-icon.md) 把 `recommended` 从「每类默认唯一档」拆成可同时存在的推荐标签，并新增 `lifecycle.default` 承接默认选择。当前推荐档为压缩 TOC / OM / GFC / HS、召回 LCR / HR、提取 UCE / MEE；默认仍是 GFC / HR / UCE。本文档第 2 节的档位表、总数统计和「推荐档不变」等表述只适用于 0007 当时，不再作为当前目录状态；当前状态以 0079 与 README 为准。

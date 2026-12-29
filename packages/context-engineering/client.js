@@ -680,12 +680,15 @@ tags: ['综合召回', '链接传播', '可选向量'],
     function lifecycleTitle(algorithm, lang) {
       const lifecycle = lifecycleOf(algorithm)
       const parts = [lang === 'zh' ? `生命周期：${lifecycleLabel(lifecycle.stage, lang)}` : `Lifecycle: ${lifecycleLabel(lifecycle.stage, lang)}`]
+      if (lifecycle.default === true) parts.push(lang === 'zh' ? '类别默认' : 'category default')
       if (typeof lifecycle.since === 'string' && lifecycle.since !== '') parts.push((lang === 'zh' ? '自 ' : 'since ') + lifecycle.since)
       if (typeof lifecycle.note === 'string' && lifecycle.note !== '') parts.push(lifecycle.note)
       return parts.join(' · ')
     }
 
     function defaultAlgorithm(list) {
+      const marked = list.find((algorithm) => lifecycleStage(algorithm) === 'recommended' && lifecycleOf(algorithm).default === true)
+      if (marked !== undefined) return marked
       for (const stage of LIFECYCLE_ACTIVE_ORDER) {
         const found = list.find((algorithm) => lifecycleStage(algorithm) === stage)
         if (found !== undefined) return found
@@ -720,6 +723,26 @@ tags: ['综合召回', '链接传播', '可选向量'],
       serena: '语义代码工具与按项目隔离的编辑辅助工具。',
       sidegraph: '面向仓库的决策记忆与代码图谱 MCP 工具。',
       'cocoindex-code': '通过 CocoIndex Code MCP 做代码索引与搜索。',
+    }
+
+    const PROVIDER_META_ZH = {
+      'context-mode': { group: '上下文外置', tags: ['大输出', '本地检索'] },
+      codegraph: { group: '代码理解', tags: ['代码图谱', '调用路径'] },
+      context7: { group: '外部资料', tags: ['库文档', '最新版本'] },
+      deepwiki: { group: '外部资料', tags: ['GitHub 仓库', '仓库问答'] },
+      serena: { group: '代码理解', tags: ['语义代码', '项目编辑'] },
+      sidegraph: { group: '代码理解', tags: ['决策记忆', '代码图谱'] },
+      'cocoindex-code': { group: '代码理解', tags: ['代码索引', '语义搜索'] },
+    }
+
+    const PROVIDER_META_EN = {
+      'context-mode': { group: 'Context offload', tags: ['Large output', 'Local search'] },
+      codegraph: { group: 'Code understanding', tags: ['Code graph', 'Call paths'] },
+      context7: { group: 'External reference', tags: ['Library docs', 'Current versions'] },
+      deepwiki: { group: 'External reference', tags: ['GitHub repositories', 'Repository Q&A'] },
+      serena: { group: 'Code understanding', tags: ['Semantic code', 'Project editing'] },
+      sidegraph: { group: 'Code understanding', tags: ['Decision memory', 'Code graph'] },
+      'cocoindex-code': { group: 'Code understanding', tags: ['Code index', 'Semantic search'] },
     }
 
     const SETTING_ZH = {
@@ -785,12 +808,23 @@ tags: ['综合召回', '链接传播', '可选向量'],
         : (typeof entry.description === 'string' ? entry.description : '')
     }
 
-    function providerTags(entry, t) {
+    function providerTags(entry, t, lang) {
       if (!entry) return []
       const tags = []
-      if (typeof entry.scope === 'string' && entry.scope !== '') tags.push(scopeText(entry.scope, t))
-      if (entry.hasMcp === true) tags.push(t('detailMcp'))
-      if (typeof entry.skillCount === 'number' && entry.skillCount > 0) tags.push(`${entry.skillCount} ${t('detailSkills')}`)
+      const seen = new Set()
+      const add = (label, group) => {
+        if (typeof label !== 'string' || label === '' || seen.has(label)) return
+        seen.add(label)
+        tags.push({ label, group: group === true })
+      }
+      const meta = (lang === 'zh' ? PROVIDER_META_ZH : PROVIDER_META_EN)[entry.id]
+      if (meta && typeof meta.group === 'string' && meta.group !== '') {
+        add(meta.group, true)
+        for (const tag of Array.isArray(meta.tags) ? meta.tags : []) add(tag, false)
+      }
+      if (typeof entry.scope === 'string' && entry.scope !== '') add(scopeText(entry.scope, t), false)
+      if (entry.hasMcp === true) add(t('detailMcp'), false)
+      if (typeof entry.skillCount === 'number' && entry.skillCount > 0) add(`${entry.skillCount} ${t('detailSkills')}`, false)
       return tags
     }
 
@@ -840,6 +874,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
 .cs-lifecycle-retired { color: #777; border-color: rgba(127,127,127,.4); background: rgba(127,127,127,.1); }
 .cs-tags { display: flex; flex-wrap: wrap; gap: 5px; }
 .cs-tag { display: inline-block; font-size: 11px; line-height: 1.5; padding: 1px 8px; border-radius: 999px; border: 1px solid rgba(127,127,127,.35); opacity: .88; white-space: nowrap; }
+.cs-tag-group { font-weight: 600; opacity: 1; color: #3f7fe8; border-color: rgba(76,139,245,.4); background: rgba(76,139,245,.07); }
 .cs-algo-desc { font-size: 12px; line-height: 1.62; color: var(--dsw-alias-label-secondary, #777); flex: 1 1 auto; }
 .cs-lifecycle-note { font-size: 11px; line-height: 1.5; color: var(--dsw-alias-label-secondary, #777); border-left: 2px solid rgba(160, 90, 58, .35); padding-left: 6px; }
 .cs-legacy { margin-top: 2px; padding-top: 8px; border-top: 1px dashed rgba(127,127,127,.24); }
@@ -2179,14 +2214,15 @@ tags: ['综合召回', '链接传播', '可选向量'],
       return h('svg', {
         width: dimension,
         height: dimension,
-        viewBox: '0 0 16 16',
-        fill: 'currentColor',
+        viewBox: '0 0 48 48',
         'aria-hidden': 'true',
+        focusable: 'false',
       },
-        h('rect', { x: 2, y: 2, width: 5, height: 5, rx: 1 }),
-        h('rect', { x: 9, y: 2, width: 5, height: 5, rx: 1 }),
-        h('rect', { x: 2, y: 9, width: 5, height: 5, rx: 1 }),
-        h('rect', { x: 9, y: 9, width: 5, height: 5, rx: 1 }),
+        h('rect', { width: 48, height: 48, rx: 12, fill: '#0f172a' }),
+        h('rect', { x: 9, y: 10, width: 26, height: 7, rx: 3.5, fill: '#60a5fa' }),
+        h('rect', { x: 9, y: 20, width: 19, height: 7, rx: 3.5, fill: '#38bdf8' }),
+        h('rect', { x: 9, y: 30, width: 12, height: 7, rx: 3.5, fill: '#22d3ee' }),
+        h('path', { d: 'M34 22l5 4-5 4', fill: 'none', stroke: '#e2e8f0', strokeWidth: 2.4, strokeLinecap: 'round', strokeLinejoin: 'round' }),
       )
     }
 
@@ -2383,7 +2419,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
       const canToggle = entry.canToggle !== false
       const title = typeof entry.title === 'string' && entry.title !== '' ? entry.title : entry.id
       const description = providerDescription(entry, lang)
-      const tags = providerTags(entry, t)
+      const tags = providerTags(entry, t, lang)
       const [pending, setPending] = useState(null)
       useEffect(() => {
         if (busy !== true) setPending(null)
@@ -2422,7 +2458,13 @@ tags: ['综合召回', '链接传播', '可选向量'],
             h('span', { className: 'cs-algo-id' }, entry.id),
           ),
           tags.length > 0
-            ? h('span', { className: 'cs-tags' }, tags.map((tag) => h('span', { key: tag, className: 'cs-tag' }, tag)))
+            ? h('span', { className: 'cs-tags', 'data-engineering-provider-tags': entry.id },
+                tags.map((tag) => h('span', {
+                  key: tag.label,
+                  className: 'cs-tag' + (tag.group ? ' cs-tag-group' : ''),
+                  'data-engineering-provider-group': tag.group ? 'true' : undefined,
+                }, tag.label)),
+              )
             : null,
         ),
         h('div', {
@@ -2758,7 +2800,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
       const canToggle = entry.canToggle !== false
       const title = typeof entry.title === 'string' && entry.title !== '' ? entry.title : entry.id
       const description = providerDescription(entry, lang)
-      const tags = providerTags(entry, t)
+      const tags = providerTags(entry, t, lang)
       const failed = enabled && (entry.state === 'failed' || (typeof entry.lastError === 'string' && entry.lastError !== ''))
       const dotClass = 'cs-state-dot' + (failed ? ' cs-state-dot-error' : enabled ? ' cs-state-dot-on' : '')
       const stateText = busyKey !== null ? t('saving') : enabled ? providerStateText(entry.state, t) : t('disabled')
@@ -2874,7 +2916,13 @@ tags: ['综合召回', '链接传播', '可选向量'],
               h('span', { className: 'cs-algo-id' }, entry.id),
             ),
             tags.length > 0
-              ? h('div', { className: 'cs-tags' }, tags.map((tag) => h('span', { key: tag, className: 'cs-tag' }, tag)))
+              ? h('div', { className: 'cs-tags', 'data-engineering-provider-tags': entry.id },
+                  tags.map((tag) => h('span', {
+                    key: tag.label,
+                    className: 'cs-tag' + (tag.group ? ' cs-tag-group' : ''),
+                    'data-engineering-provider-group': tag.group ? 'true' : undefined,
+                  }, tag.label)),
+                )
               : null,
           ),
           description !== '' ? h('p', { className: 'cs-detail-desc' }, description) : null,
@@ -3452,6 +3500,13 @@ tags: ['综合召回', '链接传播', '可选向量'],
         label: () => t('title'),
         locale: NS,
       }, EngineeringSettings))
+      ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+        name: 'settings.section.icon',
+        id: 'context-engineering',
+        order: 40,
+        label: () => t('title'),
+        locale: NS,
+      }, EngineeringPanelIcon))
       ctx.slots.inject('main', () => ctx.slots.register({
         name: 'main',
         key: 'context-engineering',

@@ -129,7 +129,7 @@ export const lexicalRecaller: MemoryRecaller = defineMemoryRecaller({
   title: 'Lexical recall',
   description: 'Scores active claims by word/CJK-bigram overlap with the query. Deterministic and offline.',
   lifecycle: {
-    stage: 'stable',
+    stage: 'recommended',
     since: '0.1.0',
     replacedBy: null,
     removeAfter: null,
@@ -473,6 +473,7 @@ export const hybridRecaller: MemoryRecaller = defineMemoryRecaller({
   lifecycle: {
     stage: 'recommended',
     since: '0.1.0',
+    default: true,
     replacedBy: null,
     removeAfter: null,
     note: '日常默认：综合词面、证据、新近、实体、重要度与链接传播；宿主提供 embedding/rerank 端口时可选叠加，否则确定性运行。',
@@ -1000,6 +1001,7 @@ export const userConstraintExtractor: MemoryExtractor = defineMemoryExtractor({
   lifecycle: {
     stage: 'recommended',
     since: '0.1.0',
+    default: true,
     replacedBy: null,
     removeAfter: null,
     note: '默认提取：零模型抽取用户的硬约束与软约束。',
@@ -1096,7 +1098,7 @@ export const modelEvidenceExtractor: MemoryExtractor = defineMemoryExtractor({
   title: 'Model evidence extraction',
   description: 'Asks the host model for grounded fact/rule/preference/antipattern/pattern claims and rejects quotes not present in the cited message.',
   lifecycle: {
-    stage: 'stable',
+    stage: 'recommended',
     since: '0.1.0',
     replacedBy: null,
     removeAfter: null,
