@@ -15,12 +15,30 @@ const packageDir = join(dirname(fileURLToPath(import.meta.url)), '..')
 
 function createHost() {
   const services = new Map()
-  const listeners = new Map()
+  const listenerLists = new Map()
+  const listeners = {
+    get(event) {
+      const registered = listenerLists.get(event) ?? []
+      if (registered.length === 0) return undefined
+      if (event !== 'agent/pre-step') return registered.at(-1)
+      return (payload, next) => {
+        const dispatch = (index) => {
+          if (index >= registered.length) return next()
+          return registered[index](payload, () => dispatch(index + 1))
+        }
+        return dispatch(0)
+      }
+    },
+  }
   return {
     ctx: {
       get: (name) => services.get(name),
       provide: (name, value) => services.set(name, value),
-      on: (event, listener) => listeners.set(event, listener),
+      on: (event, listener) => {
+        const registered = listenerLists.get(event) ?? []
+        registered.push(listener)
+        listenerLists.set(event, registered)
+      },
     },
     services,
     listeners,
