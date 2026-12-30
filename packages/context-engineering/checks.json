@@ -7,7 +7,8 @@
       "id": "docs:links",
       "type": "doc-links",
       "exclude": [
-        "\\.dsh-memory/"
+        "\\.dsh-memory/",
+        "^\\.\\./\\.\\./\\.\\./\\.\\./"
       ]
     },
     {

@@ -90,6 +90,13 @@ export interface ProviderManifest {
   readonly mcp?: ProviderMcpDeclaration
   /** Skill names (or skill directories) this provider contributes. */
   readonly skills?: readonly string[]
+  /** Optional prefix prepended to each file skill's frontmatter name. */
+  readonly skillPrefix?: string
+  /**
+   * Optional runtime note prepended to each file skill's body. Supports the
+   * same `{{server}}` placeholder as the skill body.
+   */
+  readonly skillNote?: string
   /** Optional interpreter/package launcher descriptor (node or python). */
   readonly direct?: ProviderDirectSpec
   /** Tool names hidden while this provider is active. */
@@ -210,6 +217,12 @@ export function validateProviderManifest(input: unknown): ValidationResult {
   if (skills !== undefined) {
     if (!Array.isArray(skills) || skills.some((skill) => typeof skill !== 'string' || skill.trim() === '')) bad('skills', 'skills must be an array of non-empty strings when present')
     else skillCount = skills.length
+  }
+  if (x['skillPrefix'] !== undefined && (typeof x['skillPrefix'] !== 'string' || x['skillPrefix'].trim() === '' || /\s/.test(x['skillPrefix']))) {
+    bad('skillPrefix', 'skillPrefix must be a non-empty string without whitespace when present')
+  }
+  if (x['skillNote'] !== undefined && typeof x['skillNote'] !== 'string') {
+    bad('skillNote', 'skillNote must be a string when present')
   }
   if (manifestScope === 'skills') {
     if (skillCount === 0) bad('skills', 'scope=skills needs at least one skill')

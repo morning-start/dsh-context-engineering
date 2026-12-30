@@ -38,6 +38,25 @@ test('invalid combinations are rejected with paths', () => {
   assert.equal(stdioNoCommand.errors[0]?.path, 'mcp.command')
 })
 
+test('manifest accepts skill prefix and runtime note fields and rejects malformed values', () => {
+  const manifest = defineProviderManifest({
+    ...stdio,
+    skills: ['usage'],
+    skillPrefix: 'codegraph-',
+    skillNote: 'Use `mcp__{{server}}__load_tools` before loading tools.',
+  })
+  assert.equal(manifest.skillPrefix, 'codegraph-')
+  assert.match(manifest.skillNote, /\{\{server\}\}/)
+
+  const whitespace = validateProviderManifest({ ...stdio, skills: ['usage'], skillPrefix: 'code graph-' })
+  assert.equal(whitespace.ok, false)
+  assert.ok(whitespace.errors.some((error) => error.path === 'skillPrefix'))
+
+  const note = validateProviderManifest({ ...stdio, skills: ['usage'], skillNote: 1 })
+  assert.equal(note.ok, false)
+  assert.ok(note.errors.some((error) => error.path === 'skillNote'))
+})
+
 test('pack helpers and ContractError', () => {
   assert.equal(validateProviderPack({ manifest: stdio }).ok, true)
   assert.equal(validateProviderPack({}).errors[0]?.path, 'manifest')

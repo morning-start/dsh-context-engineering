@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -33,6 +33,8 @@ test('plugin row provides contextProvider service', () => {
 test('built-in provider catalog is valid and exposes expected ids', () => {
   assert.ok(BUILTIN_PROVIDER_IDS.includes('codegraph'))
   assert.ok(BUILTIN_PROVIDER_IDS.includes('context-mode'))
+  assert.ok(BUILTIN_PROVIDER_IDS.includes('context-engineering'))
+  assert.equal(BUILTIN_PROVIDER_IDS.length, 8)
   assert.equal(BUILTIN_PROVIDER_PACKS.length, BUILTIN_PROVIDER_IDS.length)
   const contextMode = BUILTIN_PROVIDER_PACKS.find((entry) => entry.manifest.id === 'context-mode')
   const distribution = contextModeDistribution(process.platform, process.arch, 'context-mode')
@@ -65,8 +67,61 @@ test('built-in provider catalog is valid and exposes expected ids', () => {
   for (const entry of BUILTIN_PROVIDER_PACKS) {
     assert.ok(entry.manifest.id.length > 0)
     assert.ok(entry.manifest.title.length > 0)
-    assert.ok(entry.manifest.mcp !== undefined || entry.directTools !== undefined)
+    assert.ok(entry.manifest.mcp !== undefined || entry.directTools !== undefined || (entry.manifest.skills?.length ?? 0) > 0)
   }
+})
+
+test('built-in provider skills are bundled, parsed, prefixed, and rendered for their server name', async () => {
+  assert.equal(BUILTIN_PROVIDER_PACKS.reduce((total, entry) => total + (entry.manifest.skills?.length ?? 0), 0), 21)
+  const workflow = BUILTIN_PROVIDER_PACKS.find((entry) => entry.manifest.id === 'context-engineering')
+  assert.equal(workflow.manifest.scope, 'skills')
+  assert.equal(workflow.manifest.mcp, undefined)
+  assert.equal(workflow.manifest.skills.length, 1)
+
+  for (const entry of BUILTIN_PROVIDER_PACKS) {
+    for (const skillPath of entry.manifest.skills ?? []) {
+      assert.equal(existsSync(join(skillPath, 'SKILL.md')), true, `${entry.manifest.id}: missing ${skillPath}`)
+      assert.doesNotMatch(skillPath, /dsh-context-lighten/i)
+      const source = readFileSync(join(skillPath, 'SKILL.md'), 'utf8')
+      assert.match(source, /^---\r?\n[\s\S]*\r?\n---/)
+    }
+  }
+
+  const registered = []
+  const skills = {
+    register(skill) {
+      registered.push(skill)
+      return () => {}
+    },
+    list: async () => [],
+  }
+  const names = []
+  for (const entry of BUILTIN_PROVIDER_PACKS) {
+    const ownNames = await registerDeclaredSkills(entry, skills, [], false)
+    assert.equal(ownNames.length, entry.manifest.skills?.length ?? 0)
+    names.push(...ownNames)
+  }
+  assert.equal(registered.length, 21)
+  assert.equal(new Set(names).size, 21)
+  assert.equal(registered.filter((skill) => skill.name.startsWith('sidegraph-')).length, 14)
+  assert.ok(registered.some((skill) => skill.name === 'context-engineering'))
+  assert.ok(registered.some((skill) => skill.name === 'context7-usage'))
+
+  const cocoindex = registered.find((skill) => skill.name === 'cocoindex-code-usage')
+  assert.match(cocoindex.content, /^\*\*DSH runtime note\.\*\*/)
+  assert.match(cocoindex.content, /mcp__cocoindex-code__load_tools/)
+  assert.match(cocoindex.content, /mcp__cocoindex-code__search/)
+  assert.doesNotMatch(cocoindex.content, /Context Enhance/)
+  for (const skill of registered) {
+    assert.doesNotMatch(skill.content, /\{\{(?:server|tool:[A-Za-z0-9_.-]+)\}\}/, skill.name)
+  }
+
+  const context7 = BUILTIN_PROVIDER_PACKS.find((entry) => entry.manifest.id === 'context7')
+  const named = []
+  await registerDeclaredSkills(context7, { register: (skill) => { named.push(skill); return () => {} } }, [], false, 'context7-abc123')
+  assert.equal(named[0].name, 'context7-usage')
+  assert.match(named[0].content, /mcp__context7-abc123__resolve-library-id/)
+  assert.doesNotMatch(named[0].content, /\{\{server\}\}/)
 })
 
 test('direct runtime validates/normalizes, resolves node entry, probes and overrides driver MCP launch', async () => {

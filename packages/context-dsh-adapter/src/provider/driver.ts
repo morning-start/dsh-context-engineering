@@ -177,6 +177,22 @@ interface SkillNameTarget {
   readonly name: string
 }
 
+const SKILL_TOOL_PLACEHOLDER = /\{\{tool:([A-Za-z0-9_.-]+)\}\}/g
+
+export interface SkillRegistrationOptions {
+  readonly namePrefix?: string
+  readonly skillNote?: string
+  readonly serverName?: string
+}
+
+function renderSkillContent(body: string, serverName: string, skillNote?: string): string {
+  const rendered = body
+    .replaceAll('{{server}}', serverName)
+    .replace(SKILL_TOOL_PLACEHOLDER, (_match, rawToolName: string) => `mcp__${serverName}__${rawToolName}`)
+  if (skillNote === undefined || skillNote.trim() === '') return rendered
+  return `${skillNote.replaceAll('{{server}}', serverName)}\n\n${rendered}`
+}
+
 function resolveSkillTarget(entry: string, cwd: string): SkillFileTarget | SkillNameTarget {
   const candidate = isAbsolute(entry) ? entry : resolve(cwd, entry)
   if (existsSync(candidate)) {
@@ -195,22 +211,27 @@ function resolveSkillTarget(entry: string, cwd: string): SkillFileTarget | Skill
   return { kind: 'name', name: entry }
 }
 
-export function skillRegistrationFromFile(target: SkillFileTarget, providerId: string): SkillRegistrationLike {
+export function skillRegistrationFromFile(
+  target: SkillFileTarget,
+  providerId: string,
+  options: SkillRegistrationOptions = {},
+): SkillRegistrationLike {
   const source = readFileSync(target.file, 'utf8')
   const { fields, body } = parseSkillMarkdown(source)
   const defaultName = basename(target.file).toLowerCase() === 'skill.md'
     ? basename(target.directory)
     : basename(target.file, extname(target.file))
-  const name = (fields['name'] ?? defaultName).trim()
+  const name = `${options.namePrefix ?? ''}${(fields['name'] ?? defaultName).trim()}`
   const description = (fields['description'] ?? '').trim()
   if (name === '') throw new Error(`skill file has no name: ${target.file}`)
   if (description === '') throw new Error(`skill "${name}" requires a description in frontmatter`)
   if (body === '') throw new Error(`skill "${name}" has empty content`)
   const whenToUse = (fields['when_to_use'] ?? fields['whenToUse'] ?? '').trim()
+  const serverName = options.serverName ?? providerId
   return {
     name,
     description,
-    content: body,
+    content: renderSkillContent(body, serverName, options.skillNote),
     source: 'custom',
     path: target.file,
     ...(whenToUse !== '' ? { whenToUse } : {}),
@@ -235,12 +256,18 @@ export async function registerDeclaredSkills(
   skills: SkillsServiceLike,
   disposers: (() => void)[],
   debug: boolean,
+  serverName?: string,
 ): Promise<readonly string[]> {
   const entries = pack.manifest.skills ?? []
   const names: string[] = []
   const registered = new Set<string>()
   let existingNames: Set<string> | undefined
   const cwd = process.cwd()
+  const registrationOptions: SkillRegistrationOptions = {
+    ...(pack.manifest.skillPrefix === undefined ? {} : { namePrefix: pack.manifest.skillPrefix }),
+    ...(pack.manifest.skillNote === undefined ? {} : { skillNote: pack.manifest.skillNote }),
+    ...(serverName === undefined ? {} : { serverName }),
+  }
   for (const raw of entries) {
     const entry = raw.trim()
     if (entry === '') continue
@@ -255,7 +282,7 @@ export async function registerDeclaredSkills(
       if (debug) console.error(`[dsh-context-provider] skill ${target.name} already available`)
       continue
     }
-    const registration = skillRegistrationFromFile(target, pack.manifest.id)
+    const registration = skillRegistrationFromFile(target, pack.manifest.id, registrationOptions)
     if (registered.has(registration.name)) throw new Error(`duplicate skill name "${registration.name}" in provider ${pack.manifest.id}`)
     if (typeof skills.register !== 'function') throw new Error('skills service cannot register skills')
     let dispose: () => void
@@ -355,7 +382,7 @@ export function createProviderDriver(options: ProviderDriverOptions): ProviderDr
           return { ok: false, reason: 'skills-service-unavailable', message: 'the host does not expose the skills registry' }
         }
         try {
-          skillNames = await registerDeclaredSkills(pack, skills, disposers, options.debug === true)
+          skillNames = await registerDeclaredSkills(pack, skills, disposers, options.debug === true, context.serverName)
         } catch (error) {
           disposeAll(disposers)
           return { ok: false, reason: 'skill-register-failed', message: errorMessage(error) }

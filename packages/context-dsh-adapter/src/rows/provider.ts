@@ -20,6 +20,7 @@ import {
   createProviderBootstrap,
   createProviderService,
   defineProviderPack,
+  normalizeProjectRoot,
   readProviderServiceConfig,
   resolveBootstrapRoot,
   type ProviderManifest,
@@ -349,7 +350,18 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
                   }
                   const disposers: (() => void)[] = []
                   try {
-                    await registerDeclaredSkills(pack, scopedSkills as Parameters<typeof registerDeclaredSkills>[1], disposers, debug)
+                    const running = service.lifecycle.snapshot().find((instance) => instance.id === pack.manifest.id
+                      && instance.state === 'ready'
+                      && (pack.manifest.scope !== 'project'
+                        || (providerRoot !== undefined && instance.projectRoot !== undefined
+                          && normalizeProjectRoot(instance.projectRoot) === normalizeProjectRoot(providerRoot))))
+                    await registerDeclaredSkills(
+                      pack,
+                      scopedSkills as Parameters<typeof registerDeclaredSkills>[1],
+                      disposers,
+                      debug,
+                      running?.serverName ?? pack.manifest.id,
+                    )
                     agentBinding.scopedSkills.set(pack.manifest.id, { root: providerRoot, disposers })
                   } catch (error) {
                     for (let index = disposers.length - 1; index >= 0; index -= 1) {

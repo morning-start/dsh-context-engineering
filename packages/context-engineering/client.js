@@ -737,6 +737,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
       serena: '语义代码工具与按项目隔离的编辑辅助工具。',
       sidegraph: '面向仓库的决策记忆与代码图谱 MCP 工具。',
       'cocoindex-code': '通过 CocoIndex Code MCP 做代码索引与搜索。',
+      'context-engineering': '纯技能 Provider：选择高信号上下文、分层管理项目规则并保持工作状态新鲜。',
     }
 
     const PROVIDER_META_ZH = {
@@ -747,6 +748,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
       serena: { group: '代码理解', tags: ['语义代码', '项目编辑'] },
       sidegraph: { group: '代码理解', tags: ['决策记忆', '代码图谱'] },
       'cocoindex-code': { group: '代码理解', tags: ['代码索引', '语义搜索'] },
+      'context-engineering': { group: '工作流', tags: ['上下文选择', '项目规则'] },
     }
 
     const PROVIDER_META_EN = {
@@ -757,6 +759,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
       serena: { group: 'Code understanding', tags: ['Semantic code', 'Project editing'] },
       sidegraph: { group: 'Code understanding', tags: ['Decision memory', 'Code graph'] },
       'cocoindex-code': { group: 'Code understanding', tags: ['Code index', 'Semantic search'] },
+      'context-engineering': { group: 'Workflow', tags: ['Context selection', 'Project rules'] },
     }
 
     const SETTING_ZH = {

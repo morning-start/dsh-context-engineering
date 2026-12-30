@@ -2,6 +2,7 @@
   "name": "@morning-start/dsh-context-engineering",
   "version": "0.1.0",
   "type": "module",
+  "license": "MIT",
   "description": "Context enhancement, compression and memory for DeepSeek Harness: one bundle with independently toggleable internal plugins.",
   "repository": {
     "type": "git",
@@ -53,11 +54,14 @@
   "files": [
     "dist",
     "src",
+    "providers",
     "client.js",
     "tsconfig.json",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
     "README.md"
   ],
   "scripts": {
