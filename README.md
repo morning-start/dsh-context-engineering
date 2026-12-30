@@ -4,7 +4,7 @@ DeepSeek Harness（DSH）的上下文工程框架。对外只有一个安装入�
 
 - 仓库：<https://github.com/morning-start/dsh-context-engineering>
 - 当前版本：`0.1.0`
-- DSH 要求：`^0.3.0-rc.3`（已在 `0.3.0-rc.5` 上验证）
+- DSH 要求：`>=0.3.0-rc.3 <1.0.0`（已在 `0.4.0-rc.2` 上验证，兼容策略见 [0081](docs/design/0081-dsh-compatibility-range.md)）
 - 中文名：**上下文工程**
 
 本仓库是旧 `dsh-context-suite` 的更名，也是早期 `dsh-context-forge`（压缩与记忆）和 `dsh-context-enhance`（Provider 与工具输出）两条线的统一继任者。旧名称不再作为入口，旧 `context-forge` / `context-enhance` 插件会被 bundle 识别为冲突插件；迁移细节见 [0075](docs/design/0075-rename-to-dsh-context-engineering.md)。
@@ -14,7 +14,7 @@ DeepSeek Harness（DSH）的上下文工程框架。对外只有一个安装入�
 | 项 | 状态 |
 | --- | --- |
 | 功能与迁移验收 | `migration-closure` 的七条验收要求通过；20/20 个必需场景、12 个迁移项有实现/验收状态；**整体迁移仍为 `partial`**，见 [迁移验收](docs/verification/migration-closure.md) |
-| 基线测试（2026-12-29） | `pnpm test`：251 pass / 0 fail；`pnpm typecheck` 通过；`dsh_plugin_check`：0 fail / 2 既有 warning / 20 pass；`dsh_project_check`：11 pass |
+| 基线测试（2026-12-30） | `pnpm test`：260 pass / 0 fail；`pnpm typecheck` 通过；`dsh_plugin_check`：0 fail / 2 既有 warning / 20 pass；`dsh_project_check`：12 pass（含 DSH 版本范围校验） |
 | 安装 | npm 已发布初版 `0.1.0`，可在 DSH 中按包名安装；本地目录安装仍可用 |
 | 仍待完成 | 完整请求预算（M3-REQUEST）、手动记忆写入纳入 writer（M4-WRITER）、M5 新运行面/后端、M6 稳定前缀/评测/反馈（价格/成本另列后续，当前只做 token） |
 
@@ -32,7 +32,7 @@ DeepSeek Harness（DSH）的上下文工程框架。对外只有一个安装入�
 ### 压缩
 
 - 13 个内置压缩算法：`window-digest`、`user-constraint-first`、`failure-first-extractive`、`tool-output-compact`、`observation-masking`、`goal-and-recent-decisions`、`goal-failure-constraint`（默认 GFC）、`model-summary`、`structured-handoff`（已弃用，替代为 `hierarchical-summary`）、`recoverable-cascade`、`self-governing-context`、`self-governing-context-model`、`hierarchical-summary`。
-- 自动压缩在 `agent/pre-step` 按 usage 压力、触发比例、冷却和净省门槛执行 surface 原位替换；区间保留 system/developer 头和按窗口比例计算的 token 尾部，允许在一个长用户轮内压缩较早消息。发起该步的 agent scope 提供宿主 compaction 时，压力达到 `yieldRatio` 交给原生 compaction，并在新 native checkpoint 后清空旧的 HS 摘要树；默认 DSH Web 组合禁用 `compaction-basic`，因此那里只走 token 尾部压缩、不带宿主交接兜底。`context_compress_now` 可手动触发。
+- 自动压缩在 `agent/pre-step` 按 usage 压力、触发比例、冷却和净省门槛执行 surface 原位替换；区间保留 system/developer 头和按窗口比例计算的 token 尾部，允许在一个长用户轮内压缩较早消息。发起该步的 agent scope 提供宿主 compaction 时，压力达到 `yieldRatio` 交给原生 compaction，并在新 native checkpoint 后清空旧的 HS 摘要树；默认 DSH Web 组合禁用 `compaction-basic`，因此那里只走 token 尾部压缩、不带宿主交接兜底。增长闸、硬顶、最小步数、每算法 `autoTrigger` 与自动状态已作为 opt-in 能力提供，默认不启用；`context_compress_now` 可手动触发。
 - `recoverable-cascade` 等算法把原文写入 bookmark；`context_restore` 按 seq 或 bookmark id 取回原文，兼容 bookmark store 和共享 Store 两条路径。
 - 分层摘要维护 per-session 摘要树；摘要生成通过 core 的 `compression:digest` 策略执行，模型不可用时回退到确定性结果。
 
@@ -120,13 +120,13 @@ Provider 卡片显示分组与侧重点标签；设置导航与左侧边栏共�
 
 ### 2. 在设置页调参数
 
-进入 **设置 →「上下文工程」**。大多数参数都在这里：自动压缩的触发/目标（目标只是算法提示）、最近上下文保留比例、宿主压缩交接阈值和冷却、记忆 scope/条数/预算、工具输出截断模式、Context Mode 阈值、Provider 空闲回收，以及 embedding/rerank HTTP adapter 的 URL、模型、`apiKeyEnv` 和连接测试。
+进入 **设置 →「上下文工程」**。大多数参数都在这里：自动压缩的触发/目标（目标只是算法提示）、最近上下文保留比例、宿主压缩交接阈值和冷却、opt-in 的增长闸/硬顶/最小步数、记忆 scope/条数/预算、工具输出截断模式、Context Mode 阈值、Provider 空闲回收，以及 embedding/rerank HTTP adapter 的 URL、模型、`apiKeyEnv` 和连接测试。
 
 HTTP adapter 也支持环境变量，例如 `DSH_CONTEXT_EMBEDDING_URL`、`DSH_CONTEXT_EMBEDDING_MODEL`、`DSH_CONTEXT_EMBEDDING_API_KEY`，以及对应的 `DSH_CONTEXT_RERANK_*`；API key 不应写进仓库。
 
 ### 3. 在会话里观察
 
-打开会话顶部的 `Context` tab。可以看到本会话的注入预算、压缩运行、claim 数量与最近召回/提取、Provider 归属、工具输出统计和最近策略 trace。空会话不会显示这个 tab。
+打开会话顶部的 `Context` tab。可以看到本会话的注入预算、压缩运行、自动状态计数、claim 数量与最近召回/提取、Provider 归属、工具输出统计和最近策略 trace。空会话不会显示这个 tab。
 
 ### 4. 模型可调用的工具
 
@@ -211,7 +211,7 @@ pnpm typecheck
 pnpm check
 ```
 
-当前基线：**251 tests pass / 0 fail**。
+当前基线：**260 tests pass / 0 fail**。
 
 bundle 级检查（DSH agent 环境）：
 

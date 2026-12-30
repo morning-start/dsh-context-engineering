@@ -9,6 +9,7 @@
  */
 export * from './registry.js'
 export * from './policy.js'
+export * from './auto-state.js'
 export * from './algorithms.js'
 export * from './bookmarks.js'
 export * from './engine.js'

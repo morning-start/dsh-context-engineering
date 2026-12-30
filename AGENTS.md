@@ -12,6 +12,7 @@
 - 单包发布与模块子路径：[0076-single-package-bundle.md](docs/design/0076-single-package-bundle.md)；内部包只用于开发/构建，不可再拆成多个发布包。
 - 三层边界：[0077-three-layer-boundary.md](docs/design/0077-three-layer-boundary.md)；核心层不依赖 DSH，DSH 适配层持有 plugin context/事件/工具，插件层负责本项目的 bundle/UI。
 - 自动压缩尾部和宿主交接：[0078-auto-compression-long-session.md](docs/design/0078-auto-compression-long-session.md)；token 尾部、策略水位、DSH native checkpoint 与 HS 摘要树 epoch。
+- 自动压缩策略能力：[0080-auto-compression-policy-capabilities.md](docs/design/0080-auto-compression-policy-capabilities.md)；增长闸、硬顶、最小步数、每算法 `autoTrigger` 与按会话持久化自动状态，默认 opt-in。
 - 推荐多条、工具标签与统一图标：[0079-multiple-recommendations-tool-tags-icon.md](docs/design/0079-multiple-recommendations-tool-tags-icon.md)。
 - SDK 与依赖规则：[0003-sdk-boundaries.md](docs/design/0003-sdk-boundaries.md)。
 - 改 UI、API 或安装流程时，再看 [bundle README](packages/context-engineering/README.md) 和对应 `docs/design/` 记录。
@@ -72,7 +73,7 @@
 ```powershell
 pnpm install
 pnpm build
-pnpm test          # 构建 + 各包 node --test；当前基线 251 pass
+pnpm test          # 构建 + 各包 node --test；当前基线 260 pass
 pnpm typecheck
 pnpm check
 ```
@@ -92,7 +93,7 @@ dsh_project_check packages/context-engineering
 
 ## 当前范围提醒
 
-- 自动压缩的自动区间按 `policy.retainRatio` 保护 token 尾部；`keepRecentTurns` / `tailProtectMessages` 已弃用、仅为旧配置解析兼容。压力达到 `policy.yieldRatio` 且发起本次 pre-step 的 agent scope 提供 `compaction.compactIfNeeded` 时让给原生 compaction；新 `compact-checkpoint` 会清空 HS 摘要树。默认 DSH Web 组合以 `disabled: true` 禁用 `compaction-basic`，该组合下 `hostCompaction=false`、让路不触发，长期旧摘要栈限制仍在；只有启用原生 compaction 的 profile（如 headless）才走已验证的交接路径。旧 forge 的完整自动策略（增长闸、硬顶、最小步数、每算法 autoTrigger、自动状态）仍未移植。
+- 自动压缩的自动区间按 `policy.retainRatio` 保护 token 尾部；`keepRecentTurns` / `tailProtectMessages` 已弃用、仅为旧配置解析兼容。压力达到 `policy.yieldRatio` 且发起本次 pre-step 的 agent scope 提供 `compaction.compactIfNeeded` 时让给原生 compaction；新 `compact-checkpoint` 会清空 HS 摘要树。默认 DSH Web 组合以 `disabled: true` 禁用 `compaction-basic`，该组合下 `hostCompaction=false`、让路不触发，长期旧摘要栈限制仍在；只有启用原生 compaction 的 profile（如 headless）才走已验证的交接路径。增长闸、硬顶、最小步数、每算法 `autoTrigger` 与按会话持久化的自动状态已按 0080 作为 opt-in 能力迁入（默认 `growthFloorTokens=0`、`minStepsBetween=0`，不改变 0.1.0 的默认节奏）；旧 forge 的模型算法准入、超时、drop/retain 上限、三档预设与旧默认值仍未启用。
 - M3-REQUEST（完整请求预算）、M4-WRITER 的手动 `remember` / `memory_mark` 语义、M5 新运行面/后端、M6 稳定前缀/评测/反馈仍未完成；M2-PUBLISH 的初版 `0.1.0` 已发布，Trusted Publisher 已配置，后续 CI tag 发布尚未实跑。价格/货币成本另列后续实现，当前只做 token。需要独立规格，不要从“已有实现”推断它们已经可做。
 - Provider direct tools、真实 Agent scope restrict / scoped skills、direct runtime 在线重启等仍有 E2E 缺口；涉及这些路径时先明确未验证项。
 - 数据目录迁移和后续 npm 版本发布仍要用户明确决策后再动；初版 `0.1.0` 与 Trusted Publisher 已完成，单包打包方式已按 0076 决定，不要再拆出新的发布包。

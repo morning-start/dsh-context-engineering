@@ -1,4 +1,5 @@
-import type { UsageSnapshot } from '@morning-start/dsh-context-compression-sdk'
+import type { CompressionAutoTrigger, UsageSnapshot } from '@morning-start/dsh-context-compression-sdk'
+import type { CompressionAutoState } from './auto-state.js'
 
 export interface CompressionPolicy {
   readonly enabled: boolean
@@ -12,6 +13,14 @@ export interface CompressionPolicy {
   readonly retainRatio: number
   /** Pressure at which the automatic path yields to host compaction. */
   readonly yieldRatio: number
+  /** Opt-in hard ceiling: bypass the growth floor once pressure reaches it. */
+  readonly ceilingRatio: number
+  /** Absolute growth floor in tokens; 0 disables the growth gate. */
+  readonly growthFloorTokens: number
+  /** Window-scaled growth floor; 0 disables scaling. */
+  readonly growthFloorRatio: number
+  /** Minimum pre-steps between automatic attempts; 0 disables the step gate. */
+  readonly minStepsBetween: number
 }
 
 export const DEFAULT_COMPRESSION_POLICY: CompressionPolicy = Object.freeze({
@@ -21,6 +30,10 @@ export const DEFAULT_COMPRESSION_POLICY: CompressionPolicy = Object.freeze({
   targetRatio: 0.3,
   retainRatio: 0.16,
   yieldRatio: 0.8,
+  ceilingRatio: 0.5,
+  growthFloorTokens: 0,
+  growthFloorRatio: 0.05,
+  minStepsBetween: 0,
 })
 
 function ratioOr(value: unknown, fallback: number): number {
@@ -33,6 +46,14 @@ function triggerRatioOr(value: unknown, fallback: number): number {
 
 function nonNegativeOr(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : fallback
+}
+
+function fractionOr(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1 ? value : fallback
+}
+
+function nonNegativeIntegerOr(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : fallback
 }
 
 function asObject(value: unknown): Record<string, unknown> {
@@ -66,6 +87,10 @@ export function readCompressionPolicy(input: unknown): CompressionPolicy {
     targetRatio,
     retainRatio,
     yieldRatio,
+    ceilingRatio: ratioOr(raw['ceilingRatio'], DEFAULT_COMPRESSION_POLICY.ceilingRatio),
+    growthFloorTokens: nonNegativeIntegerOr(raw['growthFloorTokens'], DEFAULT_COMPRESSION_POLICY.growthFloorTokens),
+    growthFloorRatio: fractionOr(raw['growthFloorRatio'], DEFAULT_COMPRESSION_POLICY.growthFloorRatio),
+    minStepsBetween: nonNegativeIntegerOr(raw['minStepsBetween'], DEFAULT_COMPRESSION_POLICY.minStepsBetween),
   }
   return policy
 }
@@ -98,6 +123,22 @@ export function validateCompressionPolicyInput(input: unknown): readonly Compres
       issues.push({ path: key, message: `${key} must be a number in (0,1]` })
     }
   }
+  const ceiling = raw['ceilingRatio']
+  if (ceiling !== undefined && !(typeof ceiling === 'number' && Number.isFinite(ceiling) && ceiling > 0 && ceiling <= 1)) {
+    issues.push({ path: 'ceilingRatio', message: 'ceilingRatio must be a number in (0,1]' })
+  }
+  const growthTokens = raw['growthFloorTokens']
+  if (growthTokens !== undefined && !(typeof growthTokens === 'number' && Number.isInteger(growthTokens) && growthTokens >= 0)) {
+    issues.push({ path: 'growthFloorTokens', message: 'growthFloorTokens must be a non-negative integer' })
+  }
+  const growthRatio = raw['growthFloorRatio']
+  if (growthRatio !== undefined && !(typeof growthRatio === 'number' && Number.isFinite(growthRatio) && growthRatio >= 0 && growthRatio <= 1)) {
+    issues.push({ path: 'growthFloorRatio', message: 'growthFloorRatio must be a number in [0,1]' })
+  }
+  const minSteps = raw['minStepsBetween']
+  if (minSteps !== undefined && !(typeof minSteps === 'number' && Number.isInteger(minSteps) && minSteps >= 0)) {
+    issues.push({ path: 'minStepsBetween', message: 'minStepsBetween must be a non-negative integer' })
+  }
   const rawTrigger = raw['triggerRatio']
   if (rawTrigger !== undefined && !(typeof rawTrigger === 'number' && Number.isFinite(rawTrigger) && rawTrigger > 0 && rawTrigger < 1)) {
     issues.push({ path: 'triggerRatio', message: 'triggerRatio must be a number in (0,1)' })
@@ -112,7 +153,15 @@ export function validateCompressionPolicyInput(input: unknown): readonly Compres
   return issues
 }
 
-export type PolicyReason = 'disabled' | 'usage-unavailable' | 'below-trigger' | 'cooldown' | 'triggered' | 'yield-to-host-compaction'
+export type PolicyReason =
+  | 'disabled'
+  | 'usage-unavailable'
+  | 'below-trigger'
+  | 'cooldown'
+  | 'min-steps-cooldown'
+  | 'growth-floor-not-met'
+  | 'triggered'
+  | 'yield-to-host-compaction'
 
 export interface PolicyDecision {
   readonly compress: boolean
@@ -120,6 +169,12 @@ export interface PolicyDecision {
   /** promptTokens / windowTokens; null when usage is unavailable. */
   readonly pressure: number | null
   readonly targetTokens: number | null
+  /** Effective pressure threshold (algorithm override or policy default). */
+  readonly pressureThreshold?: number
+  /** Effective growth floor in tokens; 0 means the growth gate is disabled. */
+  readonly growthFloorTokens?: number
+  /** True when pressure reached the ceiling and bypassed a pending growth floor. */
+  readonly ceilingBypassed?: boolean
 }
 
 export interface PolicyInput {
@@ -129,6 +184,38 @@ export interface PolicyInput {
   readonly now: number
   /** True only when the host exposes a live compaction backend. */
   readonly hostCompaction?: boolean
+  /** Persisted counters from previous automatic runs; absent means first run. */
+  readonly autoState?: CompressionAutoState | null
+  /** Optional per-algorithm overrides selected for this run. */
+  readonly algorithmAutoTrigger?: CompressionAutoTrigger | null
+}
+
+/** Per-algorithm pressure override; the policy trigger is the default. */
+export function effectivePressureThreshold(policy: CompressionPolicy, algorithmAutoTrigger?: CompressionAutoTrigger | null): number {
+  const own = algorithmAutoTrigger?.pressureThreshold
+  if (typeof own === 'number' && Number.isFinite(own) && own > 0 && own < 1) return own
+  return policy.triggerRatio
+}
+
+/**
+ * Effective growth floor: min(absolute tokens, ceil(window * ratio)).
+ * An algorithm may override the absolute part; the ratio always comes from the
+ * policy. Zero absolute tokens disables the growth gate.
+ */
+export function effectiveGrowthFloor(
+  policy: CompressionPolicy,
+  windowTokens: number | null | undefined,
+  algorithmAutoTrigger?: CompressionAutoTrigger | null,
+): number {
+  const own = algorithmAutoTrigger?.growthFloorTokens
+  const absolute = typeof own === 'number' && Number.isInteger(own) && own >= 0
+    ? own
+    : (Number.isInteger(policy.growthFloorTokens) && policy.growthFloorTokens >= 0 ? policy.growthFloorTokens : 0)
+  if (absolute === 0) return 0
+  const ratio = Number.isFinite(policy.growthFloorRatio) && policy.growthFloorRatio > 0 ? policy.growthFloorRatio : 0
+  const window = Number(windowTokens)
+  if (!Number.isFinite(window) || window <= 0 || ratio === 0) return absolute
+  return Math.min(absolute, Math.ceil(window * ratio))
 }
 
 /**
@@ -142,12 +229,34 @@ export function evaluateCompressionPolicy(input: PolicyInput): PolicyDecision {
     return { compress: false, reason: 'usage-unavailable', pressure: null, targetTokens: null }
   }
   const pressure = usage.promptTokens / usage.windowTokens
+  const pressureThreshold = effectivePressureThreshold(policy, input.algorithmAutoTrigger ?? null)
+  const base = { pressure, pressureThreshold, targetTokens: null }
   if (input.hostCompaction === true && pressure >= policy.yieldRatio) {
-    return { compress: false, reason: 'yield-to-host-compaction', pressure, targetTokens: null }
+    return { compress: false, reason: 'yield-to-host-compaction', ...base }
   }
-  if (pressure < policy.triggerRatio) return { compress: false, reason: 'below-trigger', pressure, targetTokens: null }
+  if (pressure < pressureThreshold) return { compress: false, reason: 'below-trigger', ...base }
+  const autoState = input.autoState ?? null
+  const autoRuns = autoState?.autoRuns ?? 0
+  const minSteps = Number.isInteger(policy.minStepsBetween) && policy.minStepsBetween > 0 ? policy.minStepsBetween : 0
+  if (autoRuns > 0 && minSteps > 0 && (autoState?.stepsSinceLast ?? 0) < minSteps) {
+    return { compress: false, reason: 'min-steps-cooldown', ...base }
+  }
   const last = input.lastCompressedAt ?? null
-  if (last !== null && input.now - last < policy.cooldownMs) return { compress: false, reason: 'cooldown', pressure, targetTokens: null }
+  if (last !== null && input.now - last < policy.cooldownMs) return { compress: false, reason: 'cooldown', ...base }
+  const growthFloorTokens = effectiveGrowthFloor(policy, usage.windowTokens, input.algorithmAutoTrigger ?? null)
+  const grown = autoState?.tokensGrownSinceLast ?? 0
+  const aboveCeiling = Number.isFinite(policy.ceilingRatio) && pressure >= policy.ceilingRatio
+  if (autoRuns > 0 && growthFloorTokens > 0 && grown < growthFloorTokens && !aboveCeiling) {
+    return { compress: false, reason: 'growth-floor-not-met', ...base, growthFloorTokens }
+  }
+  const ceilingBypassed = autoRuns > 0 && growthFloorTokens > 0 && grown < growthFloorTokens && aboveCeiling
   const targetTokens = Math.max(1, Math.floor(usage.windowTokens * policy.targetRatio))
-  return { compress: true, reason: 'triggered', pressure, targetTokens }
+  return {
+    compress: true,
+    reason: 'triggered',
+    ...base,
+    targetTokens,
+    growthFloorTokens,
+    ...(ceilingBypassed ? { ceilingBypassed: true } : {}),
+  }
 }

@@ -66,6 +66,13 @@
       "manifest": "package.json"
     },
     {
+      "id": "manifest:dsh-version",
+      "type": "json-field",
+      "path": "package.json",
+      "field": "engines.dsh",
+      "equals": ">=0.3.0-rc.3 <1.0.0"
+    },
+    {
       "id": "inject:declared",
       "type": "undeclared-inject",
       "root": "."

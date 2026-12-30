@@ -325,6 +325,52 @@ const CONFIG_PATCHES: Readonly<Record<string, EngineeringConfigPatch>> = Object.
       section(config, 'policy')['cooldownMs'] = value
     },
   },
+  'compression.ceilingRatio': {
+    rowId: 'dsh-context-compression',
+    rowName: '@morning-start/dsh-context-engineering/compression',
+    min: 0.05,
+    max: 1,
+    normalize: normalizeCompressionPolicyConfig,
+    validate: compressionPolicyConfigError,
+    apply: (config, value) => {
+      section(config, 'policy')['ceilingRatio'] = value
+    },
+  },
+  'compression.growthFloorTokens': {
+    rowId: 'dsh-context-compression',
+    rowName: '@morning-start/dsh-context-engineering/compression',
+    min: 0,
+    max: 10_000_000,
+    integer: true,
+    normalize: normalizeCompressionPolicyConfig,
+    validate: compressionPolicyConfigError,
+    apply: (config, value) => {
+      section(config, 'policy')['growthFloorTokens'] = value
+    },
+  },
+  'compression.growthFloorRatio': {
+    rowId: 'dsh-context-compression',
+    rowName: '@morning-start/dsh-context-engineering/compression',
+    min: 0,
+    max: 1,
+    normalize: normalizeCompressionPolicyConfig,
+    validate: compressionPolicyConfigError,
+    apply: (config, value) => {
+      section(config, 'policy')['growthFloorRatio'] = value
+    },
+  },
+  'compression.minStepsBetween': {
+    rowId: 'dsh-context-compression',
+    rowName: '@morning-start/dsh-context-engineering/compression',
+    min: 0,
+    max: 1000,
+    integer: true,
+    normalize: normalizeCompressionPolicyConfig,
+    validate: compressionPolicyConfigError,
+    apply: (config, value) => {
+      section(config, 'policy')['minStepsBetween'] = value
+    },
+  },
   'memory.recallLimit': {
     rowId: 'dsh-context-memory',
     rowName: '@morning-start/dsh-context-engineering/memory',
@@ -1524,6 +1570,7 @@ export function buildEngineeringSessionSnapshot(ctx: DshPluginContext, sessionId
   const usageRecord = core !== undefined && typeof core.lastUsage === 'function' ? core.lastUsage(sessionId) : null
   const budgetRecord = core !== undefined && typeof core.lastBudget === 'function' ? core.lastBudget(sessionId) : null
   const compression = recordOf(details['compression'])
+  const compressionService = getService<{ autoState?(sessionId: string): unknown }>(ctx, CONTEXT_COMPRESSION_SERVICE)
   const memory = recordOf(details['memory'])
   const provider = recordOf(details['provider'])
   const toolOutput = recordOf(details['toolOutput'])
@@ -1603,6 +1650,9 @@ export function buildEngineeringSessionSnapshot(ctx: DshPluginContext, sessionId
           ? recordOf(compression['algorithms'][0])['id'] ?? null
           : null,
       runs,
+      autoState: typeof compressionService?.autoState === 'function'
+        ? compressionService.autoState(sessionId) ?? null
+        : null,
     },
     memory: {
       available: details['memory'] !== null && details['memory'] !== undefined,

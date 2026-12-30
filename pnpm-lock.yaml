@@ -201,7 +201,7 @@ importers:
   packages/context-dsh-adapter:
     dependencies:
       '@deepseek-ai/dsh-scope':
-        specifier: ^0.3.0-rc.3
+        specifier: '>=0.3.0-rc.3 <1.0.0'
         version: 0.3.0-rc.5(@deepseek-ai/cordis@4.2.1)
       '@morning-start/dsh-context-compression':
         specifier: workspace:^
@@ -255,6 +255,9 @@ importers:
       react:
         specifier: ^19.3.1
         version: 19.3.1
+      semver:
+        specifier: ^7.8.6
+        version: 7.8.6
       typescript:
         specifier: ^7.1.2
         version: 7.1.2
@@ -534,6 +537,11 @@ packages:
     resolution: {integrity: sha512-QNhWdt7nrgVWWQG58QuGsAR3jv3Hbe4mb4vz7w2csnHavciZJgda1CPNaldF6eVxv90ud3jUXpKlHL69gO38yw==}
     engines: {node: '>=0.10.0'}
 
+  semver@7.8.6:
+    resolution: {integrity: sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==}
+    engines: {node: '>=10'}
+    hasBin: true
+
   typescript@7.1.2:
     resolution: {integrity: sha512-cdQgy9zeZD9/O33DgeCRmRCC2Krndfwy28I/iE3smiIe94nXIxVHOHTWDa/uVFOXVjsUlc6IWAgtn7cGAVIEog==}
     engines: {node: '>=16.20.0'}
@@ -625,6 +633,8 @@ snapshots:
     optional: true
 
   react@19.3.1: {}
+
+  semver@7.8.6: {}
 
   typescript@7.1.2:
     optionalDependencies:

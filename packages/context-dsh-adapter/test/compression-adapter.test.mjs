@@ -411,6 +411,59 @@ test('auto compression digests the planned range and replaces it in place with c
   assert.equal(service.recentRuns().length, 2)
 })
 
+test('opt-in auto policy gates persist step and growth state without changing default behavior', async () => {
+  const stateStore = new InMemoryCompressionStateStore()
+  const policy = {
+    enabled: true,
+    triggerRatio: 0.1,
+    targetRatio: 0.05,
+    retainRatio: 0.03,
+    cooldownMs: 0,
+    yieldRatio: 0.8,
+    growthFloorTokens: 1000,
+    growthFloorRatio: 0,
+    ceilingRatio: 0.5,
+    minStepsBetween: 2,
+  }
+  const config = { policy, minNetSavingTokens: 0, minNetSavingRatio: 0 }
+  const service = createCompressionService({ core: createContextCore(), stateStore, config, now: () => 1000 })
+  const { session } = fakeSession()
+  const first = await service.autoCompressSession({
+    sessionId: 'gate-session',
+    session,
+    usage: { promptTokens: 9000, windowTokens: 10000 },
+  })
+  assert.equal(first.ok, true)
+  assert.equal(service.autoState('gate-session').autoRuns, 1)
+  assert.equal(service.autoState('gate-session').stepsSinceLast, 0)
+  const minSteps = await service.autoCompressSession({
+    sessionId: 'gate-session',
+    session,
+    usage: { promptTokens: 4000, windowTokens: 10000 },
+  })
+  assert.equal(minSteps.reason, 'min-steps-cooldown')
+  const growth = await service.autoCompressSession({
+    sessionId: 'gate-session',
+    session,
+    usage: { promptTokens: 4000, windowTokens: 10000 },
+  })
+  assert.equal(growth.reason, 'growth-floor-not-met')
+  assert.equal(service.autoState('gate-session').stepsSinceLast, 2)
+  const ceiling = await service.autoCompressSession({
+    sessionId: 'gate-session',
+    session,
+    usage: { promptTokens: 6000, windowTokens: 10000 },
+  })
+  assert.notEqual(ceiling.reason, 'min-steps-cooldown')
+  assert.notEqual(ceiling.reason, 'growth-floor-not-met')
+
+  const saved = service.autoState('gate-session')
+  const restarted = createCompressionService({ core: createContextCore(), stateStore, config, now: () => 1000 })
+  const persisted = restarted.autoState('gate-session')
+  assert.deepEqual(persisted, saved)
+  assert.equal(saved.baselinePromptTokens, 6000)
+})
+
 test('automatic compression yields to a live host compaction only at the high watermark', async () => {
   const policy = { enabled: true, triggerRatio: 0.1, targetRatio: 0.05, retainRatio: 0.03, cooldownMs: 0, yieldRatio: 0.8 }
   const config = { policy, minNetSavingTokens: 0, minNetSavingRatio: 0 }

@@ -251,6 +251,12 @@ test('session read model exposes estimated compression outcome fields', () => {
   const host = createHost()
   applyCore(host.ctx)
   host.services.set('contextCompression', {
+    autoState: () => ({
+      autoRuns: 2,
+      stepsSinceLast: 3,
+      tokensGrownSinceLast: 500,
+      consecutiveNoBenefit: 0,
+    }),
     status: () => ({
       algorithmId: 'goal-failure-constraint',
       policy: { enabled: true },
@@ -274,6 +280,12 @@ test('session read model exposes estimated compression outcome fields', () => {
     }),
   })
   const snapshot = buildEngineeringSessionSnapshot(host.ctx, 's1')
+  assert.deepEqual(snapshot.compression.autoState, {
+    autoRuns: 2,
+    stepsSinceLast: 3,
+    tokensGrownSinceLast: 500,
+    consecutiveNoBenefit: 0,
+  })
   assert.deepEqual(snapshot.compression.runs[0], {
     at: 10,
     manual: false,
@@ -434,6 +446,10 @@ test('settings write and conflict disable update row config/disabled through the
         targetRatio: 0.3,
         retainRatio: 0.16,
         yieldRatio: 0.8,
+        ceilingRatio: 0.5,
+        growthFloorTokens: 0,
+        growthFloorRatio: 0.05,
+        minStepsBetween: 0,
       },
       algorithmId: 'model-summary',
     },
@@ -607,6 +623,10 @@ test('settings write and conflict disable update row config/disabled through the
     targetRatio: 0.3,
     retainRatio: 0.16,
     yieldRatio: 0.8,
+    ceilingRatio: 0.5,
+    growthFloorTokens: 0,
+    growthFloorRatio: 0.05,
+    minStepsBetween: 0,
   })
 
   const retain = await call('POST', `${ENGINEERING_API_PATH}/config?setting=compression.retainRatio&value=0.12`)
@@ -617,12 +637,29 @@ test('settings write and conflict disable update row config/disabled through the
   assert.equal(yieldRatio.statusCode, 200)
   assert.equal(updates.at(-1).config.policy.yieldRatio, 0.85)
 
+  const ceiling = await call('POST', `${ENGINEERING_API_PATH}/config?setting=compression.ceilingRatio&value=0.55`)
+  assert.equal(ceiling.statusCode, 200)
+  assert.equal(updates.at(-1).config.policy.ceilingRatio, 0.55)
+  const growthTokens = await call('POST', `${ENGINEERING_API_PATH}/config?setting=compression.growthFloorTokens&value=5000`)
+  assert.equal(growthTokens.statusCode, 200)
+  assert.equal(updates.at(-1).config.policy.growthFloorTokens, 5000)
+  const growthRatio = await call('POST', `${ENGINEERING_API_PATH}/config?setting=compression.growthFloorRatio&value=0.1`)
+  assert.equal(growthRatio.statusCode, 200)
+  assert.equal(updates.at(-1).config.policy.growthFloorRatio, 0.1)
+  const minSteps = await call('POST', `${ENGINEERING_API_PATH}/config?setting=compression.minStepsBetween&value=3`)
+  assert.equal(minSteps.statusCode, 200)
+  assert.equal(updates.at(-1).config.policy.minStepsBetween, 3)
+
   const beforeInvalid = updates.length
   for (const [setting, value] of [
     ['compression.targetRatio', 0.4],
     ['compression.retainRatio', 0.4],
     ['compression.yieldRatio', 0.2],
     ['compression.triggerRatio', 0.2],
+    ['compression.growthFloorTokens', -1],
+    ['compression.growthFloorRatio', 1.5],
+    ['compression.ceilingRatio', 0],
+    ['compression.minStepsBetween', 1.5],
   ]) {
     const invalidRelation = await call('POST', `${ENGINEERING_API_PATH}/config?setting=${setting}&value=${value}`)
     assert.equal(invalidRelation.statusCode, 400, setting)
@@ -667,6 +704,10 @@ test('compression policy writes repair legacy invalid relations before persistin
     targetRatio: 0.3,
     retainRatio: 0.16,
     yieldRatio: 0.8,
+    ceilingRatio: 0.5,
+    growthFloorTokens: 0,
+    growthFloorRatio: 0.05,
+    minStepsBetween: 0,
   })
 
   const beforeInvalid = updates.length

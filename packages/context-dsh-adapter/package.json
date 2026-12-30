@@ -34,7 +34,7 @@
     "@morning-start/dsh-context-tool-output": "workspace:^"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-scope": "^0.3.0-rc.3"
+    "@deepseek-ai/dsh-scope": ">=0.3.0-rc.3 <1.0.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

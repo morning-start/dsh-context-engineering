@@ -4,6 +4,7 @@ import {
   validateCompressionAlgorithm,
   type AlgorithmLifecycle,
   type CompressionAlgorithm,
+  type CompressionAutoTrigger,
   type SettingsSchema,
 } from '@morning-start/dsh-context-compression-sdk'
 
@@ -13,6 +14,7 @@ export interface AlgorithmSummary {
   readonly title: string
   readonly description: string
   readonly lifecycle?: AlgorithmLifecycle
+  readonly autoTrigger?: CompressionAutoTrigger
   readonly settings?: SettingsSchema
   readonly deterministic: boolean
   readonly usesModel: boolean
@@ -88,6 +90,7 @@ export class CompressionAlgorithmRegistry {
       title: algorithm.title,
       description: typeof algorithm.description === 'string' ? algorithm.description : '',
       ...(algorithm.lifecycle !== undefined ? { lifecycle: algorithm.lifecycle } : {}),
+      ...(algorithm.autoTrigger !== undefined ? { autoTrigger: algorithm.autoTrigger } : {}),
       ...(algorithm.settings !== undefined ? { settings: algorithm.settings } : {}),
       deterministic: algorithm.deterministic,
       usesModel: algorithm.usesModel,

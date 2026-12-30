@@ -20,6 +20,7 @@ import {
   type CompressOutcome,
   type CompressionBookmarkRecord,
   type CompressionBookmarkStore,
+  type CompressionAutoState,
   type CompressionPolicy,
   type CompressionServiceConfig,
   type CompressionStateStore,
@@ -52,6 +53,8 @@ export interface CompressionService {
   compressSession(input: SessionCompressionInput): Promise<SessionCompressionOutcome>
   /** Automatic session compression: policy + cooldown + writer claim + surface replacement. */
   autoCompressSession(input: SessionCompressionInput): Promise<SessionCompressionOutcome>
+  /** Persisted counters for the automatic policy gates. */
+  autoState(sessionId: string): CompressionAutoState | null
   recentRuns(): readonly CompressionRunRecord[]
   /** Restore the original text behind a bookmark persisted by a successful RC compression. */
   restoreBookmark(sessionId: string, seq: number): CompressionBookmarkRecord | null
@@ -143,6 +146,7 @@ export function createCompressionService(options: CreateCompressionServiceOption
     owner: COMPRESSION_OWNER,
     ...(options.now !== undefined ? { now: options.now } : {}),
     bookmarkStore,
+    stateStore,
     usePipeline,
     ...(options.hostCompaction === true ? { hostCompaction: true } : {}),
   })
@@ -180,6 +184,7 @@ export function createCompressionService(options: CreateCompressionServiceOption
         hostCompaction: input.hostCompaction !== undefined ? input.hostCompaction : observedHostCompaction,
       })
     },
+    autoState: (sessionId) => controller.autoState(sessionId),
     recentRuns: () => controller.recentRuns(),
     restoreBookmark: (sessionId, seq) => bookmarkStore.restore(sessionId, seq),
     restoreOriginal: async (sessionId, seq) => {

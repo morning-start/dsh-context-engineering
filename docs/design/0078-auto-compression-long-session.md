@@ -70,7 +70,7 @@ DSH 0.3.0-rc.5 的 `dsh-compaction-basic` 已提供 token 保留尾部、单 che
 - 旧 digest、bookmark、claims、compression state 继续可读；数据目录不迁移。
 - 旧 `keepRecentTurns`、`tailProtectMessages` 被接受但无自动效果；这是有意的行为变化，用于避免整轮保护重新造成停滞。
 - 旧非法 `targetRatio` 在读路径规范化，用户下次保存压缩配置时固化；不在后台静默重写 profile。
-- 不完整移植旧 forge 自动策略（增长闸、硬顶、最小步数、每算法 autoTrigger、自动状态）。
+- 增长闸、硬顶、最小步数、每算法 `autoTrigger` 与按会话持久化的自动状态在 0080 中作为 opt-in 能力迁入；默认关闭，旧 forge 的完整默认数值、模型算法准入、超时、drop/retain 上限与三档预设仍未迁移。
 - 不实现插件自己的旧摘要合并/再压缩，不实现 M3-REQUEST、M6-FUTURE、稳定前缀或成本统计。
 - 若宿主自定义了本体 compaction 阈值，应把 `yieldRatio` 调到与之衔接；默认按 DSH 的 0.80。
 - 默认 DSH Web 不提供 `compaction-basic`，因此默认 Web 下的交接兜底不可用；这一点是按宿主组合的实际配置记录的限制，不是本插件可以选择关闭的能力。

@@ -10,7 +10,11 @@ import {
   FileCompressionStateStore,
   HIERARCHY_TREE_STATE_KEY,
   InMemoryCompressionStateStore,
+  AUTO_COMPRESSION_STATE_KEY,
   DEFAULT_COMPRESSION_POLICY,
+  advanceCompressionAutoStep,
+  effectiveGrowthFloor,
+  effectivePressureThreshold,
   evaluateCompressionPolicy,
   failureFirstExtractiveAlgorithm,
   goalFailureConstraintAlgorithm,
@@ -23,6 +27,8 @@ import {
   structuredHandoffAlgorithm,
   observationMaskingAlgorithm,
   readCompressionPolicy,
+  readCompressionAutoState,
+  recordCompressionAutoRun,
   readCompressionServiceConfig,
   userConstraintFirstAlgorithm,
   windowDigestAlgorithm,
@@ -543,6 +549,140 @@ test('policy: disabled / no usage / below trigger / cooldown / triggered', () =>
   assert.equal(readCompressionPolicy({ triggerRatio: 9, targetRatio: 'x' }).triggerRatio, DEFAULT_COMPRESSION_POLICY.triggerRatio)
 })
 
+test('policy: opt-in growth floor, ceiling and minimum steps preserve the default pace', () => {
+  const usage = { promptTokens: 4000, windowTokens: 10000 }
+  const state = (overrides = {}) => ({
+    autoRuns: 1,
+    stepsSinceLast: 5,
+    tokensGrownSinceLast: 0,
+    ...overrides,
+  })
+  assert.equal(
+    evaluateCompressionPolicy({ usage, policy: DEFAULT_COMPRESSION_POLICY, now: 0, autoState: state() }).reason,
+    'triggered',
+    'default growthFloorTokens=0 and minStepsBetween=0 must not change the current pace',
+  )
+  const policy = {
+    ...DEFAULT_COMPRESSION_POLICY,
+    cooldownMs: 0,
+    growthFloorTokens: 1000,
+    growthFloorRatio: 0,
+    ceilingRatio: 0.5,
+    minStepsBetween: 5,
+  }
+  assert.equal(
+    evaluateCompressionPolicy({ usage, policy, now: 0, autoState: state({ stepsSinceLast: 2 }) }).reason,
+    'min-steps-cooldown',
+  )
+  assert.equal(
+    evaluateCompressionPolicy({ usage, policy, now: 0, autoState: state() }).reason,
+    'growth-floor-not-met',
+  )
+  const grown = evaluateCompressionPolicy({ usage, policy, now: 0, autoState: state({ tokensGrownSinceLast: 1000 }) })
+  assert.equal(grown.compress, true)
+  assert.equal(grown.ceilingBypassed, undefined)
+  assert.equal(grown.growthFloorTokens, 1000)
+  const ceiling = evaluateCompressionPolicy({
+    usage: { promptTokens: 5000, windowTokens: 10000 },
+    policy,
+    now: 0,
+    autoState: state(),
+  })
+  assert.equal(ceiling.compress, true)
+  assert.equal(ceiling.ceilingBypassed, true)
+  assert.equal(
+    evaluateCompressionPolicy({ usage, policy, now: 0 }).reason,
+    'triggered',
+    'no state means no previous baseline and no opt-in gate',
+  )
+})
+
+test('policy: per-algorithm autoTrigger overrides pressure and growth floor', () => {
+  const policy = {
+    ...DEFAULT_COMPRESSION_POLICY,
+    cooldownMs: 0,
+    triggerRatio: 0.35,
+    growthFloorTokens: 0,
+    growthFloorRatio: 0.05,
+  }
+  const usage = { promptTokens: 4000, windowTokens: 10000 }
+  assert.equal(effectivePressureThreshold(policy, { pressureThreshold: 0.5 }), 0.5)
+  assert.equal(effectivePressureThreshold(policy, { pressureThreshold: 0 }), 0.35)
+  assert.equal(effectiveGrowthFloor(policy, 200000, { growthFloorTokens: 40000 }), 10000)
+  assert.equal(effectiveGrowthFloor({ ...policy, growthFloorRatio: 0 }, 200000, { growthFloorTokens: 40000 }), 40000)
+  assert.equal(
+    evaluateCompressionPolicy({ usage, policy, now: 0, algorithmAutoTrigger: { pressureThreshold: 0.5 } }).reason,
+    'below-trigger',
+  )
+  assert.equal(
+    evaluateCompressionPolicy({
+      usage,
+      policy,
+      now: 0,
+      algorithmAutoTrigger: { pressureThreshold: 0.5, growthFloorTokens: 1000 },
+    }).reason,
+    'below-trigger',
+  )
+  assert.equal(
+    evaluateCompressionPolicy({
+      usage,
+      policy,
+      now: 0,
+      algorithmAutoTrigger: { growthFloorTokens: 1000 },
+      autoState: { autoRuns: 1, stepsSinceLast: 5, tokensGrownSinceLast: 300 },
+    }).reason,
+    'growth-floor-not-met',
+  )
+})
+
+test('auto state advances step/growth counters and persists the last run baseline', () => {
+  let state = readCompressionAutoState(undefined)
+  assert.equal(state.autoRuns, 0)
+  state = advanceCompressionAutoStep(state, { promptTokens: 4000, windowTokens: 10000 })
+  assert.equal(state.stepsSinceLast, 1)
+  assert.equal(state.tokensGrownSinceLast, 0)
+  state = recordCompressionAutoRun(state, { benefit: false, promptTokens: 4000, now: 10, outcome: 'not-enough-net-saving' })
+  assert.equal(state.autoRuns, 1)
+  assert.equal(state.stepsSinceLast, 0)
+  assert.equal(state.baselinePromptTokens, 4000)
+  assert.equal(state.consecutiveNoBenefit, 1)
+  state = advanceCompressionAutoStep(state, { promptTokens: 4300, windowTokens: 10000 })
+  assert.equal(state.tokensGrownSinceLast, 300)
+  state = recordCompressionAutoRun(state, { benefit: true, promptTokens: 4300, now: 20, outcome: 'compressed' })
+  assert.equal(state.autoRuns, 2)
+  assert.equal(state.consecutiveNoBenefit, 0)
+  assert.equal(state.baselinePromptTokens, 4300)
+  assert.deepEqual(readCompressionAutoState(state), state)
+  assert.equal(AUTO_COMPRESSION_STATE_KEY, 'auto-policy:v1')
+  assert.equal(readCompressionAutoState({ autoRuns: -2, baselinePromptTokens: 'bad' }).autoRuns, 0)
+})
+
+test('policy: opt-in fields are validated without changing legacy relations', () => {
+  assert.equal(DEFAULT_COMPRESSION_POLICY.growthFloorTokens, 0)
+  assert.equal(DEFAULT_COMPRESSION_POLICY.minStepsBetween, 0)
+  assert.equal(DEFAULT_COMPRESSION_POLICY.ceilingRatio, 0.5)
+  const read = readCompressionPolicy({
+    growthFloorTokens: 40000,
+    growthFloorRatio: 0.1,
+    ceilingRatio: 0.55,
+    minStepsBetween: 5,
+  })
+  assert.equal(read.growthFloorTokens, 40000)
+  assert.equal(read.growthFloorRatio, 0.1)
+  assert.equal(read.ceilingRatio, 0.55)
+  assert.equal(read.minStepsBetween, 5)
+  assert.deepEqual(validateCompressionPolicyInput({
+    growthFloorTokens: 40000,
+    growthFloorRatio: 0.05,
+    ceilingRatio: 0.5,
+    minStepsBetween: 5,
+  }), [])
+  assert.ok(validateCompressionPolicyInput({ growthFloorTokens: 1.5 }).some((issue) => issue.path === 'growthFloorTokens'))
+  assert.ok(validateCompressionPolicyInput({ growthFloorRatio: 2 }).some((issue) => issue.path === 'growthFloorRatio'))
+  assert.ok(validateCompressionPolicyInput({ ceilingRatio: 0 }).some((issue) => issue.path === 'ceilingRatio'))
+  assert.ok(validateCompressionPolicyInput({ minStepsBetween: 1.5 }).some((issue) => issue.path === 'minStepsBetween'))
+})
+
 test('policy: legal defaults, normalized relations and host-compaction handoff', () => {
   assert.equal(DEFAULT_COMPRESSION_POLICY.targetRatio, 0.3)
   assert.equal(DEFAULT_COMPRESSION_POLICY.retainRatio, 0.16)
@@ -589,8 +729,16 @@ test('registry validates, rejects duplicate ids, selects preferred or first', ()
   assert.equal(registry.get('window-digest')?.id, 'window-digest')
   assert.throws(() => registry.register(windowDigestAlgorithm), /already registered/)
   assert.equal(registry.select('missing')?.id, 'window-digest')
-  registry.register({ ...windowDigestAlgorithm, id: 'custom' })
+  registry.register({
+    ...windowDigestAlgorithm,
+    id: 'custom',
+    autoTrigger: { pressureThreshold: 0.48, growthFloorTokens: 500 },
+  })
   assert.deepEqual(registry.summaries().map((s) => s.id), ['window-digest', 'custom'])
+  assert.deepEqual(registry.summaries().find((s) => s.id === 'custom')?.autoTrigger, {
+    pressureThreshold: 0.48,
+    growthFloorTokens: 500,
+  })
 })
 
 test('lifecycle metadata reaches summaries and recommended wins the default slot', () => {

@@ -1,16 +1,22 @@
 import { estimateTokens, type ContextCore } from '@morning-start/dsh-context-core'
 import {
   COMPRESSION_CONTEXT_STAGE,
+  AUTO_COMPRESSION_STATE_KEY,
+  advanceCompressionAutoStep,
   compressionAlgorithmSettings,
   compressionBookmarkContextId,
+  readCompressionAutoState,
+  recordCompressionAutoRun,
   evaluateCompressionPolicy,
   type CompressionAlgorithmRegistry,
+  type CompressionAutoState,
   type CompressionBookmarkRecord,
   type CompressionBookmarkStore,
   type CompressionEngine,
   type CompressionServiceConfig,
   type CompressionRequest,
   type CompressionResult,
+  type CompressionStateStore,
   type ContextItem,
   type ContextRunResult,
   type UsageSnapshot,
@@ -62,6 +68,8 @@ export interface SessionCompressionController {
   compressNow(input: SessionCompressionInput): Promise<SessionCompressionOutcome>
   /** Drop this session's in-memory cooldown after a host compaction epoch change. */
   resetSession(sessionId: string): void
+  /** Current persisted automatic-policy counters, or null before the first step. */
+  autoState(sessionId: string): CompressionAutoState | null
   recentRuns(): readonly CompressionRunRecord[]
 }
 
@@ -77,6 +85,8 @@ export interface SessionCompressionControllerOptions {
   readonly usePipeline?: boolean
   /** True only when a live host compaction service is available. */
   readonly hostCompaction?: boolean
+  /** Per-session counters for the opt-in automatic policy gates. */
+  readonly stateStore?: CompressionStateStore
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -153,7 +163,37 @@ export function createSessionCompressionController(options: SessionCompressionCo
   const usePipeline = options.usePipeline === true
   const hostCompaction = options.hostCompaction === true
   const lastCompressedAt = new Map<string, number>()
+  const autoStates = new Map<string, CompressionAutoState>()
   const runs: CompressionRunRecord[] = []
+
+  const rawAutoState = (sessionId: string): unknown => {
+    if (options.stateStore !== undefined) {
+      try {
+        return options.stateStore.load(sessionId, AUTO_COMPRESSION_STATE_KEY)
+      } catch {
+        return undefined
+      }
+    }
+    return autoStates.get(sessionId)
+  }
+
+  const saveAutoState = (sessionId: string, state: CompressionAutoState): void => {
+    if (options.stateStore !== undefined) {
+      try {
+        options.stateStore.save(sessionId, AUTO_COMPRESSION_STATE_KEY, state)
+      } catch {
+        /* auto state is diagnostic and must never break compression */
+      }
+      return
+    }
+    autoStates.set(sessionId, state)
+  }
+
+  const shouldRecordAutoAttempt = (outcome: SessionCompressionOutcome): boolean => {
+    if (outcome.ok) return true
+    if (outcome.reason.startsWith('plan:')) return false
+    return !['writer-conflict', 'writer-busy', 'session-invalid', 'no-algorithm', 'no-middle', 'usage-unavailable'].includes(outcome.reason)
+  }
 
   async function digestDirect(algorithmId: string, sessionId: string, messages: CompressionRequest['messages'], usage: UsageSnapshot): Promise<DigestAttempt> {
     const algorithm = registry.select(algorithmId)
@@ -339,19 +379,42 @@ export function createSessionCompressionController(options: SessionCompressionCo
 
   return {
     async auto(input: SessionCompressionInput): Promise<SessionCompressionOutcome> {
+      const algorithm = registry.select(config.algorithmId)
+      const usageAvailable = input.usage !== null
+        && Number.isFinite(input.usage.promptTokens)
+        && Number.isFinite(input.usage.windowTokens)
+        && input.usage.promptTokens > 0
+        && input.usage.windowTokens > 0
+      const state = usageAvailable
+        ? advanceCompressionAutoStep(readCompressionAutoState(rawAutoState(input.sessionId)), input.usage)
+        : readCompressionAutoState(rawAutoState(input.sessionId))
       const decision = evaluateCompressionPolicy({
         usage: input.usage,
         policy: config.policy,
         lastCompressedAt: lastCompressedAt.get(input.sessionId) ?? null,
         now: now(),
         hostCompaction: input.hostCompaction !== undefined ? input.hostCompaction : hostCompaction,
+        autoState: state,
+        algorithmAutoTrigger: algorithm?.autoTrigger ?? null,
       })
       if (!decision.compress) {
+        if (usageAvailable && decision.reason !== 'disabled') saveAutoState(input.sessionId, state)
         return record(input.sessionId, false, failure(decision.reason, {
           ...(decision.pressure !== null ? { pressureBefore: decision.pressure } : {}),
         }))
       }
-      return attempt(input, false)
+      const outcome = await attempt(input, false)
+      if (shouldRecordAutoAttempt(outcome)) {
+        saveAutoState(input.sessionId, recordCompressionAutoRun(state, {
+          benefit: outcome.ok && outcome.targetMet !== false,
+          promptTokens: input.usage.promptTokens,
+          now: now(),
+          outcome: outcome.reason,
+        }))
+      } else {
+        saveAutoState(input.sessionId, state)
+      }
+      return outcome
     },
 
     async compressNow(input: SessionCompressionInput): Promise<SessionCompressionOutcome> {
@@ -360,6 +423,19 @@ export function createSessionCompressionController(options: SessionCompressionCo
 
     resetSession(sessionId: string): void {
       lastCompressedAt.delete(sessionId)
+      autoStates.delete(sessionId)
+      if (options.stateStore !== undefined) {
+        try {
+          options.stateStore.save(sessionId, AUTO_COMPRESSION_STATE_KEY, undefined)
+        } catch {
+          /* never break a host epoch reset */
+        }
+      }
+    },
+
+    autoState(sessionId: string): CompressionAutoState | null {
+      const raw = rawAutoState(sessionId)
+      return raw === undefined ? null : readCompressionAutoState(raw)
     },
 
     recentRuns(): readonly CompressionRunRecord[] {

@@ -1,11 +1,13 @@
 import {
   runCompressionAlgorithm,
+  type CompressionAutoTrigger,
   type CompressionPorts,
   type CompressionRequest,
   type CompressionResult,
   type UsageSnapshot,
 } from '@morning-start/dsh-context-compression-sdk'
 import { evaluateCompressionPolicy, type CompressionPolicy, type PolicyDecision } from './policy.js'
+import type { CompressionAutoState } from './auto-state.js'
 import type { CompressionAlgorithmRegistry } from './registry.js'
 
 export interface CompressionEngineOptions {
@@ -35,6 +37,8 @@ export interface CompressionPlanInput {
   readonly lastCompressedAt?: number | null
   readonly hostCompaction?: boolean
   readonly algorithmId?: string | null
+  readonly autoState?: CompressionAutoState | null
+  readonly algorithmAutoTrigger?: CompressionAutoTrigger | null
   readonly settings?: CompressionRequest['settings']
 }
 
@@ -83,21 +87,34 @@ export class CompressionEngine {
     return { ok: true, algorithm: algorithm.id, result: outcome.result }
   }
 
-  evaluatePolicy(input: { usage: UsageSnapshot | null; lastCompressedAt?: number | null; hostCompaction?: boolean }): PolicyDecision {
+  evaluatePolicy(input: {
+    usage: UsageSnapshot | null
+    lastCompressedAt?: number | null
+    hostCompaction?: boolean
+    autoState?: CompressionAutoState | null
+    algorithmAutoTrigger?: CompressionAutoTrigger | null
+  }): PolicyDecision {
     return evaluateCompressionPolicy({
       usage: input.usage,
       policy: this.policy,
       lastCompressedAt: input.lastCompressedAt ?? null,
       now: this.now(),
       ...(input.hostCompaction !== undefined ? { hostCompaction: input.hostCompaction } : {}),
+      ...(input.autoState !== undefined ? { autoState: input.autoState } : {}),
+      ...(input.algorithmAutoTrigger !== undefined ? { algorithmAutoTrigger: input.algorithmAutoTrigger } : {}),
     })
   }
 
   /** Policy check + one compression attempt; the automatic path's decision. */
   async plan(input: CompressionPlanInput, options: Omit<CompressOptions, 'algorithmId'> = {}): Promise<CompressionPlan> {
-    const decision = this.evaluatePolicy(input)
-    if (!decision.compress) return { ran: false, reason: decision.reason }
     const algorithm = this.registry.select(input.algorithmId)
+    const decision = this.evaluatePolicy({
+      ...input,
+      ...(input.algorithmAutoTrigger !== undefined
+        ? {}
+        : algorithm?.autoTrigger !== undefined ? { algorithmAutoTrigger: algorithm.autoTrigger } : {}),
+    })
+    if (!decision.compress) return { ran: false, reason: decision.reason }
     if (algorithm === undefined) return { ran: false, reason: 'no-algorithm' }
     const request: CompressionRequest = {
       sessionId: input.sessionId,

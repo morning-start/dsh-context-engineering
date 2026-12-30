@@ -128,6 +128,14 @@ export type CompressionRun = (
   ports?: CompressionPorts,
 ) => Promise<CompressionResult> | CompressionResult
 
+/** Optional per-algorithm overrides for the automatic compression gates. */
+export interface CompressionAutoTrigger {
+  /** Overrides the policy pressure threshold for this algorithm, in (0,1). */
+  readonly pressureThreshold?: number
+  /** Overrides the absolute growth floor for this algorithm; 0 disables the floor. */
+  readonly growthFloorTokens?: number
+}
+
 export interface CompressionAlgorithmDefinition {
   readonly id: string
   /** Positive integer. Change the semantics, bump the version. */
@@ -139,6 +147,8 @@ export interface CompressionAlgorithmDefinition {
   /** Explicit: a user choosing an algorithm should see whether it calls a model. */
   readonly deterministic: boolean
   readonly usesModel: boolean
+  /** Optional overrides used only by the automatic compression path. */
+  readonly autoTrigger?: CompressionAutoTrigger
   readonly lossless?: boolean
   readonly settings?: SettingsSchema
   readonly run: CompressionRun
@@ -291,6 +301,7 @@ export function validateCompressionAlgorithm(input: unknown): ValidationResult {
   validateLifecycle(x['lifecycle'], bad)
   if (typeof x['deterministic'] !== 'boolean') bad('deterministic', 'deterministic must be declared (boolean)')
   if (typeof x['usesModel'] !== 'boolean') bad('usesModel', 'usesModel must be declared (boolean)')
+  validateAutoTrigger(x['autoTrigger'], bad)
   if (x['lossless'] !== undefined && typeof x['lossless'] !== 'boolean') bad('lossless', 'lossless must be a boolean when present')
   if (typeof x['run'] !== 'function') bad('run', 'run must be a function')
   const settingsCheck = validateSettingsSchema(x['settings'])
@@ -299,6 +310,22 @@ export function validateCompressionAlgorithm(input: unknown): ValidationResult {
     warnings.push('deterministic=true with usesModel=true: the host will not cache this algorithm')
   }
   return { ok: errors.length === 0, errors, warnings }
+}
+
+function validateAutoTrigger(value: unknown, bad: (path: string, message: string) => void): void {
+  if (value === undefined) return
+  if (!isObject(value)) {
+    bad('autoTrigger', 'autoTrigger must be an object when present')
+    return
+  }
+  const pressure = value['pressureThreshold']
+  if (pressure !== undefined && !(typeof pressure === 'number' && Number.isFinite(pressure) && pressure > 0 && pressure < 1)) {
+    bad('autoTrigger.pressureThreshold', 'pressureThreshold must be a number in (0,1)')
+  }
+  const growth = value['growthFloorTokens']
+  if (growth !== undefined && !(typeof growth === 'number' && Number.isInteger(growth) && growth >= 0)) {
+    bad('autoTrigger.growthFloorTokens', 'growthFloorTokens must be a non-negative integer')
+  }
 }
 
 function validateLifecycle(value: unknown, bad: (path: string, message: string) => void): void {

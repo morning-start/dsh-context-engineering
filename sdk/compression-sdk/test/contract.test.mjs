@@ -45,6 +45,21 @@ test('compression lifecycle metadata is validated and preserved', () => {
   assert.equal(nonBooleanDefault.ok, false)
 })
 
+test('compression autoTrigger metadata is validated and preserved', () => {
+  const algo = defineCompressionAlgorithm({
+    ...valid,
+    autoTrigger: { pressureThreshold: 0.42, growthFloorTokens: 500 },
+  })
+  assert.equal(algo.autoTrigger?.pressureThreshold, 0.42)
+  assert.equal(algo.autoTrigger?.growthFloorTokens, 500)
+  assert.equal(validateCompressionAlgorithm({ ...valid, autoTrigger: { pressureThreshold: 1 } }).ok, false)
+  assert.equal(validateCompressionAlgorithm({ ...valid, autoTrigger: { pressureThreshold: 0 } }).ok, false)
+  assert.equal(validateCompressionAlgorithm({ ...valid, autoTrigger: { growthFloorTokens: -1 } }).ok, false)
+  assert.equal(validateCompressionAlgorithm({ ...valid, autoTrigger: { growthFloorTokens: 1.5 } }).ok, false)
+  assert.equal(validateCompressionAlgorithm({ ...valid, autoTrigger: 'bad' }).ok, false)
+  assert.equal(validateCompressionAlgorithm({ ...valid, autoTrigger: { pressureThreshold: 0.4, growthFloorTokens: 0 } }).ok, true)
+})
+
 test('invalid ids and versions are reported with paths', () => {
   const check = validateCompressionAlgorithm({ ...valid, id: 'Bad_ID', version: 0 })
   assert.equal(check.ok, false)

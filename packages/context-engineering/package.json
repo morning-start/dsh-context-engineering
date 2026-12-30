@@ -9,7 +9,7 @@
     "directory": "packages/context-engineering"
   },
   "engines": {
-    "dsh": "^0.3.0-rc.3"
+    "dsh": ">=0.3.0-rc.3 <1.0.0"
   },
   "exports": {
     ".": {
@@ -66,13 +66,14 @@
     "test": "node --test test/*.test.mjs"
   },
   "devDependencies": {
-    "@morning-start/dsh-context-dsh-adapter": "workspace:^",
     "@morning-start/dsh-context-compression": "workspace:^",
     "@morning-start/dsh-context-core": "workspace:^",
+    "@morning-start/dsh-context-dsh-adapter": "workspace:^",
     "@morning-start/dsh-context-memory": "workspace:^",
     "@morning-start/dsh-context-provider": "workspace:^",
     "@morning-start/dsh-context-tool-output": "workspace:^",
     "react": "^19.3.1",
+    "semver": "^7.8.6",
     "typescript": "^7.1.2"
   },
   "dsh": {
