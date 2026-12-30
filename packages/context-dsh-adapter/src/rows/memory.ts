@@ -161,6 +161,21 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
       if (count > 0) await auto.compression({ sessionId, scopeKey, count })
     }
 
+    const consolidateRunning = new Set<string>()
+    const runAutoConsolidate = async (sessionId: string, scopeKey: string): Promise<void> => {
+      const policy = service.config.autoConsolidate
+      if (policy.enabled !== true) return
+      if (consolidateRunning.has(scopeKey)) return
+      consolidateRunning.add(scopeKey)
+      try {
+        await service.consolidate({ sessionId, scopeKey })
+      } catch {
+        /* offline consolidation must never break session cleanup */
+      } finally {
+        consolidateRunning.delete(scopeKey)
+      }
+    }
+
     const listen = (event: string, listener: (...args: never[]) => unknown): void => {
       if (typeof ctx.on !== 'function') return
       try {
@@ -225,11 +240,27 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
               maxSeq: maxEventSeqOf(events),
               reasons: ['session-end'],
             })
+            await runAutoConsolidate(sessionId, scopeKey)
           } catch {
             /* session cleanup must never throw */
           }
         })
       }
+    }
+
+    // When automatic extraction is disabled (or its session-end hook is off),
+    // consolidation still owns its own opt-in session-end trigger.
+    if (service.config.autoConsolidate.enabled && !(autoPolicy.enabled && autoPolicy.onSessionEnd)) {
+      listen('agent/disposed', async (payload: unknown) => {
+        try {
+          const sessionId = sessionIdOf(payload)
+          if (sessionId === '') return
+          const scopeKey = await resolveHostMemoryScope(ctx, service, payload)
+          await runAutoConsolidate(sessionId, scopeKey)
+        } catch {
+          /* session cleanup must never throw */
+        }
+      })
     }
 
     const tools = getService<ToolRegistryLike>(ctx, 'tools')

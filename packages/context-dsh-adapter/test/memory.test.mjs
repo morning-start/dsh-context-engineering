@@ -29,6 +29,7 @@ test('memory row keeps the bundle memory subpath exports for the core API and to
   assert.equal(typeof memoryRow.createMemorySupersedeTool, 'function')
   assert.equal(typeof memoryRow.createMemoryInvalidateTool, 'function')
   assert.equal(typeof memoryRow.createMemoryAdjudicateTool, 'function')
+  assert.equal(typeof memoryRow.createMemoryConsolidateTool, 'function')
   assert.equal(typeof memoryRow.createMemoryExtractTool, 'function')
   assert.equal(typeof memoryRow.registerMemoryTools, 'function')
 })
@@ -143,7 +144,7 @@ test('memory tools search, mark and extract through the tools registry', async (
   const service = services.get('contextMemory')
   assert.deepEqual(tools.map((tool) => tool.name), [
     'memory_search', 'memory_mark', 'memory_pin', 'memory_supersede',
-    'memory_invalidate', 'memory_adjudicate', 'memory_extract_now',
+    'memory_invalidate', 'memory_adjudicate', 'memory_consolidate', 'memory_extract_now',
   ])
 
   const claim = service.remember({ text: 'always use pnpm', kind: 'rule' })
@@ -286,7 +287,7 @@ test('memory tools wait for a tools service that activates after the row', () =>
   for (const callback of deferred) callback({ get: (name) => services.get(name), provide: (name, value) => services.set(name, value) })
   assert.deepEqual(tools.map((tool) => tool.name), [
     'memory_search', 'memory_mark', 'memory_pin', 'memory_supersede',
-    'memory_invalidate', 'memory_adjudicate', 'memory_extract_now',
+    'memory_invalidate', 'memory_adjudicate', 'memory_consolidate', 'memory_extract_now',
   ])
 })
 
@@ -445,7 +446,7 @@ test('memory tools manage lifecycle and pinned core memory within the current wo
     const byName = new Map(tools.map((tool) => [tool.name, tool]))
     assert.deepEqual([...byName.keys()], [
       'memory_search', 'memory_mark', 'memory_pin', 'memory_supersede',
-      'memory_invalidate', 'memory_adjudicate', 'memory_extract_now',
+      'memory_invalidate', 'memory_adjudicate', 'memory_consolidate', 'memory_extract_now',
     ])
 
     const scopeA = workspaceScopeKey(realpathSync.native(rootA))
