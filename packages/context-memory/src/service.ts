@@ -2,16 +2,28 @@ import { randomUUID } from 'node:crypto'
 import { estimateTokens, makeInjection, type ContextCore, type Injection, type WriterClaim } from '@morning-start/dsh-context-core'
 import type { ContextItem, ContextRunResult } from '@morning-start/dsh-context-sdk'
 import {
+  ACTIVE_CLAIM_STATES,
+  adjudicateClaims as adjudicateClaimSet,
+  invalidateClaim as invalidateClaimState,
   isClaimVisible,
   runMemoryExtractor,
   runMemoryRecaller,
+  supersedeClaim as supersedeClaimState,
+  transitionClaimState,
   type AlgorithmSettings,
   type Claim,
+  type ClaimAdjudication,
+  type ClaimAdjudicationResult,
   type ClaimFilter,
   type ClaimKind,
+  type ClaimLifecycleFailure,
+  type ClaimPrecondition,
   type ClaimRecordedBy,
+  type ClaimStateChangeResult,
   type ClaimState,
   type ClaimSupport,
+  type ClaimValidity,
+  type ClaimValidityValidators,
   type ConversationMessage,
   type ExtractedClaimDraft,
   type MemoryExtractor,
@@ -39,6 +51,11 @@ import {
 } from './reconcile.js'
 import { MemoryAlgorithmRegistry } from './registry.js'
 import { InMemoryClaimStore } from './store.js'
+import {
+  baseDirFromScope,
+  checkClaimValidity,
+  createValidityStoreView,
+} from './validity.js'
 
 export const CONTEXT_MEMORY_SERVICE = 'contextMemory'
 export const MEMORY_OWNER = 'dsh-context-memory'
@@ -94,6 +111,9 @@ export interface MemoryServiceConfig {
   readonly recallLimit: number
   readonly recallBudgetTokens: number
   readonly recallPriority: number
+  readonly pinnedEnabled: boolean
+  readonly pinnedBudgetTokens: number
+  readonly pinnedLimit: number
   readonly defaultScopeKey: string
   readonly extractorId: string | null
   readonly recallerId: string | null
@@ -161,11 +181,19 @@ export function readMemoryServiceConfig(input: unknown): MemoryServiceConfig {
   const defaultScopeKey = typeof raw['scopeKey'] === 'string' && raw['scopeKey'].trim() !== '' ? raw['scopeKey'] : '*'
   const extractorId = typeof raw['extractorId'] === 'string' && raw['extractorId'] !== '' ? raw['extractorId'] : null
   const recallerId = typeof raw['recallerId'] === 'string' && raw['recallerId'] !== '' ? raw['recallerId'] : null
+  const pinnedEnabled = typeof recall['pinnedEnabled'] === 'boolean'
+    ? (recall['pinnedEnabled'] as boolean)
+    : typeof raw['pinnedEnabled'] === 'boolean'
+      ? (raw['pinnedEnabled'] as boolean)
+      : true
   return {
     recallEnabled: typeof recall['enabled'] === 'boolean' ? (recall['enabled'] as boolean) : typeof recall['recallEnabled'] === 'boolean' ? (recall['recallEnabled'] as boolean) : true,
     recallLimit: intOr(recall['limit'] ?? recall['recallLimit'], 5, 1, 50),
     recallBudgetTokens: intOr(recall['budgetTokens'] ?? recall['recallBudgetTokens'], 800, 1, 100_000),
     recallPriority: intOr(recall['priority'] ?? recall['recallPriority'], 20, -10_000, 10_000),
+    pinnedEnabled,
+    pinnedBudgetTokens: intOr(recall['pinnedBudgetTokens'] ?? raw['pinnedBudgetTokens'], 200, 1, 100_000),
+    pinnedLimit: intOr(recall['pinnedLimit'] ?? raw['pinnedLimit'], 5, 1, 50),
     defaultScopeKey,
     extractorId,
     recallerId,
@@ -202,6 +230,10 @@ export interface RememberInput {
   readonly tags?: readonly string[]
   readonly state?: ClaimState
   readonly importance?: number | null
+  readonly validFrom?: number
+  readonly validTo?: number
+  readonly preconditions?: readonly ClaimPrecondition[]
+  readonly validity?: ClaimValidity
 }
 
 export interface ExtractInput {
@@ -256,6 +288,32 @@ export interface RecallInput {
   readonly recallerId?: string | null
   readonly settings?: AlgorithmSettings
   readonly graph?: RecallGraph
+  /** Override the service clock for one recall snapshot. */
+  readonly now?: number
+  /** Override the workspace root used by file preconditions. */
+  readonly baseDir?: string | null
+}
+
+export interface ClaimLifecycleOptions {
+  readonly reason?: string | null
+  readonly at?: number
+}
+
+export interface ClaimPinResult {
+  readonly ok: true
+  readonly changed: boolean
+  readonly claim: Claim
+}
+
+export interface MemoryAdjudicateInput {
+  readonly claimIds: readonly string[]
+  readonly winnerId: string
+  readonly loserIds?: readonly string[] | null
+  readonly winnerState?: string | null
+  readonly loserState?: string
+  readonly reason?: string | null
+  readonly adjudicationId?: string
+  readonly at?: number
 }
 
 export interface MemoryService {
@@ -280,12 +338,38 @@ export interface MemoryService {
     evidenceBySeq?: ReadonlyMap<number, string>,
     evidenceResolver?: (episode: string | undefined, seq: number) => Promise<string | undefined> | string | undefined,
     budgetTokens?: number,
+    excludeClaimIds?: ReadonlySet<string>,
   ): Promise<Injection | null>
+  /** Ready-to-inject pinned claims (always-on core memory), or null when none fit. */
+  pinnedInjection(scopeKey?: string, budgetTokens?: number, now?: number): Injection | null
   /** Last recall/extract observed for a session; null fields mean no recorded activity. */
   sessionActivity(sessionId: string): MemorySessionActivity
   listClaims(filter?: ClaimFilter): readonly Claim[]
+  adjudications(): readonly ClaimAdjudication[]
   /** Change state; when scopeKey is supplied, an invisible claim is reported as not found. */
   mark(id: string, state: ClaimState, scopeKey?: string): Claim | undefined
+  updateState(
+    id: string,
+    state: ClaimState,
+    scopeKey?: string,
+    options?: ClaimLifecycleOptions,
+  ): ClaimStateChangeResult | ClaimLifecycleFailure
+  supersede(
+    id: string,
+    by: string,
+    scopeKey?: string,
+    options?: ClaimLifecycleOptions,
+  ): ClaimStateChangeResult | ClaimLifecycleFailure
+  invalidate(
+    id: string,
+    scopeKey?: string,
+    options?: ClaimLifecycleOptions,
+  ): ClaimStateChangeResult | ClaimLifecycleFailure
+  adjudicate(
+    input: MemoryAdjudicateInput,
+    scopeKey?: string,
+  ): ClaimAdjudicationResult | ClaimLifecycleFailure
+  pin(id: string, pinned: boolean, scopeKey?: string, at?: number): ClaimPinResult | ClaimLifecycleFailure
   claimWriter(sessionId?: string): { readonly ok: true; readonly claim: WriterClaim } | { readonly ok: false; readonly heldBy: WriterClaim }
   releaseWriter(sessionId?: string): boolean
   status(): {
@@ -307,6 +391,8 @@ export interface CreateMemoryServiceOptions {
   readonly now?: () => number
   /** Model and clock ports passed through to extractor/recaller runs. */
   readonly ports?: MemoryPorts
+  /** Optional mechanical validators for `claim.validity.type` values beyond file checks. */
+  readonly validityValidators?: ClaimValidityValidators
   /** Register the `memory:recall` phase on the core (default true). */
   readonly registerPhase?: boolean
 }
@@ -355,6 +441,7 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
           registry,
           config,
           store,
+          ...(options.validityValidators !== undefined ? { validityValidators: options.validityValidators } : {}),
           ...(algorithmPorts !== undefined ? { ports: algorithmPorts } : {}),
         }))
         useRecallPipeline = true
@@ -389,6 +476,10 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
       ...(draft.importance !== undefined ? { importance: draft.importance } : {}),
       ...(draft.support !== undefined ? { support: draft.support } : {}),
       ...(draft.tags !== undefined ? { tags: draft.tags } : {}),
+      ...(draft.validFrom !== undefined ? { validFrom: draft.validFrom } : {}),
+      ...(draft.validTo !== undefined ? { validTo: draft.validTo } : {}),
+      ...(draft.preconditions !== undefined ? { preconditions: draft.preconditions } : {}),
+      ...(draft.validity !== undefined ? { validity: draft.validity } : {}),
       ...(extractor !== undefined ? { recordedBy: { algorithm: extractor.id, ...(extractor.version !== undefined ? { version: extractor.version } : {}) } } : {}),
       createdAt: timestamp,
       updatedAt: timestamp,
@@ -470,6 +561,8 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
     input: RecallInput,
     recallerId: string,
     scopeKey: string,
+    at: number,
+    baseDir: string | null,
   ): Promise<readonly RecallHit[]> => {
     const queryItem: ContextItem = {
       id: `memory:query:${input.sessionId ?? 'global'}`,
@@ -486,6 +579,8 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
         recallerId,
         limit: input.limit ?? config.recallLimit,
         budgetTokens: input.budgetTokens ?? config.recallBudgetTokens,
+        now: at,
+        baseDir,
         ...(input.sessionId !== undefined ? { sessionId: input.sessionId } : {}),
         ...(input.graph !== undefined ? { graph: input.graph } : {}),
       },
@@ -536,6 +631,79 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
     }
   }
 
+  const visibleClaim = (id: string, scopeKey?: string): Claim | undefined => {
+    if (typeof id !== 'string' || id.trim() === '') return undefined
+    const claim = store.get(id)
+    if (claim === undefined) return undefined
+    if (scopeKey !== undefined && !isClaimVisible(claim, scopeKey)) return undefined
+    return claim
+  }
+
+  const commitStateChange = (
+    result: ClaimStateChangeResult | ClaimLifecycleFailure,
+  ): ClaimStateChangeResult | ClaimLifecycleFailure => {
+    if (!result.ok || !result.changed) return result
+    const stored = store.commit([result.claim])[0]
+    return stored === undefined ? result : { ...result, claim: stored }
+  }
+
+  const pinnedInjectionFor = (
+    scopeKey?: string,
+    budgetTokens?: number,
+    at?: number,
+  ): Injection | null => {
+    if (!config.pinnedEnabled) return null
+    const scope = scopeKey ?? config.defaultScopeKey
+    const timestamp = at !== undefined && Number.isFinite(at) ? at : now()
+    const configuredBudget = budgetTokens !== undefined && Number.isFinite(budgetTokens) && budgetTokens >= 0
+      ? Math.min(config.pinnedBudgetTokens, Math.floor(budgetTokens))
+      : config.pinnedBudgetTokens
+    if (configuredBudget <= 0) return null
+    const baseDir = baseDirFromScope(scope)
+    const validStore = createValidityStoreView(store, {
+      now: timestamp,
+      baseDir,
+      ...(options.validityValidators !== undefined ? { validators: options.validityValidators } : {}),
+    })
+    const claims = validStore
+      .list({ scopeKey: scope, states: ACTIVE_CLAIM_STATES, pinned: true })
+      .slice()
+      .sort((left, right) => {
+        const leftAt = Number(left._store?.['pinnedAt'] ?? 0) || 0
+        const rightAt = Number(right._store?.['pinnedAt'] ?? 0) || 0
+        if (leftAt !== rightAt) return rightAt - leftAt
+        return left.id.localeCompare(right.id)
+      })
+    const lines = [
+      `[context-memory · 核心记忆（pinned） · scope=${scope}]`,
+      '下面是固定为核心记忆的长期约束/偏好（始终有效；与当前用户消息冲突时以当前消息为准）：',
+    ]
+    const claimIds: string[] = []
+    let used = estimateTokens(lines.join('\n'))
+    for (const claim of claims) {
+      if (claimIds.length >= config.pinnedLimit) break
+      const recorded = claim.recordedBy?.algorithm
+      const algorithm = typeof recorded === 'string' && recorded.trim() !== '' ? ` · 记录算法：${recorded}` : ''
+      const line = `${renderClaimLine(claim)}${algorithm}`
+      const cost = estimateTokens(line)
+      if (used + cost > configuredBudget) break
+      used += cost
+      lines.push(line)
+      claimIds.push(claim.id)
+    }
+    if (claimIds.length === 0) return null
+    return makeInjection({
+      slot: 'memory:core',
+      kind: 'dsh-context-memory',
+      form: 'core',
+      priority: 20,
+      placement: 'prepend',
+      id: `pinned-${randomUUID()}`,
+      text: lines.join('\n'),
+      source: { algorithm: 'pinned', scopeKey: scope, claimIds },
+    })
+  }
+
   const service: MemoryService = {
     version: MEMORY_VERSION,
     store,
@@ -560,6 +728,10 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
         ...(input.recordedBy !== undefined ? { recordedBy: input.recordedBy } : {}),
         ...(input.tags !== undefined ? { tags: input.tags } : {}),
         ...(input.importance !== undefined ? { importance: input.importance } : {}),
+        ...(input.validFrom !== undefined ? { validFrom: input.validFrom } : {}),
+        ...(input.validTo !== undefined ? { validTo: input.validTo } : {}),
+        ...(input.preconditions !== undefined ? { preconditions: input.preconditions } : {}),
+        ...(input.validity !== undefined ? { validity: input.validity } : {}),
         createdAt: timestamp,
         updatedAt: timestamp,
       })
@@ -622,14 +794,21 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
       const recaller = registry.selectRecaller(input.recallerId ?? config.recallerId)
       if (recaller === undefined) return []
       const scopeKey = input.scopeKey ?? config.defaultScopeKey
+      const at = input.now !== undefined && Number.isFinite(input.now) ? input.now : now()
+      const baseDir = input.baseDir !== undefined ? input.baseDir : baseDirFromScope(scopeKey)
       let hits: readonly RecallHit[]
       if (useRecallPipeline) {
-        hits = await recallWithPipeline(input, recaller.id, scopeKey)
+        hits = await recallWithPipeline(input, recaller.id, scopeKey, at, baseDir)
       } else {
         const settings: Record<string, unknown> = {
           ...(config.recallerSettingsById[recaller.id] ?? {}),
           ...(input.settings ?? {}),
         }
+        const validStore = createValidityStoreView(store, {
+          now: at,
+          baseDir,
+          ...(options.validityValidators !== undefined ? { validators: options.validityValidators } : {}),
+        })
         const outcome = await runMemoryRecaller(
           recaller,
           {
@@ -637,14 +816,21 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
             scopeKey,
             limit: input.limit ?? config.recallLimit,
             budgetTokens: input.budgetTokens ?? config.recallBudgetTokens,
+            now: at,
+            baseDir,
             ...(Object.keys(settings).length > 0 ? { settings } : {}),
             ...(input.graph !== undefined ? { graph: input.graph } : {}),
           },
-          store,
+          validStore,
           algorithmPorts,
         )
         hits = outcome.ok ? outcome.result.hits : []
       }
+      hits = hits.filter((hit) => checkClaimValidity(hit.claim, {
+        now: at,
+        baseDir,
+        ...(options.validityValidators !== undefined ? { validators: options.validityValidators } : {}),
+      }))
       if (input.sessionId !== undefined && input.sessionId !== '') {
         rememberSession(lastRecalls, input.sessionId, {
           at: now(),
@@ -663,6 +849,7 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
       evidenceBySeq?: ReadonlyMap<number, string>,
       evidenceResolver?: (episode: string | undefined, seq: number) => Promise<string | undefined> | string | undefined,
       budgetTokens?: number,
+      excludeClaimIds?: ReadonlySet<string>,
     ): Promise<Injection | null> {
       if (!config.recallEnabled || query.trim() === '') return null
       const scope = scopeKey ?? config.defaultScopeKey
@@ -670,12 +857,15 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
         ? Math.floor(budgetTokens)
         : config.recallBudgetTokens
       if (effectiveBudget <= 0) return null
-      const hits = await service.recall({
+      const recalled = await service.recall({
         query,
         scopeKey: scope,
         budgetTokens: effectiveBudget,
         ...(sessionId !== undefined ? { sessionId } : {}),
       })
+      const hits = excludeClaimIds === undefined
+        ? recalled
+        : recalled.filter((hit) => !excludeClaimIds.has(hit.claim.id))
       if (hits.length === 0) return null
       const lines = [
         `[context-memory · recall · scope=${scope}]`,
@@ -741,17 +931,102 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
       })
     },
 
+    pinnedInjection: (scopeKey, budgetTokens, at) => pinnedInjectionFor(scopeKey, budgetTokens, at),
+
     sessionActivity: (sessionId: string): MemorySessionActivity => ({
       lastRecall: lastRecalls.get(sessionId) ?? null,
       lastExtract: lastExtracts.get(sessionId) ?? null,
     }),
 
     listClaims: (filter) => store.list(filter),
+    adjudications: () => store.listAdjudications(),
     mark: (id, state, scopeKey) => {
-      const claim = store.get(id)
-      if (claim === undefined) return undefined
-      if (scopeKey !== undefined && !isClaimVisible(claim, scopeKey)) return undefined
-      return store.mark(id, state)
+      const result = service.updateState(id, state, scopeKey)
+      return result.ok ? result.claim : undefined
+    },
+    updateState: (id, state, scopeKey, claimOptions = {}) => {
+      const claim = visibleClaim(id, scopeKey)
+      if (claim === undefined) return { ok: false, error: { code: 'not-found', message: `claim not found: ${id}` } }
+      const result = transitionClaimState(claim, state, {
+        action: 'mark',
+        reason: claimOptions.reason ?? null,
+        at: claimOptions.at ?? now(),
+      })
+      return commitStateChange(result)
+    },
+    supersede: (id, by, scopeKey, claimOptions = {}) => {
+      const claim = visibleClaim(id, scopeKey)
+      if (claim === undefined) return { ok: false, error: { code: 'not-found', message: `claim not found: ${id}` } }
+      const replacement = visibleClaim(by, scopeKey)
+      if (replacement === undefined) return { ok: false, error: { code: 'not-found', message: `replacement claim not found: ${by}` } }
+      const result = supersedeClaimState(claim, {
+        by: replacement.id,
+        reason: claimOptions.reason ?? null,
+        at: claimOptions.at ?? now(),
+      })
+      return commitStateChange(result)
+    },
+    invalidate: (id, scopeKey, claimOptions = {}) => {
+      const claim = visibleClaim(id, scopeKey)
+      if (claim === undefined) return { ok: false, error: { code: 'not-found', message: `claim not found: ${id}` } }
+      const result = invalidateClaimState(claim, {
+        reason: claimOptions.reason ?? null,
+        at: claimOptions.at ?? now(),
+      })
+      return commitStateChange(result)
+    },
+    adjudicate: (input, scopeKey) => {
+      const claimIds = Array.isArray(input.claimIds)
+        ? input.claimIds.filter((id): id is string => typeof id === 'string' && id !== '')
+        : []
+      const loserInput = Array.isArray(input.loserIds)
+        ? input.loserIds.filter((id): id is string => typeof id === 'string' && id !== '')
+        : null
+      const winnerId = typeof input.winnerId === 'string' ? input.winnerId : ''
+      const ids = [...new Set([...claimIds, winnerId, ...(loserInput ?? [])].filter((id) => id !== ''))]
+      if (ids.length < 2) return { ok: false, error: { code: 'invalid-arguments', message: 'adjudication needs at least two claims' } }
+      const claims: Claim[] = []
+      for (const id of ids) {
+        const claim = visibleClaim(id, scopeKey)
+        if (claim === undefined) return { ok: false, error: { code: 'not-found', message: `claim not found: ${id}` } }
+        claims.push(claim)
+      }
+      const at = input.at !== undefined && Number.isFinite(input.at) ? input.at : now()
+      const adjudicationId = typeof input.adjudicationId === 'string' && input.adjudicationId.trim() !== ''
+        ? input.adjudicationId.trim()
+        : `adj-${at}-${randomUUID().slice(0, 8)}`
+      const result = adjudicateClaimSet({
+        claims,
+        winnerId,
+        loserIds: loserInput,
+        winnerState: input.winnerState ?? null,
+        loserState: input.loserState ?? 'invalidated',
+        adjudicationId,
+        scopeKey: scopeKey ?? null,
+        at,
+        reason: input.reason ?? null,
+      })
+      if (!result.ok) return result
+      const storedClaims = store.commit(result.claims, [result.adjudication])
+      return { ...result, claims: storedClaims }
+    },
+    pin: (id, pinned, scopeKey, at) => {
+      const claim = visibleClaim(id, scopeKey)
+      if (claim === undefined) return { ok: false, error: { code: 'not-found', message: `claim not found: ${id}` } }
+      if (typeof pinned !== 'boolean') return { ok: false, error: { code: 'invalid-arguments', message: 'pinned must be a boolean' } }
+      if ((claim.pinned === true) === pinned) return { ok: true, changed: false, claim }
+      const timestamp = at !== undefined && Number.isFinite(at) ? at : now()
+      const metadata = {
+        ...(claim._store ?? {}),
+        ...(pinned ? { pinnedAt: timestamp } : { unpinnedAt: timestamp }),
+      }
+      const next: Claim = pinned
+        ? { ...claim, pinned: true, _store: metadata }
+        : (() => {
+            const { pinned: _dropped, ...rest } = claim
+            return { ...rest, _store: metadata }
+          })()
+      return { ok: true, changed: true, claim: store.put(next) }
     },
     claimWriter: (sessionId) => core.writers.acquire('memory', MEMORY_OWNER, sessionId !== undefined ? { sessionId } : {}),
     releaseWriter: (sessionId) => core.writers.release('memory', MEMORY_OWNER, sessionId),
@@ -777,18 +1052,36 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
       id: 'memory:recall',
       order: 20,
       async run(context) {
-        if (!config.recallEnabled || context.query.trim() === '') return {}
+        const scope = resolveMemoryScopeKey(config.defaultScopeKey, context.scopeKey)
+        let remaining = context.budget?.remainingTokens('memory')
+        const injections: Injection[] = []
+        let pinnedClaimIds = new Set<string>()
+        if (config.pinnedEnabled) {
+          const pinnedBudget = remaining !== undefined
+            ? Math.min(config.pinnedBudgetTokens, remaining)
+            : config.pinnedBudgetTokens
+          const pinned = service.pinnedInjection(scope, pinnedBudget)
+          if (pinned !== null) {
+            injections.push(pinned)
+            if (remaining !== undefined) remaining = Math.max(0, remaining - pinned.tokens)
+            const rawIds = pinned.message.source['claimIds']
+            if (Array.isArray(rawIds)) {
+              pinnedClaimIds = new Set(rawIds.filter((id): id is string => typeof id === 'string'))
+            }
+          }
+        }
+        if (!config.recallEnabled || context.query.trim() === '' || (remaining !== undefined && remaining <= 0)) {
+          return injections.length > 0 ? { injections } : {}
+        }
         const evidenceBySeq = context.evidenceBySeq
         const evidenceResolver = async (episode: string | undefined, seq: number): Promise<string | undefined> => {
           const targetSession = episode !== undefined && episode !== '' ? episode : context.sessionId
           const item = await core.context.retrieve(memoryEvidenceId(targetSession, seq))
           return item?.content
         }
-        const remaining = context.budget?.remainingTokens('memory')
         const recallBudget = remaining !== undefined
           ? Math.min(config.recallBudgetTokens, remaining)
           : config.recallBudgetTokens
-        const scope = resolveMemoryScopeKey(config.defaultScopeKey, context.scopeKey)
         const injection = await service.recallInjection(
           context.query,
           scope,
@@ -796,8 +1089,10 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
           evidenceBySeq,
           evidenceResolver,
           recallBudget,
+          pinnedClaimIds,
         )
-        return injection === null ? {} : { injections: [injection] }
+        if (injection !== null) injections.push(injection)
+        return injections.length > 0 ? { injections } : {}
       },
     })
   }

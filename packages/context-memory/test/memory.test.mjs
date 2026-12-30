@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createContextCore } from '@morning-start/dsh-context-core'
@@ -9,6 +9,8 @@ import {
   createMemoryService,
   createMemoryHttpPorts,
   createGraphIndex,
+  createValidityStoreView,
+  checkClaimValidity,
   evidenceConsensusRecaller,
   hybridRecaller,
   graphAnchoredRecaller,
@@ -16,6 +18,7 @@ import {
   intentAwareRecaller,
   lexicalRecaller,
   loadClaimsFromFile,
+  loadMemoryStoreFromFile,
   MEMORY_OWNER,
   MemoryAlgorithmRegistry,
   BUILTIN_MEMORY_EXTRACTORS,
@@ -26,10 +29,13 @@ import {
   recallGraphAnchored,
   reconcileClaims,
   resolveMemoryScopeKey,
+  saveMemoryStoreToFile,
+  temporalValidity,
   textSimilarity,
   tieredVerifiedRecaller,
   tokenize,
   userConstraintExtractor,
+  workspaceScopeKey,
 } from '../dist/index.js'
 
 test('in-memory store: global scope visible everywhere, filters and state changes work', () => {
@@ -194,15 +200,21 @@ test('memory:recall phase injects through contextCore with slot/budget/priority'
   const core = createContextCore({ config: { injectionBudgetTokens: 500 } })
   const service = createMemoryService({ core })
   service.remember({ text: 'always use pnpm to run tests', kind: 'rule', pinned: true })
+  service.remember({ text: 'the pnpm test command shares one workspace cache', kind: 'fact' })
   const messages = [{ role: 'user', content: [{ type: 'text', text: 'how to run pnpm tests' }], source: { kind: 'user' } }]
   const input = { sessionId: 's1', claimed: messages, decisionMessages: messages }
   const out = await core.applyPreStep(input)
   assert.equal(out.changed, true)
-  assert.equal(out.messages.length, 2)
-  const injected = out.messages[1]
-  assert.equal(injected.source.kind, 'dsh-context-memory')
-  assert.equal(injected.source.form, 'recall')
-  assert.match(injected.content[0].text, /always use pnpm/)
+  assert.equal(out.messages.length, 3)
+  const coreInjection = out.messages[0]
+  const recallInjection = out.messages[2]
+  assert.equal(coreInjection.source.kind, 'dsh-context-memory')
+  assert.equal(coreInjection.source.form, 'core')
+  assert.match(coreInjection.content[0].text, /always use pnpm/)
+  assert.equal(recallInjection.source.kind, 'dsh-context-memory')
+  assert.equal(recallInjection.source.form, 'recall')
+  assert.match(recallInjection.content[0].text, /workspace cache/)
+  assert.doesNotMatch(recallInjection.content[0].text, /always use pnpm/)
 
   // Disabled recall does not inject.
   const quietCore = createContextCore()
@@ -1267,4 +1279,192 @@ test('failed ingest rolls back an updated existing claim as well as its new draf
     assert.deepEqual(remaining[0].support, existing.support)
     assert.equal(core.writers.leasesSnapshot().length, 0)
   } finally { service.dispose() }
+})
+
+test('claim validity checks temporal bounds, file preconditions and injected validators before recall', async () => {
+  const dir = mkdtempSync(join(fileURLToPath(new URL('../../../tmp/', import.meta.url)), 'b2-validity-'))
+  const now = 1000
+  try {
+    writeFileSync(join(dir, 'present.txt'), 'present')
+    assert.equal(temporalValidity({ validFrom: now + 1 }, now).ok, false)
+    assert.equal(temporalValidity({ validTo: now - 1 }, now).ok, false)
+    assert.equal(temporalValidity({ validFrom: now, validTo: now }, now).ok, true)
+    assert.equal(temporalValidity({}, now).ok, true)
+
+    const absolutePresent = join(dir, 'present.txt')
+    const absoluteMissing = join(dir, 'missing.txt')
+    const precondition = (value, extra = {}) => ({
+      id: 'p', text: 'file rule', kind: 'rule', state: 'observed', scopeKey: 'w:/p',
+      preconditions: [{ check: 'file-exists', value }],
+      ...extra,
+    })
+    assert.equal(checkClaimValidity(precondition(absolutePresent), { now, baseDir: dir }), true)
+    assert.equal(checkClaimValidity(precondition(absoluteMissing), { now, baseDir: dir }), false)
+    assert.equal(checkClaimValidity(precondition(absolutePresent, { validity: { type: 'file', value: absolutePresent, expect: 'missing' } }), { now, baseDir: dir }), false)
+    assert.equal(checkClaimValidity(precondition(absoluteMissing, { validity: { type: 'file', value: absoluteMissing, expect: 'missing' } }), { now, baseDir: dir }), true)
+    assert.equal(checkClaimValidity(precondition('unchecked.txt'), { now, baseDir: null }), true, 'missing workspace root is unverifiable')
+    assert.equal(checkClaimValidity({ ...precondition('x'), preconditions: [{ check: 'step-range', value: '1-2' }] }, { now }), true)
+    assert.equal(checkClaimValidity({ ...precondition(absolutePresent), validity: { type: 'commit', value: 'abc' } }, { now, validators: { commit: () => false } }), false)
+    assert.equal(checkClaimValidity({ ...precondition(absolutePresent), validity: { type: 'commit', value: 'abc' } }, { now, validators: { commit: () => { throw new Error('git unavailable') } } }), true)
+    assert.equal(checkClaimValidity({ ...precondition(absoluteMissing), validity: { type: 'file', value: absoluteMissing, expect: 'exists' } }, { now, baseDir: dir }), false)
+
+    const scope = workspaceScopeKey(dir)
+    const store = createInMemoryClaimStore()
+    const view = createValidityStoreView(store, { now, baseDir: dir })
+    store.put({ id: 'future', text: 'future', kind: 'rule', state: 'observed', scopeKey: scope, validFrom: now + 1 })
+    store.put({ id: 'expired', text: 'expired', kind: 'rule', state: 'observed', scopeKey: scope, validTo: now - 1 })
+    assert.deepEqual(view.list({ scopeKey: scope }), [])
+
+    const service = createMemoryService({
+      core: createContextCore(),
+      now: () => now,
+      config: { recallerId: 'lexical-recall' },
+    })
+    try {
+      service.remember({ text: 'alphaonlytoken', kind: 'fact', scopeKey: scope, validFrom: now + 1 })
+      service.remember({ text: 'betaonlytoken', kind: 'fact', scopeKey: scope, validTo: now - 1 })
+      service.remember({ text: 'gammaonlytoken', kind: 'fact', scopeKey: scope, preconditions: [{ check: 'file-exists', value: absolutePresent }] })
+      service.remember({ text: 'deltaonlytoken', kind: 'fact', scopeKey: scope, preconditions: [{ check: 'file-exists', value: absoluteMissing }] })
+      assert.deepEqual(await service.recall({ query: 'alphaonlytoken', scopeKey: scope }), [])
+      assert.deepEqual(await service.recall({ query: 'betaonlytoken', scopeKey: scope }), [])
+      assert.equal((await service.recall({ query: 'gammaonlytoken', scopeKey: scope }))[0]?.claim.text, 'gammaonlytoken')
+      assert.deepEqual(await service.recall({ query: 'deltaonlytoken', scopeKey: scope }), [])
+    } finally {
+      service.dispose()
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('lifecycle service enforces scope, transitions and adjudication records', () => {
+  const service = createMemoryService({ core: createContextCore(), registerPhase: false, now: () => 1000 })
+  try {
+    const old = service.remember({ text: 'old deployment rule', kind: 'rule', scopeKey: 'w:/p' })
+    const replacement = service.remember({ text: 'new deployment rule', kind: 'rule', scopeKey: 'w:/p' })
+    const hidden = service.remember({ text: 'other project rule', kind: 'rule', scopeKey: 'w:/other' })
+
+    const hiddenResult = service.invalidate(hidden.id, 'w:/p')
+    assert.equal(hiddenResult.ok, false)
+    assert.equal(hiddenResult.error.code, 'not-found')
+    assert.equal(service.store.get(hidden.id)?.state, 'observed')
+
+    const superseded = service.supersede(old.id, replacement.id, 'w:/p', { reason: 'corrected' })
+    assert.equal(superseded.ok, true)
+    assert.equal(superseded.changed, true)
+    assert.equal(service.store.get(old.id)?.state, 'invalidated')
+    assert.equal(service.store.get(old.id)?.supersededBy, replacement.id)
+    assert.equal(service.store.get(old.id)?.validTo, 1000)
+    assert.equal(service.store.get(old.id)?._store?.lifecycle?.action, 'supersede')
+    const repeat = service.supersede(old.id, replacement.id, 'w:/p')
+    assert.equal(repeat.ok, true)
+    assert.equal(repeat.changed, false)
+    const conflict = service.supersede(old.id, hidden.id, 'w:/p')
+    assert.equal(conflict.ok, false)
+    assert.equal(conflict.error.code, 'not-found')
+
+    const semantic = service.updateState(replacement.id, 'semantic', 'w:/p')
+    assert.equal(semantic.ok, true)
+    const invalid = service.updateState(replacement.id, 'observed', 'w:/p')
+    assert.equal(invalid.ok, false)
+    assert.equal(invalid.error.code, 'claim/invalid-transition')
+
+    const winner = service.remember({ text: 'winner rule', kind: 'rule', scopeKey: 'w:/p' })
+    const loser = service.remember({ text: 'loser rule', kind: 'rule', scopeKey: 'w:/p' })
+    assert.equal(service.updateState(winner.id, 'disputed', 'w:/p').ok, true)
+    const adjudicated = service.adjudicate({
+      claimIds: [winner.id, loser.id],
+      winnerId: winner.id,
+      reason: 'latest evidence',
+    }, 'w:/p')
+    assert.equal(adjudicated.ok, true)
+    assert.equal(adjudicated.adjudication.winnerId, winner.id)
+    assert.equal(adjudicated.adjudication.loserIds[0], loser.id)
+    assert.equal(service.store.get(winner.id)?.state, 'observed')
+    assert.equal(service.store.get(loser.id)?.state, 'invalidated')
+    assert.equal(service.store.get(loser.id)?.validTo, 1000)
+    assert.equal(service.adjudications().length, 1)
+    assert.equal(service.adjudications()[0]?.reason, 'latest evidence')
+  } finally {
+    service.dispose()
+  }
+})
+
+test('pinned core memory is injected without query recall and respects validity, limit and budget', async () => {
+  const now = 1000
+  const core = createContextCore({ config: { injectionBudgetTokens: 500 } })
+  const service = createMemoryService({
+    core,
+    now: () => now,
+    config: {
+      defaultScopeKey: 'w:/p',
+      recall: { enabled: false, pinnedEnabled: true, pinnedBudgetTokens: 200, pinnedLimit: 1 },
+    },
+  })
+  try {
+    service.remember({ text: 'always use core rule', kind: 'rule', scopeKey: 'w:/p', pinned: true })
+    service.remember({ text: 'second pinned rule', kind: 'rule', scopeKey: 'w:/p', pinned: true })
+    service.remember({ text: 'expired pinned rule', kind: 'rule', scopeKey: 'w:/p', pinned: true, validTo: now - 1 })
+    const pinned = service.pinnedInjection('w:/p')
+    assert.ok(pinned)
+    assert.equal(pinned.slot, 'memory:core')
+    assert.equal(pinned.message.content[0].text.includes('always use core rule'), true)
+    assert.equal(pinned.message.content[0].text.includes('second pinned rule'), false)
+    assert.equal(pinned.message.content[0].text.includes('expired pinned rule'), false)
+    assert.equal(pinned.message.source.claimIds?.length, 1)
+
+    const messages = [{ role: 'user', content: [{ type: 'text', text: 'unrelated question' }], source: { kind: 'user' } }]
+    const out = await core.applyPreStep({
+      sessionId: 's1',
+      scopeKey: 'w:/p',
+      claimed: messages,
+      decisionMessages: messages,
+    })
+    assert.equal(out.changed, true)
+    assert.equal(out.messages.length, 2)
+    assert.equal(out.messages[0].source.form, 'core')
+    assert.match(out.messages[0].content[0].text, /always use core rule/)
+    assert.equal(out.messages[0].source.claimIds.length, 1)
+  } finally {
+    service.dispose()
+  }
+
+  const tightCore = createContextCore()
+  const tight = createMemoryService({
+    core: tightCore,
+    now: () => now,
+    config: { defaultScopeKey: 'w:/p', recall: { pinnedEnabled: true, pinnedBudgetTokens: 42, pinnedLimit: 5 } },
+  })
+  try {
+    tight.remember({ text: `long pinned ${'x'.repeat(200)}`, kind: 'rule', scopeKey: 'w:/p', pinned: true })
+    assert.equal(tight.pinnedInjection('w:/p'), null)
+  } finally {
+    tight.dispose()
+  }
+})
+
+test('memory store persists claims and adjudications together', () => {
+  const dir = mkdtempSync(join(fileURLToPath(new URL('../../../tmp/', import.meta.url)), 'b2-persist-'))
+  try {
+    const file = join(dir, 'claims.json')
+    let snapshots = 0
+    const store = createInMemoryClaimStore({
+      onSnapshotChange: (claims, adjudications) => {
+        snapshots += 1
+        assert.equal(saveMemoryStoreToFile(file, claims, adjudications), true)
+      },
+    })
+    store.put({ id: 'a', text: 'authoritative rule', kind: 'rule', state: 'observed', scopeKey: 'w:/p' })
+    const adjudication = {
+      id: 'adj-1', action: 'adjudicate', at: 2000, createdAt: 2000, scopeKey: 'w:/p',
+      claimIds: ['a'], winnerId: 'a', winnerState: 'observed', loserIds: [], loserState: 'invalidated',
+    }
+    store.commit([store.get('a')], [adjudication])
+    const loaded = loadMemoryStoreFromFile(file)
+    assert.equal(loaded.claims[0].id, 'a')
+    assert.equal(loaded.adjudications[0].id, 'adj-1')
+    assert.equal(snapshots, 2)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

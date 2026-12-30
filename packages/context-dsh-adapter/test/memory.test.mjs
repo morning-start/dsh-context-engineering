@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createContextCore } from '@morning-start/dsh-context-core'
@@ -21,9 +21,14 @@ test('memory row keeps the bundle memory subpath exports for the core API and to
   assert.equal(typeof memoryRow.createInMemoryClaimStore, 'function')
   assert.equal(typeof memoryRow.createMemoryHttpPorts, 'function')
   assert.equal(typeof memoryRow.loadClaimsFromFile, 'function')
+  assert.equal(typeof memoryRow.loadMemoryStoreFromFile, 'function')
   assert.ok(memoryRow.CLAIM_STATES.includes('observed'))
   assert.equal(typeof memoryRow.createMemorySearchTool, 'function')
   assert.equal(typeof memoryRow.createMemoryMarkTool, 'function')
+  assert.equal(typeof memoryRow.createMemoryPinTool, 'function')
+  assert.equal(typeof memoryRow.createMemorySupersedeTool, 'function')
+  assert.equal(typeof memoryRow.createMemoryInvalidateTool, 'function')
+  assert.equal(typeof memoryRow.createMemoryAdjudicateTool, 'function')
   assert.equal(typeof memoryRow.createMemoryExtractTool, 'function')
   assert.equal(typeof memoryRow.registerMemoryTools, 'function')
 })
@@ -99,7 +104,10 @@ test('memory tools search, mark and extract through the tools registry', async (
   const ctx = { get: (name) => services.get(name), provide: (name, value) => services.set(name, value) }
   apply(ctx, { persist: false })
   const service = services.get('contextMemory')
-  assert.deepEqual(tools.map((tool) => tool.name), ['memory_search', 'memory_mark', 'memory_extract_now'])
+  assert.deepEqual(tools.map((tool) => tool.name), [
+    'memory_search', 'memory_mark', 'memory_pin', 'memory_supersede',
+    'memory_invalidate', 'memory_adjudicate', 'memory_extract_now',
+  ])
 
   const claim = service.remember({ text: 'always use pnpm', kind: 'rule' })
   const search = tools.find((tool) => tool.name === 'memory_search')
@@ -234,7 +242,10 @@ test('memory tools wait for a tools service that activates after the row', () =>
   apply(ctx, { persist: false })
   services.set('tools', { register: (tool) => { tools.push(tool) } })
   for (const callback of deferred) callback({ get: (name) => services.get(name), provide: (name, value) => services.set(name, value) })
-  assert.deepEqual(tools.map((tool) => tool.name), ['memory_search', 'memory_mark', 'memory_extract_now'])
+  assert.deepEqual(tools.map((tool) => tool.name), [
+    'memory_search', 'memory_mark', 'memory_pin', 'memory_supersede',
+    'memory_invalidate', 'memory_adjudicate', 'memory_extract_now',
+  ])
 })
 
 test('conversation events include assistant and tool evidence but skip injected user and digest messages', () => {
@@ -361,5 +372,162 @@ test('memory:recall TVR phase reads raw evidence from live session snapshot even
     assert.deepEqual(injected.source.evidenceSeqs, [2])
   } finally {
     service.dispose()
+  }
+})
+
+test('memory tools manage lifecycle and pinned core memory within the current workspace scope', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'dsh-memory-lifecycle-tools-'))
+  const rootA = join(base, 'workspace-a')
+  const rootB = join(base, 'workspace-b')
+  mkdirSync(rootA)
+  mkdirSync(rootB)
+  let service
+  try {
+    const core = createContextCore({ config: { injectionBudgetTokens: 500 } })
+    const services = new Map()
+    const tools = []
+    services.set('contextCore', core)
+    services.set('tools', { register: (tool) => { tools.push(tool); return () => undefined } })
+    const cwdByAgent = new Map([['sA', rootA], ['sB', rootB]])
+    services.set('workingDirectory', { ensure: (agent) => cwdByAgent.get(agent?.id) })
+    const ctx = {
+      get: (name) => services.get(name),
+      provide: (name, value) => services.set(name, value),
+    }
+    apply(ctx, { persist: false, extractOnTurnEnd: false, recallerId: 'lexical-recall' })
+    service = services.get('contextMemory')
+    const byName = new Map(tools.map((tool) => [tool.name, tool]))
+    assert.deepEqual([...byName.keys()], [
+      'memory_search', 'memory_mark', 'memory_pin', 'memory_supersede',
+      'memory_invalidate', 'memory_adjudicate', 'memory_extract_now',
+    ])
+
+    const scopeA = workspaceScopeKey(realpathSync.native(rootA))
+    const scopeB = workspaceScopeKey(realpathSync.native(rootB))
+    const execA = { agent: { id: 'sA' } }
+    const coreClaim = service.remember({ text: 'core pinned rule token', kind: 'rule', scopeKey: scopeA })
+    const oldClaim = service.remember({ text: 'legacy deployment token', kind: 'rule', scopeKey: scopeA })
+    const replacement = service.remember({ text: 'current deployment token', kind: 'rule', scopeKey: scopeA })
+    const hidden = service.remember({ text: 'hidden other project token', kind: 'rule', scopeKey: scopeB })
+
+    const pinned = await byName.get('memory_pin').execute({ id: coreClaim.id }, execA)
+    assert.equal(pinned.ok, true)
+    assert.equal(pinned.changed, true)
+    assert.equal(service.store.get(coreClaim.id)?.pinned, true)
+    assert.deepEqual(
+      await byName.get('memory_pin').execute({ id: hidden.id }, execA),
+      { ok: false, error: 'not-found' },
+    )
+    assert.equal(service.store.get(hidden.id)?.pinned, undefined)
+
+    const messages = [{ role: 'user', content: [{ type: 'text', text: 'plain unrelated question' }], source: { kind: 'user' } }]
+    const injected = await core.applyPreStep({
+      sessionId: 'sA',
+      scopeKey: scopeA,
+      claimed: messages,
+      decisionMessages: messages,
+    })
+    assert.equal(injected.changed, true)
+    assert.equal(injected.messages.length, 2)
+    assert.equal(injected.messages[0].source.form, 'core')
+    assert.match(injected.messages[0].content[0].text, /core pinned rule token/)
+    assert.doesNotMatch(injected.messages[0].content[0].text, /hidden other project/)
+
+    const superseded = await byName.get('memory_supersede').execute(
+      { id: oldClaim.id, by: replacement.id, reason: 'migrated' },
+      execA,
+    )
+    assert.equal(superseded.ok, true)
+    assert.equal(service.store.get(oldClaim.id)?.state, 'invalidated')
+    assert.equal(service.store.get(oldClaim.id)?.supersededBy, replacement.id)
+    assert.deepEqual(
+      await byName.get('memory_supersede').execute({ id: replacement.id, by: hidden.id }, execA),
+      { ok: false, error: 'not-found' },
+    )
+
+    const allManaged = await byName.get('memory_search').execute({ query: 'legacy deployment token' }, execA)
+    assert.equal(allManaged.ok, true)
+    assert.equal(allManaged.claims[0]?.id, oldClaim.id)
+    assert.equal(allManaged.claims[0]?.state, 'invalidated')
+    const activeOnly = await byName.get('memory_search').execute({ query: 'legacy deployment token', includeInactive: false }, execA)
+    assert.deepEqual(activeOnly.claims, [])
+    const hiddenSearch = await byName.get('memory_search').execute({ query: 'hidden other project' }, execA)
+    assert.deepEqual(hiddenSearch.claims, [])
+
+    const invalidated = await byName.get('memory_invalidate').execute(
+      { id: replacement.id, reason: 'superseded manually' },
+      execA,
+    )
+    assert.equal(invalidated.ok, true)
+    assert.equal(service.store.get(replacement.id)?.state, 'invalidated')
+
+    const winner = service.remember({ text: 'adjudication winner token', kind: 'fact', scopeKey: scopeA })
+    const loser = service.remember({ text: 'adjudication loser token', kind: 'fact', scopeKey: scopeA })
+    assert.equal(service.updateState(winner.id, 'disputed', scopeA).ok, true)
+    const adjudicated = await byName.get('memory_adjudicate').execute(
+      { claimIds: [winner.id, loser.id], winnerId: winner.id, reason: 'latest evidence' },
+      execA,
+    )
+    assert.equal(adjudicated.ok, true)
+    assert.equal(adjudicated.adjudication.winnerId, winner.id)
+    assert.equal(service.store.get(winner.id)?.state, 'observed')
+    assert.equal(service.store.get(loser.id)?.state, 'invalidated')
+    assert.equal(service.adjudications().length, 1)
+  } finally {
+    service?.dispose()
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('memory lifecycle and adjudication records persist and reload from the memory row storage', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-memory-lifecycle-persist-'))
+  const file = join(dir, 'claims.json')
+  let firstService
+  let secondService
+  try {
+    const host = () => {
+      const services = new Map()
+      const ctx = {
+        get: (name) => services.get(name),
+        provide: (name, value) => services.set(name, value),
+      }
+      services.set('contextCore', createContextCore())
+      apply(ctx, { persist: true, storagePath: file, extractOnTurnEnd: false })
+      return services.get('contextMemory')
+    }
+    firstService = host()
+    const oldClaim = firstService.remember({ text: 'persist old rule', kind: 'rule', scopeKey: 'w:/p' })
+    const replacement = firstService.remember({ text: 'persist replacement rule', kind: 'rule', scopeKey: 'w:/p' })
+    assert.equal(firstService.supersede(oldClaim.id, replacement.id, 'w:/p').ok, true)
+    const winner = firstService.remember({ text: 'persist winner', kind: 'rule', scopeKey: 'w:/p' })
+    const loser = firstService.remember({ text: 'persist loser', kind: 'rule', scopeKey: 'w:/p' })
+    assert.equal(firstService.updateState(winner.id, 'disputed', 'w:/p').ok, true)
+    const adjudicated = firstService.adjudicate({
+      claimIds: [winner.id, loser.id],
+      winnerId: winner.id,
+      reason: 'persist this adjudication',
+    }, 'w:/p')
+    assert.equal(adjudicated.ok, true)
+    assert.equal(firstService.pin(winner.id, true, 'w:/p').ok, true)
+    firstService.dispose()
+
+    const raw = JSON.parse(readFileSync(file, 'utf8'))
+    assert.equal(raw.version, 2)
+    assert.equal(raw.claims.length, 4)
+    assert.equal(raw.adjudications.length, 1)
+    assert.equal(raw.adjudications[0].winnerId, winner.id)
+    assert.equal(raw.claims.find((claim) => claim.id === winner.id).pinned, true)
+
+    secondService = host()
+    assert.equal(secondService.listClaims().length, 4)
+    assert.equal(secondService.store.get(oldClaim.id)?.state, 'invalidated')
+    assert.equal(secondService.store.get(oldClaim.id)?.supersededBy, replacement.id)
+    assert.equal(secondService.adjudications().length, 1)
+    assert.equal(secondService.adjudications()[0]?.reason, 'persist this adjudication')
+    assert.equal(secondService.store.get(winner.id)?.pinned, true)
+  } finally {
+    secondService?.dispose()
+    firstService?.dispose()
+    rmSync(dir, { recursive: true, force: true })
   }
 })

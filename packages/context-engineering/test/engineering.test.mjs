@@ -74,7 +74,7 @@ test('memory recall flows end to end through the unified pre-step pipeline', asy
   applyMemory(host.ctx, { persist: false })
   applyEngineering(host.ctx)
   const memory = host.services.get('contextMemory')
-  memory.remember({ text: '必须用 pnpm 跑测试', kind: 'rule', pinned: true })
+  memory.remember({ text: '必须用 pnpm 跑测试', kind: 'rule' })
   const payload = {
     agent: { id: 's1', session: {} },
     messages: [{ role: 'user', content: [{ type: 'text', text: 'pnpm 测试怎么跑' }], source: { kind: 'user' } }],

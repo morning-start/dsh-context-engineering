@@ -3,13 +3,18 @@ import assert from 'node:assert/strict'
 import {
   ContractError,
   ACTIVE_CLAIM_STATES,
+  adjudicateClaims,
+  canTransitionClaimState,
   defineMemoryExtractor,
   defineMemoryRecaller,
   estimateTokens,
+  invalidateClaim,
   isClaimVisible,
   isWorkspaceScopeAncestor,
   runMemoryExtractor,
   runMemoryRecaller,
+  supersedeClaim,
+  transitionClaimState,
   validateMemoryExtractor,
   validateMemoryRecaller,
   validateRecallResult,
@@ -125,4 +130,92 @@ test('recall metadata contracts accept signals, intent contributions and verific
     ],
   }
   assert.equal(validateRecallResult(result).ok, true)
+})
+
+test('claim lifecycle transitions enforce the state graph and idempotence', () => {
+  const base = { id: 'c1', text: 'rule', kind: 'rule', state: 'observed', scopeKey: '*' }
+  assert.equal(canTransitionClaimState('observed', 'invalidated'), true)
+  assert.equal(canTransitionClaimState('invalidated', 'observed'), true)
+  assert.equal(canTransitionClaimState('semantic', 'observed'), false)
+  assert.equal(canTransitionClaimState('observed', 'bogus'), false)
+
+  const closed = transitionClaimState(base, 'invalidated', { at: 1000, reason: 'wrong' })
+  assert.equal(closed.ok, true)
+  assert.equal(closed.claim.state, 'invalidated')
+  assert.equal(closed.claim.validTo, 1000)
+  assert.equal(closed.claim._store?.validToAuto, true)
+  assert.equal(closed.claim._store?.stateReason, 'wrong')
+
+  const reopened = transitionClaimState(closed.claim, 'observed', { at: 2000 })
+  assert.equal(reopened.ok, true)
+  assert.equal(reopened.claim.state, 'observed')
+  assert.equal(reopened.claim.validTo, undefined)
+  assert.equal(reopened.claim._store?.validToAuto, false)
+
+  const same = transitionClaimState(reopened.claim, 'observed', { at: 3000 })
+  assert.equal(same.ok, true)
+  assert.equal(same.changed, false)
+
+  const blocked = transitionClaimState({ ...base, state: 'semantic' }, 'observed')
+  assert.equal(blocked.ok, false)
+  assert.equal(blocked.error.code, 'claim/invalid-transition')
+})
+
+test('supersede and invalidate record replacements without deleting records', () => {
+  const old = { id: 'old', text: 'old rule', kind: 'rule', state: 'observed', scopeKey: 'w:/p' }
+  const superseded = supersedeClaim(old, { by: 'new', at: 500, reason: 'corrected' })
+  assert.equal(superseded.ok, true)
+  assert.equal(superseded.claim.state, 'invalidated')
+  assert.equal(superseded.claim.supersededBy, 'new')
+  assert.equal(superseded.claim._store?.supersededBy, 'new')
+  assert.equal(superseded.claim._store?.lifecycle?.supersededBy, 'new')
+  assert.equal(superseded.claim.validTo, 500)
+  assert.equal(superseded.claim._store?.validToAuto, true)
+
+  const repeat = supersedeClaim(superseded.claim, { by: 'new', at: 600 })
+  assert.equal(repeat.ok, true)
+  assert.equal(repeat.changed, false)
+  const conflict = supersedeClaim(superseded.claim, { by: 'other', at: 600 })
+  assert.equal(conflict.ok, false)
+  assert.equal(conflict.error.code, 'claim/already-superseded')
+  const self = supersedeClaim(old, { by: 'old' })
+  assert.equal(self.ok, false)
+
+  const invalidated = invalidateClaim(old, { at: 700, reason: 'obsolete' })
+  assert.equal(invalidated.ok, true)
+  assert.equal(invalidated.claim.state, 'invalidated')
+  assert.equal(invalidated.claim._store?.lifecycle?.action, 'invalidate')
+  assert.equal(invalidated.claim._store?.lifecycle?.reason, 'obsolete')
+})
+
+test('adjudication returns updated winner/loser claims and a durable record shape', () => {
+  const claims = [
+    { id: 'win', text: 'keep this', kind: 'rule', state: 'disputed', scopeKey: 'w:/p' },
+    { id: 'lose', text: 'drop this', kind: 'rule', state: 'observed', scopeKey: 'w:/p' },
+  ]
+  const result = adjudicateClaims({
+    claims,
+    winnerId: 'win',
+    adjudicationId: 'adj-1',
+    scopeKey: 'w:/p',
+    at: 1200,
+    reason: 'new evidence',
+  })
+  assert.equal(result.ok, true)
+  assert.equal(result.adjudication.id, 'adj-1')
+  assert.deepEqual(result.adjudication.claimIds, ['win', 'lose'])
+  assert.deepEqual(result.adjudication.loserIds, ['lose'])
+  assert.equal(result.claims.find((claim) => claim.id === 'win')?.state, 'observed')
+  const loser = result.claims.find((claim) => claim.id === 'lose')
+  assert.equal(loser?.state, 'invalidated')
+  assert.equal(loser?.validTo, 1200)
+
+  const bad = adjudicateClaims({
+    claims: [{ ...claims[0], state: 'semantic' }, claims[1]],
+    winnerId: 'win',
+    winnerState: 'observed',
+    adjudicationId: 'adj-bad',
+  })
+  assert.equal(bad.ok, false)
+  assert.equal(bad.error.code, 'claim/invalid-transition')
 })
