@@ -67,17 +67,36 @@ export interface ProviderToolsPolicy {
   readonly deny?: readonly string[]
 }
 
+/** Reconnect policy passed through to the host MCP client. */
+export interface ProviderMcpReconnectPolicy {
+  readonly enabled?: boolean
+  readonly initialDelayMs?: number
+  readonly maxDelayMs?: number
+  readonly maxAttempts?: number
+}
+
 export interface ProviderMcpDeclaration {
   readonly transport: McpTransport
   /** stdio only: executable to launch. */
   readonly command?: string
   readonly args?: readonly string[]
+  /** stdio only: working directory for the server process. */
+  readonly cwd?: string
   /** streamable-http only: endpoint URL. */
   readonly url?: string
   readonly env?: Readonly<Record<string, string>>
   readonly headers?: Readonly<Record<string, string>>
   /** on-demand is preferred for providers with many tools. */
   readonly toolLoading?: ToolLoadingMode
+  /** Host MCP client budgets and lifecycle options. */
+  readonly toolCallTimeoutMs?: number
+  readonly startupTimeoutMs?: number
+  readonly closeTimeoutMs?: number
+  readonly expandTemplates?: boolean
+  readonly failOnStartupError?: boolean
+  readonly maxInstructionBytes?: number
+  readonly reconnect?: ProviderMcpReconnectPolicy
+  readonly catalogDescriptionMaxLength?: number
 }
 
 export interface ProviderManifest {
@@ -146,6 +165,14 @@ function isStringRecord(value: unknown): value is Record<string, string> {
   return isObject(value) && Object.values(value).every((entry) => typeof entry === 'string')
 }
 
+function isPositiveNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+}
+
+function isPositiveInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0
+}
+
 /** Scope and transport compatibility: hosted MCP is global-only. */
 export function providerScopeSupportsTransport(scope: ProviderScope, transport: McpTransport): boolean {
   if (scope === 'skills') return false
@@ -201,6 +228,31 @@ export function validateProviderManifest(input: unknown): ValidationResult {
       if (mcp['toolLoading'] !== undefined && (typeof mcp['toolLoading'] !== 'string' || !(TOOL_LOADING_MODES as readonly string[]).includes(mcp['toolLoading']))) {
         bad('mcp.toolLoading', `toolLoading must be one of ${TOOL_LOADING_MODES.join('|')}`)
       }
+      if (mcp['cwd'] !== undefined) {
+        if (transport !== 'stdio') bad('mcp.cwd', 'cwd is only supported for stdio transport')
+        else if (typeof mcp['cwd'] !== 'string' || mcp['cwd'].trim() === '') bad('mcp.cwd', 'cwd must be a non-empty string when present')
+      }
+      for (const key of ['toolCallTimeoutMs', 'startupTimeoutMs', 'closeTimeoutMs'] as const) {
+        if (mcp[key] !== undefined && !isPositiveNumber(mcp[key])) bad(`mcp.${key}`, `${key} must be a positive number when present`)
+      }
+      if (mcp['expandTemplates'] !== undefined && typeof mcp['expandTemplates'] !== 'boolean') bad('mcp.expandTemplates', 'expandTemplates must be a boolean when present')
+      if (mcp['failOnStartupError'] !== undefined && typeof mcp['failOnStartupError'] !== 'boolean') bad('mcp.failOnStartupError', 'failOnStartupError must be a boolean when present')
+      if (mcp['maxInstructionBytes'] !== undefined && !isPositiveInteger(mcp['maxInstructionBytes'])) bad('mcp.maxInstructionBytes', 'maxInstructionBytes must be a positive integer when present')
+      if (mcp['catalogDescriptionMaxLength'] !== undefined && !(isPositiveInteger(mcp['catalogDescriptionMaxLength']) && mcp['catalogDescriptionMaxLength'] >= 4)) {
+        bad('mcp.catalogDescriptionMaxLength', 'catalogDescriptionMaxLength must be an integer >= 4 when present')
+      }
+      if (mcp['reconnect'] !== undefined) {
+        if (!isObject(mcp['reconnect'])) {
+          bad('mcp.reconnect', 'reconnect must be an object when present')
+        } else {
+          const reconnect = mcp['reconnect']
+          if (reconnect['enabled'] !== undefined && typeof reconnect['enabled'] !== 'boolean') bad('mcp.reconnect.enabled', 'enabled must be a boolean when present')
+          for (const key of ['initialDelayMs', 'maxDelayMs'] as const) {
+            if (reconnect[key] !== undefined && !isPositiveNumber(reconnect[key])) bad(`mcp.reconnect.${key}`, `${key} must be a positive number when present`)
+          }
+          if (reconnect['maxAttempts'] !== undefined && !isPositiveInteger(reconnect['maxAttempts'])) bad('mcp.reconnect.maxAttempts', 'maxAttempts must be a positive integer when present')
+        }
+      }
       if (mcp['toolLoading'] === 'eager') warnings.push('toolLoading=eager keeps every tool loaded; on-demand is preferred for large tool sets')
     }
   }
@@ -237,6 +289,7 @@ export function defineProviderManifest(input: ProviderManifest): ProviderManifes
     if (mcp.args !== undefined) Object.freeze(mcp.args)
     if (mcp.env !== undefined) Object.freeze(mcp.env)
     if (mcp.headers !== undefined) Object.freeze(mcp.headers)
+    if (mcp.reconnect !== undefined) Object.freeze(mcp.reconnect)
     Object.freeze(mcp)
   }
   if (input.skills !== undefined) Object.freeze(input.skills)

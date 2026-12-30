@@ -98,11 +98,20 @@ export function mcpInputOf(pack: ProviderPack, serverName: string = pack.manifes
     if (mcp.command !== undefined) input['command'] = mcp.command
     if (mcp.args !== undefined) input['args'] = [...mcp.args]
     if (mcp.env !== undefined) input['env'] = { ...mcp.env }
+    if (mcp.cwd !== undefined) input['cwd'] = mcp.cwd
   } else {
     if (mcp.url !== undefined) input['url'] = mcp.url
     if (mcp.headers !== undefined) input['headers'] = { ...mcp.headers }
   }
   if (mcp.toolLoading !== undefined) input['toolLoading'] = mcp.toolLoading
+  if (mcp.toolCallTimeoutMs !== undefined) input['toolCallTimeoutMs'] = mcp.toolCallTimeoutMs
+  if (mcp.startupTimeoutMs !== undefined) input['startupTimeoutMs'] = mcp.startupTimeoutMs
+  if (mcp.closeTimeoutMs !== undefined) input['closeTimeoutMs'] = mcp.closeTimeoutMs
+  if (mcp.expandTemplates !== undefined) input['expandTemplates'] = mcp.expandTemplates
+  if (mcp.failOnStartupError !== undefined) input['failOnStartupError'] = mcp.failOnStartupError
+  if (mcp.maxInstructionBytes !== undefined) input['maxInstructionBytes'] = mcp.maxInstructionBytes
+  if (mcp.reconnect !== undefined) input['reconnect'] = { ...mcp.reconnect }
+  if (mcp.catalogDescriptionMaxLength !== undefined) input['catalogDescriptionMaxLength'] = mcp.catalogDescriptionMaxLength
   return input
 }
 
@@ -282,7 +291,23 @@ async function startMcp(
   if (host === undefined || typeof host.mount !== 'function') {
     return { ok: false, reason: 'mcp-client-host-unavailable', message: 'the host does not expose mcpClientHost' }
   }
-  let config: unknown = mcpInputOf(pack, context.serverName)
+  const input = mcpInputOf(pack, context.serverName)
+  if (manifest.mcp?.transport === 'stdio') {
+    if ((context.scope === 'project' || context.scope === 'session')
+      && typeof context.projectRoot === 'string' && context.projectRoot !== '') {
+      input['cwd'] = context.projectRoot
+    }
+    if (context.scope === 'session') {
+      const runtimeEnv: Record<string, string> = {}
+      if (typeof context.projectRoot === 'string' && context.projectRoot !== '') runtimeEnv['CLAUDE_PROJECT_DIR'] = context.projectRoot
+      if (typeof context.sessionId === 'string' && context.sessionId !== '') runtimeEnv['CLAUDE_CODE_SESSION_ID'] = context.sessionId
+      if (Object.keys(runtimeEnv).length > 0) {
+        const declaredEnv = isObject(input['env']) ? input['env'] as Record<string, string> : {}
+        input['env'] = { ...declaredEnv, ...runtimeEnv }
+      }
+    }
+  }
+  let config: unknown = input
   if (options.directOf !== undefined) {
     try {
       const launch = buildDirectLaunch(manifest, options.directOf(manifest.id))
