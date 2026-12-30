@@ -1,5 +1,6 @@
 import type {
   Claim,
+  ClaimAdjudication,
   ClaimFilter,
   ClaimState,
   ClaimStorePort,
@@ -11,8 +12,11 @@ export interface InMemoryClaimStoreOptions {
   readonly idFactory?: (sequence: number) => string
   /** Claims loaded from durable storage on start. Initial load never triggers onChange. */
   readonly initialClaims?: readonly Claim[]
+  readonly initialAdjudications?: readonly ClaimAdjudication[]
   /** Called after every mutation with the full claim list (used to persist). */
   readonly onChange?: (claims: readonly Claim[]) => void
+  /** Atomic snapshot callback used by durable stores to keep claims + adjudications together. */
+  readonly onSnapshotChange?: (claims: readonly Claim[], adjudications: readonly ClaimAdjudication[]) => void
 }
 
 /**
@@ -26,23 +30,38 @@ export interface InMemoryClaimStoreOptions {
  */
 export class InMemoryClaimStore implements ClaimStorePort {
   private readonly claims = new Map<string, Claim>()
+  private readonly adjudications = new Map<string, ClaimAdjudication>()
   private sequence = 0
   private readonly now: () => number
   private readonly idFactory: (sequence: number) => string
   private readonly onChange: ((claims: readonly Claim[]) => void) | undefined
+  private readonly onSnapshotChange: ((claims: readonly Claim[], adjudications: readonly ClaimAdjudication[]) => void) | undefined
 
   constructor(options: InMemoryClaimStoreOptions = {}) {
     this.now = options.now ?? (() => Date.now())
     this.idFactory = options.idFactory ?? ((sequence) => `claim-${sequence}`)
     this.onChange = options.onChange
+    this.onSnapshotChange = options.onSnapshotChange
     for (const claim of options.initialClaims ?? []) {
       if (typeof claim?.id === 'string' && claim.id !== '') this.claims.set(claim.id, Object.freeze({ ...claim }))
+    }
+    for (const adjudication of options.initialAdjudications ?? []) {
+      if (typeof adjudication?.id === 'string' && adjudication.id !== '') {
+        this.adjudications.set(adjudication.id, Object.freeze({ ...adjudication }))
+      }
     }
   }
 
   private notify(): void {
+    let claims: readonly Claim[] | undefined
     try {
-      this.onChange?.(this.list())
+      claims = this.list()
+      this.onChange?.(claims)
+    } catch {
+      /* persistence failure must not break memory operations */
+    }
+    try {
+      this.onSnapshotChange?.(claims ?? this.list(), this.listAdjudications())
     } catch {
       /* persistence failure must not break memory operations */
     }
@@ -55,6 +74,10 @@ export class InMemoryClaimStore implements ClaimStorePort {
 
   size(): number {
     return this.claims.size
+  }
+
+  listAdjudications(): readonly ClaimAdjudication[] {
+    return [...this.adjudications.values()]
   }
 
   list(filter: ClaimFilter = {}): readonly Claim[] {
@@ -82,6 +105,29 @@ export class InMemoryClaimStore implements ClaimStorePort {
     return stored
   }
 
+  /**
+   * Apply a lifecycle batch atomically from the perspective of readers and
+   * persistence callbacks. Returns stamped copies matching the stored claims.
+   */
+  commit(
+    claims: readonly Claim[],
+    adjudications: readonly ClaimAdjudication[] = [],
+  ): readonly Claim[] {
+    const stampedClaims = claims.map((claim) => {
+      if (typeof claim.id !== 'string' || claim.id.trim() === '') throw new Error('claim id must be a non-empty string')
+      if (typeof claim.text !== 'string' || claim.text.trim() === '') throw new Error('claim text must be a non-empty string')
+      return Object.freeze({ ...claim, updatedAt: this.now() })
+    })
+    const stampedAdjudications = adjudications.map((adjudication) => {
+      if (typeof adjudication.id !== 'string' || adjudication.id.trim() === '') throw new Error('adjudication id must be a non-empty string')
+      return Object.freeze({ ...adjudication })
+    })
+    for (const claim of stampedClaims) this.claims.set(claim.id, claim)
+    for (const adjudication of stampedAdjudications) this.adjudications.set(adjudication.id, adjudication)
+    this.notify()
+    return stampedClaims
+  }
+
   update(id: string, patch: Partial<Omit<Claim, 'id'>>): Claim | undefined {
     const existing = this.claims.get(id)
     if (existing === undefined) return undefined
@@ -103,6 +149,7 @@ export class InMemoryClaimStore implements ClaimStorePort {
 
   clear(): void {
     this.claims.clear()
+    this.adjudications.clear()
     this.notify()
   }
 }

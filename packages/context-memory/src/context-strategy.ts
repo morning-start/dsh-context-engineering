@@ -16,6 +16,7 @@ import {
   runMemoryExtractor,
   runMemoryRecaller,
   type ClaimStorePort,
+  type ClaimValidityValidators,
   type ConversationMessage,
   type ExtractedClaimDraft,
   type MemoryPorts,
@@ -25,6 +26,7 @@ import {
 import { renderClaimLine } from './algorithms.js'
 import type { MemoryAlgorithmRegistry } from './registry.js'
 import type { MemoryServiceConfig } from './service.js'
+import { baseDirFromScope, createValidityStoreView } from './validity.js'
 
 export const MEMORY_EXTRACT_STAGE = 'memory-extract'
 export const MEMORY_EXTRACT_STRATEGY_ID = 'memory:extract'
@@ -152,6 +154,7 @@ export interface MemoryRecallStrategyOptions {
   readonly config: MemoryServiceConfig
   readonly store: ClaimStorePort
   readonly ports?: MemoryPorts
+  readonly validityValidators?: ClaimValidityValidators
 }
 
 export function createMemoryRecallStrategy(options: MemoryRecallStrategyOptions): ContextStrategy {
@@ -172,6 +175,18 @@ export function createMemoryRecallStrategy(options: MemoryRecallStrategyOptions)
       const scopeKey = typeof metadata['scopeKey'] === 'string' && metadata['scopeKey'] !== ''
         ? metadata['scopeKey']
         : config.defaultScopeKey
+      const now = typeof metadata['now'] === 'number' && Number.isFinite(metadata['now'])
+        ? metadata['now']
+        : Date.now()
+      const baseDirValue = metadata['baseDir']
+      const baseDir = typeof baseDirValue === 'string' || baseDirValue === null
+        ? baseDirValue
+        : baseDirFromScope(scopeKey)
+      const validStore = createValidityStoreView(store, {
+        now,
+        baseDir,
+        ...(options.validityValidators !== undefined ? { validators: options.validityValidators } : {}),
+      })
       const requestedRecaller = typeof metadata['recallerId'] === 'string' ? metadata['recallerId'] : undefined
       const recaller = registry.selectRecaller(requestedRecaller ?? config.recallerId)
       if (recaller === undefined) throw new Error('memory-recall-failed:no-recaller')
@@ -189,10 +204,12 @@ export function createMemoryRecallStrategy(options: MemoryRecallStrategyOptions)
           scopeKey,
           limit: integerOr(metadata['limit'], config.recallLimit),
           budgetTokens: integerOr(metadata['budgetTokens'], config.recallBudgetTokens),
+          now,
+          baseDir,
           ...(Object.keys(settings).length > 0 ? { settings } : {}),
           ...(graph !== undefined ? { graph } : {}),
         },
-        store,
+        validStore,
         options.ports,
       )
       if (!outcome.ok) throw new Error(`memory-recall-failed:${outcome.message}`)

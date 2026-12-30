@@ -16,11 +16,20 @@ export * from './http-adapters.js'
 export * from './persistence.js'
 export * from './memory-auto.js'
 export * from './service.js'
+export * from './validity.js'
 
 export {
+  ACTIVE_CLAIM_STATES,
+  CLAIM_KINDS,
+  CLAIM_STATE_TRANSITIONS,
   CLAIM_STATES,
+  adjudicateClaims,
+  canTransitionClaimState,
+  invalidateClaim,
   isClaimVisible,
   isWorkspaceScopeAncestor,
+  supersedeClaim,
+  transitionClaimState,
   workspaceScopeKey,
   type Claim,
   type ConversationMessage,

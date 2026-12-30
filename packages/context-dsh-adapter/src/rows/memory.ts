@@ -22,9 +22,9 @@ import {
   InMemoryClaimStore,
   createMemoryHttpPorts,
   createMemoryService,
-  loadClaimsFromFile,
+  loadMemoryStoreFromFile,
   resolveMemoryAutoPolicy,
-  saveClaimsToFile,
+  saveMemoryStoreToFile,
 } from '@morning-start/dsh-context-memory'
 import { getService, provideService, type DshPluginContext, type ToolRegistryLike } from '../context.js'
 import { conversationMessagesFromEvents, maxEventSeqOf, sessionEventsOf, sessionIdOf } from '../dsh-payload.js'
@@ -87,11 +87,13 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
     let store: InMemoryClaimStore | undefined
     if (persist) {
       const storagePath = resolveStorePath(raw)
+      const snapshot = loadMemoryStoreFromFile(storagePath)
       store = new InMemoryClaimStore({
-        initialClaims: loadClaimsFromFile(storagePath),
+        initialClaims: snapshot.claims,
+        initialAdjudications: snapshot.adjudications,
         idFactory: (sequence) => `claim-${Date.now().toString(36)}-${sequence}`,
-        onChange: (claims) => {
-          saveClaimsToFile(storagePath, claims)
+        onSnapshotChange: (claims, adjudications) => {
+          saveMemoryStoreToFile(storagePath, claims, adjudications)
         },
       })
     }

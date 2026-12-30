@@ -101,6 +101,40 @@ export type ClaimLink = string | {
   readonly similarity?: number
 }
 
+export interface ClaimPrecondition {
+  readonly check: string
+  readonly value?: unknown
+  readonly [key: string]: unknown
+}
+
+export interface ClaimValidity {
+  readonly type?: string
+  readonly value?: unknown
+  readonly expect?: string
+  readonly [key: string]: unknown
+}
+
+export interface ClaimValidityValidatorContext {
+  readonly baseDir?: string | null
+  readonly now: number
+  readonly validity: ClaimValidity
+}
+
+export type ClaimValidityValidatorResult =
+  | boolean
+  | {
+      readonly ok?: boolean
+      readonly valid?: boolean
+      readonly reason?: string
+    }
+
+export type ClaimValidityValidator = (
+  claim: Claim,
+  context: ClaimValidityValidatorContext,
+) => ClaimValidityValidatorResult
+
+export type ClaimValidityValidators = Readonly<Record<string, ClaimValidityValidator>>
+
 export interface Claim {
   readonly id: string
   readonly text: string
@@ -112,7 +146,10 @@ export interface Claim {
   readonly recordedBy?: ClaimRecordedBy
   readonly createdAt?: number
   readonly updatedAt?: number
+  readonly validFrom?: number
   readonly validTo?: number
+  readonly preconditions?: readonly ClaimPrecondition[]
+  readonly validity?: ClaimValidity
   readonly supersededBy?: string
   readonly tags?: readonly string[]
   /** Optional 0..1 importance used by hybrid recall. */
@@ -127,6 +164,20 @@ export interface Claim {
     readonly validToAuto?: boolean
     readonly [key: string]: unknown
   }
+}
+
+export interface ClaimAdjudication {
+  readonly id: string
+  readonly action: 'adjudicate'
+  readonly at: number
+  readonly createdAt: number
+  readonly scopeKey: string | null
+  readonly claimIds: readonly string[]
+  readonly winnerId: string
+  readonly winnerState: ClaimState
+  readonly loserIds: readonly string[]
+  readonly loserState: ClaimState
+  readonly reason?: string
 }
 
 export interface ClaimFilter {
@@ -226,6 +277,10 @@ export interface ExtractedClaimDraft {
   readonly pinned?: boolean
   readonly support?: readonly ClaimSupport[]
   readonly tags?: readonly string[]
+  readonly validFrom?: number
+  readonly validTo?: number
+  readonly preconditions?: readonly ClaimPrecondition[]
+  readonly validity?: ClaimValidity
 }
 
 export interface ExtractionResult {
@@ -290,6 +345,10 @@ export interface RecallRequest {
   readonly limit?: number
   readonly budgetTokens?: number
   readonly settings?: AlgorithmSettings
+  /** Clock snapshot used by validity-aware recallers. */
+  readonly now?: number
+  /** Workspace root used to verify relative file preconditions. */
+  readonly baseDir?: string | null
   /** Optional graph snapshot for graph-anchored recallers. */
   readonly graph?: RecallGraph
 }
@@ -645,3 +704,5 @@ export async function runMemoryRecaller(
   }
   return { ok: true, result }
 }
+
+export * from './lifecycle.js'
