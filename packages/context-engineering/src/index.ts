@@ -30,7 +30,7 @@ import {
   readCompressionPolicy,
   validateCompressionPolicyInput,
 } from '@morning-start/dsh-context-compression'
-import { CONTEXT_MEMORY_SERVICE, createMemoryHttpPorts } from '@morning-start/dsh-context-memory'
+import { CONTEXT_MEMORY_SERVICE, createMemoryHttpPorts, resolveMemoryAutoPolicy } from '@morning-start/dsh-context-memory'
 import {
   CONTEXT_PROVIDER_SERVICE,
   normalizeDirectOverride,
@@ -251,6 +251,88 @@ function modelStringPatch(
   }
 }
 
+function normalizeMemoryAutoConfig(config: ConfigObject): void {
+  const policy = resolveMemoryAutoPolicy(config['memoryAuto'], config['extractOnTurnEnd'] !== false)
+  config['memoryAuto'] = {
+    enabled: policy.enabled,
+    afterTurns: policy.afterTurns,
+    afterSteps: policy.afterSteps,
+    afterCompressions: policy.afterCompressions,
+    afterMinutes: policy.afterMinutes,
+    onSessionEnd: policy.onSessionEnd,
+    onAgentCall: policy.onAgentCall,
+  }
+}
+
+function boundedInteger(value: unknown, fallback: number, min: number, max: number): number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max ? value : fallback
+}
+
+function memoryAutoView(config: ConfigObject): ConfigObject {
+  const policy = resolveMemoryAutoPolicy(config['memoryAuto'], config['extractOnTurnEnd'] !== false)
+  return {
+    enabled: policy.enabled,
+    afterTurns: policy.afterTurns,
+    afterSteps: policy.afterSteps,
+    afterCompressions: policy.afterCompressions,
+    afterMinutes: policy.afterMinutes,
+    onSessionEnd: policy.onSessionEnd,
+    onAgentCall: policy.onAgentCall,
+    batchLimit: boundedInteger(config['memoryAutoBatchLimit'], 12, 1, 200),
+    batchWindow: boundedInteger(config['memoryAutoBatchMessages'], 40, 1, 200),
+  }
+}
+
+function memoryAutoEnabledSettingPatch(): EngineeringSettingPatch {
+  return {
+    rowId: 'dsh-context-memory',
+    rowName: '@morning-start/dsh-context-engineering/memory',
+    normalize: normalizeMemoryAutoConfig,
+    apply: (config, value) => {
+      config['extractOnTurnEnd'] = value
+      section(config, 'memoryAuto')['enabled'] = value
+    },
+  }
+}
+
+function memoryAutoBooleanSettingPatch(field: 'onSessionEnd' | 'onAgentCall'): EngineeringSettingPatch {
+  return {
+    rowId: 'dsh-context-memory',
+    rowName: '@morning-start/dsh-context-engineering/memory',
+    normalize: normalizeMemoryAutoConfig,
+    apply: (config, value) => {
+      section(config, 'memoryAuto')[field] = value
+    },
+  }
+}
+
+function memoryAutoThresholdPatch(field: 'afterTurns' | 'afterSteps' | 'afterCompressions' | 'afterMinutes', max: number): EngineeringConfigPatch {
+  return {
+    rowId: 'dsh-context-memory',
+    rowName: '@morning-start/dsh-context-engineering/memory',
+    min: 0,
+    max,
+    integer: true,
+    normalize: normalizeMemoryAutoConfig,
+    apply: (config, value) => {
+      section(config, 'memoryAuto')[field] = value
+    },
+  }
+}
+
+function memoryAutoBatchPatch(key: 'memoryAutoBatchLimit' | 'memoryAutoBatchMessages', min: number, max: number): EngineeringConfigPatch {
+  return {
+    rowId: 'dsh-context-memory',
+    rowName: '@morning-start/dsh-context-engineering/memory',
+    min,
+    max,
+    integer: true,
+    apply: (config, value) => {
+      config[key] = value
+    },
+  }
+}
+
 function applySettingPatch(current: unknown, patch: EngineeringSettingPatch, value: boolean): ConfigObject {
   const merged = configObject(current)
   patch.normalize?.(merged)
@@ -294,12 +376,11 @@ const SETTING_PATCHES: Readonly<Record<string, EngineeringSettingPatch>> = Objec
     },
   },
   'memory.extract': {
-    rowId: 'dsh-context-memory',
-    rowName: '@morning-start/dsh-context-engineering/memory',
-    apply: (config, value) => {
-      config['extractOnTurnEnd'] = value
-    },
+    ...memoryAutoEnabledSettingPatch(),
   },
+  'memoryAuto.enabled': memoryAutoEnabledSettingPatch(),
+  'memoryAuto.onSessionEnd': memoryAutoBooleanSettingPatch('onSessionEnd'),
+  'memoryAuto.onAgentCall': memoryAutoBooleanSettingPatch('onAgentCall'),
   'toolOutput.hook': {
     rowId: 'dsh-context-tool-output',
     rowName: '@morning-start/dsh-context-engineering/tool-output',
@@ -452,6 +533,12 @@ const CONFIG_PATCHES: Readonly<Record<string, EngineeringConfigPatch>> = Object.
     2,
     false,
   ),
+  'memoryAuto.afterTurns': memoryAutoThresholdPatch('afterTurns', 10_000),
+  'memoryAuto.afterSteps': memoryAutoThresholdPatch('afterSteps', 1_000_000),
+  'memoryAuto.afterCompressions': memoryAutoThresholdPatch('afterCompressions', 100_000),
+  'memoryAuto.afterMinutes': memoryAutoThresholdPatch('afterMinutes', 525_600),
+  'memoryAuto.batchLimit': memoryAutoBatchPatch('memoryAutoBatchLimit', 1, 200),
+  'memoryAuto.batchWindow': memoryAutoBatchPatch('memoryAutoBatchMessages', 1, 200),
   'memory.recallLimit': {
     rowId: 'dsh-context-memory',
     rowName: '@morning-start/dsh-context-engineering/memory',
@@ -1635,6 +1722,7 @@ function collectDetails(ctx: DshPluginContext): Record<string, unknown> {
       compression: normalizeModelRoleConfig(configObject(compressionEntry?.options?.config)['model']),
       memory: normalizeModelRoleConfig(configObject(memoryEntry?.options?.config)['model']),
     },
+    memoryAuto: memoryEntry === undefined ? null : memoryAutoView(configObject(memoryEntry.options?.config)),
     provider,
     toolOutput: readStatus(CONTEXT_TOOL_OUTPUT_SERVICE),
   }
@@ -1659,11 +1747,15 @@ export function deriveEngineeringFeatures(details: Record<string, unknown>): rea
   const toolOutput = details['toolOutput']
   const compressionPolicy = recordOf(recordOf(compression)['policy'])
   const memoryConfig = recordOf(recordOf(memory)['config'])
+  const memoryAuto = recordOf(details['memoryAuto'])
   const toolConfig = recordOf(recordOf(toolOutput)['config'])
+  const memoryExtractEnabled = typeof memoryAuto['enabled'] === 'boolean'
+    ? memoryAuto['enabled']
+    : memoryConfig['extractOnTurnEnd'] !== false
   return [
     { id: 'compression.auto', enabled: recordOf(compression)['policy'] !== null && compressionPolicy['enabled'] === true, available: compression !== null && compression !== undefined },
     { id: 'memory.recall', enabled: memoryConfig['recallEnabled'] === true, available: memory !== null && memory !== undefined },
-    { id: 'memory.extract', enabled: memoryConfig['extractOnTurnEnd'] === true, available: memory !== null && memory !== undefined },
+    { id: 'memory.extract', enabled: memoryExtractEnabled, available: memory !== null && memory !== undefined },
     { id: 'toolOutput.hook', enabled: recordOf(toolConfig['hook'])['enabled'] === true, available: toolOutput !== null && toolOutput !== undefined },
     { id: 'toolOutput.contextStore', enabled: recordOf(toolConfig['contextStore'])['enabled'] === true, available: toolOutput !== null && toolOutput !== undefined },
   ]

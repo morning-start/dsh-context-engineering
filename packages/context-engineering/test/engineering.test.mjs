@@ -1069,3 +1069,155 @@ test('bundle client exposes model role controls with bilingual labels', () => {
   assert.ok(source.includes("role: 'compression'"))
   assert.ok(source.includes("role: 'memory'"))
 })
+
+test('memory auto settings expose defaults, legacy compatibility and synchronized enablement', async () => {
+  const host = createHost()
+  applyCore(host.ctx)
+  applyMemory(host.ctx, { persist: false })
+  applyEngineering(host.ctx)
+  const entry = {
+    options: {
+      id: 'dsh-context-memory',
+      name: '@morning-start/dsh-context-engineering/memory',
+      config: {},
+    },
+    fiber: {},
+  }
+  const updates = []
+  host.services.set('loader', { entries: () => [entry] })
+  host.services.set('configEditor', {
+    editRow: async (row, change) => {
+      row.options.config = change(row.options.config ?? {}, {})
+      updates.push(structuredClone(row.options.config))
+    },
+  })
+  const handler = createEngineeringStatusHandler(host.services.get(CONTEXT_ENGINEERING_SERVICE), host.ctx)
+  const call = async (method, url) => {
+    const res = { statusCode: 0, headers: {}, body: '', setHeader(name, value) { this.headers[name] = value }, end(body) { this.body = body } }
+    await handler({ method, url }, res)
+    return { res, payload: JSON.parse(res.body) }
+  }
+  const overview = () => call('GET', `${ENGINEERING_API_PATH}/overview`)
+  const post = (path) => call('POST', `${ENGINEERING_API_PATH}/${path}`)
+  const extractFeature = (payload) => payload.features.find((feature) => feature.id === 'memory.extract')
+  const defaults = {
+    enabled: true,
+    afterTurns: 10,
+    afterSteps: 100,
+    afterCompressions: 5,
+    afterMinutes: 0,
+    onSessionEnd: true,
+    onAgentCall: true,
+    batchLimit: 12,
+    batchWindow: 40,
+  }
+
+  let current = await overview()
+  assert.equal(current.res.statusCode, 200)
+  assert.deepEqual(current.payload.details.memoryAuto, defaults)
+  assert.equal(extractFeature(current.payload).enabled, true)
+
+  entry.options.config.extractOnTurnEnd = false
+  current = await overview()
+  assert.equal(current.payload.details.memoryAuto.enabled, false)
+  assert.equal(extractFeature(current.payload).enabled, false)
+
+  const enabled = await post('settings?setting=memoryAuto.enabled&value=true')
+  assert.equal(enabled.res.statusCode, 200)
+  assert.deepEqual(updates.at(-1), {
+    extractOnTurnEnd: true,
+    memoryAuto: {
+      enabled: true,
+      afterTurns: 10,
+      afterSteps: 100,
+      afterCompressions: 5,
+      afterMinutes: 0,
+      onSessionEnd: true,
+      onAgentCall: true,
+    },
+  })
+  current = await overview()
+  assert.equal(current.payload.details.memoryAuto.enabled, true)
+  assert.equal(extractFeature(current.payload).enabled, true)
+
+  const disabled = await post('settings?setting=memory.extract&value=false')
+  assert.equal(disabled.res.statusCode, 200)
+  assert.equal(updates.at(-1).extractOnTurnEnd, false)
+  assert.equal(updates.at(-1).memoryAuto.enabled, false)
+  current = await overview()
+  assert.equal(current.payload.details.memoryAuto.enabled, false)
+  assert.equal(extractFeature(current.payload).enabled, false)
+
+  const reenabled = await post('settings?setting=memory.extract&value=true')
+  assert.equal(reenabled.res.statusCode, 200)
+  assert.equal(updates.at(-1).extractOnTurnEnd, true)
+  assert.equal(updates.at(-1).memoryAuto.enabled, true)
+
+  const turns = await post('config?setting=memoryAuto.afterTurns&value=7')
+  assert.equal(turns.res.statusCode, 200)
+  assert.equal(updates.at(-1).memoryAuto.afterTurns, 7)
+  assert.equal(updates.at(-1).extractOnTurnEnd, true)
+  const sessionEnd = await post('settings?setting=memoryAuto.onSessionEnd&value=false')
+  assert.equal(sessionEnd.res.statusCode, 200)
+  assert.equal(updates.at(-1).memoryAuto.onSessionEnd, false)
+  const agentCall = await post('settings?setting=memoryAuto.onAgentCall&value=false')
+  assert.equal(agentCall.res.statusCode, 200)
+  assert.equal(updates.at(-1).memoryAuto.onAgentCall, false)
+  const batchLimit = await post('config?setting=memoryAuto.batchLimit&value=5')
+  assert.equal(batchLimit.res.statusCode, 200)
+  assert.equal(updates.at(-1).memoryAutoBatchLimit, 5)
+  const batchWindow = await post('config?setting=memoryAuto.batchWindow&value=20')
+  assert.equal(batchWindow.res.statusCode, 200)
+  assert.equal(updates.at(-1).memoryAutoBatchMessages, 20)
+
+  current = await overview()
+  assert.deepEqual(current.payload.details.memoryAuto, {
+    ...defaults,
+    afterTurns: 7,
+    onSessionEnd: false,
+    onAgentCall: false,
+    batchLimit: 5,
+    batchWindow: 20,
+  })
+  assert.equal(extractFeature(current.payload).enabled, true)
+
+  const beforeInvalid = updates.length
+  for (const path of [
+    'config?setting=memoryAuto.afterTurns&value=-1',
+    'config?setting=memoryAuto.afterMinutes&value=525601',
+    'config?setting=memoryAuto.batchLimit&value=0',
+    'config?setting=memoryAuto.batchWindow&value=201',
+    'settings?setting=memoryAuto.onSessionEnd&value=yes',
+  ]) {
+    const invalid = await post(path)
+    assert.equal(invalid.res.statusCode, 400, path)
+    assert.equal(invalid.payload.error.code, 'engineering/invalid-value')
+  }
+  assert.equal(updates.length, beforeInvalid, 'invalid settings must not call editRow')
+})
+
+test('bundle client exposes memory auto settings with bilingual labels', () => {
+  const source = readFileSync(join(packageDir, 'client.js'), 'utf8')
+  assert.match(source, /h\('div', \{ style: \{ width: '100%', fontWeight: 600 \} \}, t\('memoryAutoTitle'\)\)/)
+  for (const key of [
+    'memoryAutoTitle',
+    'memoryAutoHint',
+    'memoryAutoAfterTurns',
+    'memoryAutoAfterSteps',
+    'memoryAutoAfterCompressions',
+    'memoryAutoAfterMinutes',
+    'memoryAutoOnSessionEnd',
+    'memoryAutoOnAgentCall',
+    'memoryAutoBatchLimit',
+    'memoryAutoBatchWindow',
+  ]) {
+    assert.equal((source.match(new RegExp(`^\\s+${key}:`, 'gm')) ?? []).length, 2, `${key} needs zh and en labels`)
+  }
+  for (const field of ['afterTurns', 'afterSteps', 'afterCompressions', 'afterMinutes', 'batchLimit', 'batchWindow']) {
+    assert.ok(source.includes(`saveConfig('memoryAuto.${field}'`), `${field} control should save through its whitelist key`)
+  }
+  for (const field of ['onSessionEnd', 'onAgentCall']) {
+    assert.ok(source.includes(`setSetting('memoryAuto.${field}'`), `${field} control should save through settings`)
+  }
+  assert.ok(source.includes("setSetting('memory.extract'"))
+})

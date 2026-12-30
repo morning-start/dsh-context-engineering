@@ -92,7 +92,17 @@ window.__ModuleLoader__.load({
       sessionScope: '会话范围',
       compressionAuto: '自动压缩',
       memoryRecall: '记忆召回',
-      memoryExtract: '回合结束提取记忆',
+      memoryExtract: '自动记忆提取',
+      memoryAutoTitle: '自动提取策略',
+      memoryAutoHint: '达到任一非零阈值才在回合结束时提取，0 关闭该条件。启用开关同时控制自动提取和 memory_extract_now。',
+      memoryAutoAfterTurns: '轮次阈值',
+      memoryAutoAfterSteps: '步数阈值',
+      memoryAutoAfterCompressions: '压缩次数阈值',
+      memoryAutoAfterMinutes: '分钟阈值（0 关闭）',
+      memoryAutoOnSessionEnd: '会话结束时补提取',
+      memoryAutoOnAgentCall: '允许 memory_extract_now 主动提取',
+      memoryAutoBatchLimit: '每批最多提取草稿数',
+      memoryAutoBatchWindow: '单批最多消息数',
       toolOutputHook: '工具输出处理 Hook',
       toolOutputContextStore: '工具输出入 Context Store',
       frameworkStrategies: '框架策略',
@@ -340,7 +350,17 @@ contextReadDenyBytes: 'Context Mode 整文件读取拦截阈值 (bytes)',
       sessionScope: 'Session',
       compressionAuto: 'Auto compression',
       memoryRecall: 'Memory recall',
-      memoryExtract: 'Extract claims at turn end',
+      memoryExtract: 'Automatic memory extraction',
+      memoryAutoTitle: 'Automatic extraction policy',
+      memoryAutoHint: 'Extract at turn end only when any non-zero threshold is reached; 0 disables a condition. The enable switch also gates automatic extraction and memory_extract_now.',
+      memoryAutoAfterTurns: 'Turn threshold',
+      memoryAutoAfterSteps: 'Step threshold',
+      memoryAutoAfterCompressions: 'Compression threshold',
+      memoryAutoAfterMinutes: 'Minute threshold (0 disables)',
+      memoryAutoOnSessionEnd: 'Extract remaining messages at session end',
+      memoryAutoOnAgentCall: 'Allow memory_extract_now calls',
+      memoryAutoBatchLimit: 'Max extracted drafts per batch',
+      memoryAutoBatchWindow: 'Max messages per batch',
       toolOutputHook: 'Tool-output Hook',
       toolOutputContextStore: 'Tool output into Context Store',
       frameworkStrategies: 'Framework strategies',
@@ -1615,6 +1635,10 @@ tags: ['综合召回', '链接传播', '可选向量'],
       const memoryConfig = memory && asRecord(memory.config)
       const memoryEmbedding = asRecord(memoryConfig.embedding)
       const memoryRerank = asRecord(memoryConfig.rerank)
+      const memoryAuto = asRecord(details.memoryAuto) || {}
+      const memoryAutoEnabled = typeof memoryAuto.enabled === 'boolean'
+        ? memoryAuto.enabled
+        : !!(memoryConfig && memoryConfig.extractOnTurnEnd !== false)
       const modelConfig = asRecord(details.model)
       const compressionModel = asRecord(modelConfig.compression)
       const memoryModel = asRecord(modelConfig.memory)
@@ -1623,7 +1647,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
         : [
             { id: 'compression.auto', enabled: !!(compression && compression.policy && compression.policy.enabled === true), available: compression !== null },
             { id: 'memory.recall', enabled: !!(memoryConfig && memoryConfig.recallEnabled === true), available: memory !== null },
-            { id: 'memory.extract', enabled: !!(memoryConfig && memoryConfig.extractOnTurnEnd === true), available: memory !== null },
+            { id: 'memory.extract', enabled: memoryAutoEnabled, available: memory !== null },
             { id: 'toolOutput.hook', enabled: !!(toolConfig && toolConfig.hook && toolConfig.hook.enabled === true), available: toolOutput !== null },
             { id: 'toolOutput.contextStore', enabled: !!(toolConfig && toolConfig.contextStore && toolConfig.contextStore.enabled === true), available: toolOutput !== null },
           ]
@@ -1633,7 +1657,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
       }
       const compressionAutoOn = featureEnabled('compression.auto', !!(compression && compression.policy && compression.policy.enabled === true))
       const memoryRecallOn = featureEnabled('memory.recall', !!(memoryConfig && memoryConfig.recallEnabled === true))
-      const memoryExtractOn = featureEnabled('memory.extract', !!(memoryConfig && memoryConfig.extractOnTurnEnd === true))
+      const memoryExtractOn = featureEnabled('memory.extract', memoryAutoEnabled)
       const hookEnabledOn = featureEnabled('toolOutput.hook', !!(toolConfig && toolConfig.hook && toolConfig.hook.enabled === true))
       const storeEnabledOn = featureEnabled('toolOutput.contextStore', !!(toolConfig && toolConfig.contextStore && toolConfig.contextStore.enabled === true))
 
@@ -1904,6 +1928,96 @@ tags: ['综合召回', '链接传播', '可选向量'],
           memory === null
             ? h('div', { style: styles.muted }, t('notAvailable'))
             : h(React.Fragment, null,
+                h('div', { style: { width: '100%', fontWeight: 600 } }, t('memoryAutoTitle')),
+                h('div', { style: { width: '100%', ...styles.muted } }, t('memoryAutoHint')),
+                h(NumberSetting, {
+                  label: t('memoryAutoAfterTurns'),
+                  value: Number(memoryAuto.afterTurns !== undefined ? memoryAuto.afterTurns : 10),
+                  min: 0,
+                  max: 10000,
+                  step: 1,
+                  integer: true,
+                  busy: busy === 'config:memoryAuto.afterTurns',
+                  disabled: busy !== null,
+                  onSave: (value) => saveConfig('memoryAuto.afterTurns', value),
+                  t,
+                }),
+                h(NumberSetting, {
+                  label: t('memoryAutoAfterSteps'),
+                  value: Number(memoryAuto.afterSteps !== undefined ? memoryAuto.afterSteps : 100),
+                  min: 0,
+                  max: 1000000,
+                  step: 1,
+                  integer: true,
+                  busy: busy === 'config:memoryAuto.afterSteps',
+                  disabled: busy !== null,
+                  onSave: (value) => saveConfig('memoryAuto.afterSteps', value),
+                  t,
+                }),
+                h(NumberSetting, {
+                  label: t('memoryAutoAfterCompressions'),
+                  value: Number(memoryAuto.afterCompressions !== undefined ? memoryAuto.afterCompressions : 5),
+                  min: 0,
+                  max: 100000,
+                  step: 1,
+                  integer: true,
+                  busy: busy === 'config:memoryAuto.afterCompressions',
+                  disabled: busy !== null,
+                  onSave: (value) => saveConfig('memoryAuto.afterCompressions', value),
+                  t,
+                }),
+                h(NumberSetting, {
+                  label: t('memoryAutoAfterMinutes'),
+                  value: Number(memoryAuto.afterMinutes !== undefined ? memoryAuto.afterMinutes : 0),
+                  min: 0,
+                  max: 525600,
+                  step: 1,
+                  integer: true,
+                  busy: busy === 'config:memoryAuto.afterMinutes',
+                  disabled: busy !== null,
+                  onSave: (value) => saveConfig('memoryAuto.afterMinutes', value),
+                  t,
+                }),
+                h(SettingRow, {
+                  label: t('memoryAutoOnSessionEnd'),
+                  value: memoryAuto.onSessionEnd !== false,
+                  busy: busy === 'setting:memoryAuto.onSessionEnd',
+                  disabled: busy !== null,
+                  onToggle: () => setSetting('memoryAuto.onSessionEnd', memoryAuto.onSessionEnd !== false),
+                  t,
+                }),
+                h(SettingRow, {
+                  label: t('memoryAutoOnAgentCall'),
+                  value: memoryAuto.onAgentCall !== false,
+                  busy: busy === 'setting:memoryAuto.onAgentCall',
+                  disabled: busy !== null,
+                  onToggle: () => setSetting('memoryAuto.onAgentCall', memoryAuto.onAgentCall !== false),
+                  t,
+                }),
+                h(NumberSetting, {
+                  label: t('memoryAutoBatchLimit'),
+                  value: Number(memoryAuto.batchLimit !== undefined ? memoryAuto.batchLimit : 12),
+                  min: 1,
+                  max: 200,
+                  step: 1,
+                  integer: true,
+                  busy: busy === 'config:memoryAuto.batchLimit',
+                  disabled: busy !== null,
+                  onSave: (value) => saveConfig('memoryAuto.batchLimit', value),
+                  t,
+                }),
+                h(NumberSetting, {
+                  label: t('memoryAutoBatchWindow'),
+                  value: Number(memoryAuto.batchWindow !== undefined ? memoryAuto.batchWindow : 40),
+                  min: 1,
+                  max: 200,
+                  step: 1,
+                  integer: true,
+                  busy: busy === 'config:memoryAuto.batchWindow',
+                  disabled: busy !== null,
+                  onSave: (value) => saveConfig('memoryAuto.batchWindow', value),
+                  t,
+                }),
                 h(TextSetting, {
                   label: t('scopeKey'),
                   value: memoryConfig && typeof memoryConfig.defaultScopeKey === 'string' ? memoryConfig.defaultScopeKey : '*',
@@ -2710,6 +2824,7 @@ tags: ['综合召回', '链接传播', '可选向量'],
       const compressionPolicy = asRecord(compressionConfig.policy || compression.policy) || {}
       const memory = asRecord(details.memory) || {}
       const memoryConfig = asRecord(memory.config) || {}
+      const memoryAuto = asRecord(details.memoryAuto) || {}
       const title = algorithmTitle(algorithm, lang)
       const description = algorithmDescription(algorithm, lang)
       const tags = algorithmTags(algorithm, lang, t)
@@ -2872,7 +2987,9 @@ tags: ['综合召回', '链接传播', '可选向量'],
           }),
         )
       } else if (kind === 'extractor') {
-        const extractOn = memoryConfig.extractOnTurnEnd !== false
+        const extractOn = typeof memoryAuto.enabled === 'boolean'
+          ? memoryAuto.enabled
+          : memoryConfig.extractOnTurnEnd !== false
         fields.push(
           h(SettingRow, {
             key: 'memory.extract',
