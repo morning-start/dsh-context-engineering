@@ -14,11 +14,11 @@ DeepSeek Harness（DSH）的上下文工程框架。对外只有一个安装入�
 | 项 | 状态 |
 | --- | --- |
 | 功能与迁移验收 | `migration-closure` 的七条验收要求通过；20/20 个必需场景、12 个迁移项有实现/验收状态；**整体迁移仍为 `partial`**，见 [迁移验收](docs/verification/migration-closure.md) |
-| 基线测试（2026-12-30） | `pnpm test`：260 pass / 0 fail；`pnpm typecheck` 通过；`dsh_plugin_check`：0 fail / 2 既有 warning / 20 pass；`dsh_project_check`：12 pass（含 DSH 版本范围校验） |
+| 基线测试（2026-12-30） | `pnpm test`：315 pass / 0 fail；`pnpm typecheck` 通过；`dsh_plugin_check`：0 fail / 2 既有 warning / 20 pass；`dsh_project_check`：12 pass（含 DSH 版本范围校验） |
 | 安装 | npm 已发布初版 `0.1.0`，可在 DSH 中按包名安装；本地目录安装仍可用 |
 | 仍待完成 | 完整请求预算（M3-REQUEST）、手动记忆写入纳入 writer（M4-WRITER）、M5 新运行面/后端、M6 稳定前缀/评测/反馈（价格/成本另列后续，当前只做 token） |
 
-验证边界：`mock` 只证明宿主接线、数据流、回退和渲染，不代表真实模型质量、tokenizer 精度或价格/成本收益；改名后完成了构建、类型检查、全量测试和隔离宿主加载，但还没有重跑全部浏览器验收。完整逐项状态见 [migration-closure.md](docs/verification/migration-closure.md)。
+验证边界：`mock` 只证明宿主接线、数据流、回退和渲染，不代表真实模型质量、tokenizer 精度或价格/成本收益；改名后完成了构建、类型检查、全量测试和隔离宿主加载，但还没有重跑全部浏览器验收。完整逐项状态见 [migration-closure.md](docs/verification/migration-closure.md)，本次旧仓补齐的门禁与未验证边界见 [worktree-repair-2026-12-30.md](docs/verification/worktree-repair-2026-12-30.md)。
 
 ## 能做什么
 
@@ -39,14 +39,16 @@ DeepSeek Harness（DSH）的上下文工程框架。对外只有一个安装入�
 ### 记忆
 
 - 10 个内置算法：3 个提取器（`ruled-extractor`、`user-constraint-extractive` 默认、`user-model-evidence-extraction`）和 7 个召回器（`lexical-recall`、`rule-recency-recall`、`evidence-consensus-recall`、`hybrid-recall` 默认、`intent-aware-recall`、`tiered-verified-recall`、`graph-anchored-recall`）。
-- `agent/turn-stopping` 自动提取，claim 持久化到 `<DSH_HOME>/context-engineering/memory/claims.json`；写入经过 reconcile（去重、相似更新、related/supersedes 链接）和 single-writer/lease 约束。
+- claim 以当前会话 cwd 推导的 `w:<canonical path>` 隔离；自动提取、召回与全部管理工具都带 scope 并检查可见性，`*` 只作为显式全局记录，兼容 `u:` 用户范围与 `w:` 祖先路径。
+- 自动提取恢复 10 轮 / 100 步 / 5 次压缩的 OR 阈值与会话级持久化游标，只处理新事件，满 limit 时向更早批次回扫；默认策略可在设置页调整，写入经过 reconcile 和 single-writer/lease 约束。claim 持久化到 `<DSH_HOME>/context-engineering/memory/claims.json`。
 - 召回结果在 pre-step 注入；`hybrid-recall` 可选消费 embedding / rerank 端口，支持 OpenAI 风格 HTTP adapter，失败时确定性回退。
-- 工具：`memory_search`、`memory_mark`、`memory_extract_now`。当前 `remember` / `memory_mark` 等手动入口还没有纳入 core writer，详见下方“未完成”。
+- 生命周期支持受控 supersede / invalidate / adjudicate、时间有效期与 file-exists 前置条件；pinned 记忆走独立的 `memory:core` 注入和预算，不依赖 query 命中。`consolidate` 会按 scope + kind 聚类生成 candidate 结论，保留来源、support 与 `derived_from`，自动整合默认关闭。
+- 工具：`memory_search`、`memory_mark`、`memory_pin`、`memory_supersede`、`memory_invalidate`、`memory_adjudicate`、`memory_consolidate`、`memory_extract_now`。当前 `remember` / `memory_mark` 等手动入口还没有纳入 core writer lease，详见下方“未完成”。
 
 ### Provider 中心
 
 - 8 个内置 Provider：CodeGraph、CocoIndex Code、Serena、Sidegraph、Context Mode、Context7、DeepWiki、Context Engineering；随包携带 21 个技能，支持 MCP、skills 和直接注册工具（direct tools）。
-- 按 `global` / `project` / `session` 作用域隔离，另有 `skills` 纯技能模式；首次模型步骤懒启动，空闲回收，失败重试；bootstrap 支持依赖检查、固定命令安装、取消、安装后 PATH 刷新和「总是自动安装」授权。
+- 按 `global` / `project` / `session` 作用域隔离，另有 `skills` 纯技能模式；首次模型步骤懒启动，空闲回收，失败重试；bootstrap 支持依赖检查、固定命令安装、取消、安装后 PATH 刷新和「总是自动安装」授权。project/session MCP 启动会传递项目 cwd、会话环境变量、启动/工具调用/关闭超时与重连配置。
 - Context Mode 默认走上游 `context-mode@2.2.24` MCP；Windows/Linux x64 可在 Provider 详情切换到 `context-moon@0.1.0` 的原生直注册工具。
 - Provider 可声明 `tools.deny`，由服务与应用级 scope 合并后通过宿主 `tools.restrict` 生效。
 
@@ -59,7 +61,7 @@ DeepSeek Harness（DSH）的上下文工程框架。对外只有一个安装入�
 ### UI 与 API
 
 - 左侧边栏「上下文工程」：算法与 Provider 选择面；算法单选、Provider 多选，点选即自动保存；卡片下半区可打开详情；支持逐算法设置与恢复默认。
-- 设置 →「上下文工程」：四个功能开关（自动压缩、记忆召回、回合结束提取、工具输出 Hook）、压缩/记忆/Provider/工具输出/Context Mode 配置，以及冲突插件处理。
+- 设置 →「上下文工程」：自动压缩、记忆召回、自动记忆提取与工具输出 Hook，压缩/记忆各自的模型角色（跟随默认或固定 provider/model、输出预算、温度）、自动提取阈值/批量设置、Provider/工具输出/Context Mode 配置，以及冲突插件处理。
 - 会话顶部 `Context` tab：本会话用量、注入预算、压缩 runs、记忆状态、Provider 归属、工具输出统计、策略管线 trace；详情可跳只读独立页 `/context-engineering/detail`。
 
 主要读写接口：
@@ -211,7 +213,7 @@ pnpm typecheck
 pnpm check
 ```
 
-当前基线：**260 tests pass / 0 fail**。
+当前基线：**315 tests pass / 0 fail**。
 
 bundle 级检查（DSH agent 环境）：
 
