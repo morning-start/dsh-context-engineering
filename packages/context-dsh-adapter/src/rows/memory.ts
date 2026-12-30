@@ -25,6 +25,7 @@ import {
 import { getService, provideService, type DshPluginContext, type ToolRegistryLike } from '../context.js'
 import { conversationMessagesFromEvents, sessionEventsOf, sessionIdOf } from '../dsh-payload.js'
 import { createHostModelPort } from '../model.js'
+import { resolveHostMemoryScope } from '../memory/scope.js'
 import { registerMemoryTools } from '../memory/tools.js'
 
 export * from '@morning-start/dsh-context-memory'
@@ -97,7 +98,8 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
             const messages = conversationMessagesFromEvents(sessionEventsOf(payload))
             if (messages.length === 0) return
             const sessionId = sessionIdOf(payload)
-            await service.ingestUnique({ sessionId: sessionId === '' ? 'unknown' : sessionId, messages })
+            const scopeKey = await resolveHostMemoryScope(ctx, service, payload)
+            await service.ingestUnique({ sessionId: sessionId === '' ? 'unknown' : sessionId, messages, scopeKey })
           } catch {
             /* never break turn stopping */
           }

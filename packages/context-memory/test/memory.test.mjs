@@ -25,6 +25,7 @@ import {
   ruledExtractor,
   recallGraphAnchored,
   reconcileClaims,
+  resolveMemoryScopeKey,
   textSimilarity,
   tieredVerifiedRecaller,
   tokenize,
@@ -41,6 +42,38 @@ test('in-memory store: global scope visible everywhere, filters and state change
   assert.deepEqual(store.list({ states: ['observed'] }).map((c) => c.id), ['a'])
   assert.equal(store.mark('a', 'stale')?.state, 'stale')
   assert.equal(store.delete('b'), true)
+})
+
+test('workspace and user scopes are visible only along their intended paths', () => {
+  const store = createInMemoryClaimStore()
+  store.put({ id: 'global', text: 'global rule', kind: 'rule', state: 'observed', scopeKey: '*' })
+  store.put({ id: 'user', text: 'user rule', kind: 'rule', state: 'observed', scopeKey: 'u:owner' })
+  store.put({ id: 'parent', text: 'parent rule', kind: 'rule', state: 'observed', scopeKey: 'w:c:/work' })
+  store.put({ id: 'child', text: 'child rule', kind: 'rule', state: 'observed', scopeKey: 'w:c:/work/project' })
+  store.put({ id: 'sibling', text: 'sibling rule', kind: 'rule', state: 'observed', scopeKey: 'w:c:/work/other' })
+  store.put({ id: 'lookalike', text: 'lookalike rule', kind: 'rule', state: 'observed', scopeKey: 'w:c:/workshop' })
+
+  assert.deepEqual(
+    store.list({ scopeKey: 'w:c:/work/project' }).map((claim) => claim.id).sort(),
+    ['child', 'global', 'parent', 'user'],
+  )
+  assert.deepEqual(
+    store.list({ scopeKey: 'w:c:/work/other' }).map((claim) => claim.id).sort(),
+    ['global', 'parent', 'sibling', 'user'],
+  )
+  assert.deepEqual(
+    store.list({ scopeKey: 'w:c:/workshop' }).map((claim) => claim.id).sort(),
+    ['global', 'lookalike', 'user'],
+  )
+  assert.deepEqual(store.list({ scopeKey: 'u:owner' }).map((claim) => claim.id).sort(), ['global', 'user'])
+  assert.deepEqual(store.list({ scopeKey: 'u:other' }).map((claim) => claim.id), ['global'])
+})
+
+test('workspace scope selection keeps explicit non-wildcard overrides compatible', () => {
+  assert.equal(resolveMemoryScopeKey('*', 'w:c:/work/project'), 'w:c:/work/project')
+  assert.equal(resolveMemoryScopeKey('project:fixed', 'w:c:/work/project'), 'project:fixed')
+  assert.equal(resolveMemoryScopeKey('*', undefined), '*')
+  assert.equal(resolveMemoryScopeKey('', '  '), '*')
 })
 
 test('ruled extractor extracts directive user messages only', async () => {
@@ -181,6 +214,41 @@ test('memory:recall phase injects through contextCore with slot/budget/priority'
 
   assert.equal(service.claimWriter('s1').ok, true)
   assert.equal(core.writers.acquire('memory', 'other', { sessionId: 's1' }).ok, false)
+})
+
+test('memory:recall phase uses the host workspace scope but respects a fixed configured scope', async () => {
+  const core = createContextCore()
+  const service = createMemoryService({ core, config: { recallerId: 'lexical-recall', recallBudgetTokens: 2000 } })
+  try {
+    service.remember({
+      text: 'workspace project alpha rule',
+      kind: 'rule',
+      scopeKey: 'w:c:/work/project',
+    })
+    const messages = [{ role: 'user', content: [{ type: 'text', text: 'workspace project alpha rule' }], source: { kind: 'user' } }]
+    const visible = await core.applyPreStep({ sessionId: 's1', decisionMessages: messages, scopeKey: 'w:c:/work/project/sub' })
+    assert.equal(visible.changed, true)
+    assert.match(visible.messages[1].content[0].text, /workspace project alpha rule/)
+    const other = await core.applyPreStep({ sessionId: 's2', decisionMessages: messages, scopeKey: 'w:c:/work/other' })
+    assert.equal(other.changed, false)
+  } finally {
+    service.dispose()
+  }
+
+  const fixedCore = createContextCore()
+  const fixed = createMemoryService({
+    core: fixedCore,
+    config: { recallerId: 'lexical-recall', scopeKey: 'project:fixed', recallBudgetTokens: 2000 },
+  })
+  try {
+    fixed.remember({ text: 'fixed project shared rule', kind: 'rule', scopeKey: 'project:fixed' })
+    const messages = [{ role: 'user', content: [{ type: 'text', text: 'fixed project shared rule' }], source: { kind: 'user' } }]
+    const out = await fixedCore.applyPreStep({ sessionId: 's3', decisionMessages: messages, scopeKey: 'w:c:/unrelated' })
+    assert.equal(out.changed, true)
+    assert.match(out.messages[1].content[0].text, /fixed project shared rule/)
+  } finally {
+    fixed.dispose()
+  }
 })
 
 test('memory service dispose releases its phase so a replacement row can register', () => {

@@ -7,11 +7,13 @@ import {
   defineMemoryRecaller,
   estimateTokens,
   isClaimVisible,
+  isWorkspaceScopeAncestor,
   runMemoryExtractor,
   runMemoryRecaller,
   validateMemoryExtractor,
   validateMemoryRecaller,
   validateRecallResult,
+  workspaceScopeKey,
 } from '../dist/index.js'
 
 const extractor = {
@@ -59,10 +61,29 @@ test('memory lifecycle metadata is validated and preserved on extractors and rec
   assert.equal(nonBooleanDefault.ok, false)
 })
 
-test('scope visibility: exact match or global wildcard', () => {
+test('workspace scope keys normalize Windows case and separators and keep POSIX case', () => {
+  assert.equal(workspaceScopeKey('C:\\Work\\Project\\'), 'w:c:/work/project')
+  assert.equal(workspaceScopeKey('c:/work/./project/sub/..'), 'w:c:/work/project')
+  assert.equal(workspaceScopeKey('/Users/Me/Project/'), 'w:/Users/Me/Project')
+  assert.equal(workspaceScopeKey('  '), undefined)
+})
+
+test('scope visibility: global, user, workspace ancestor and exact opaque scopes', () => {
   assert.equal(isClaimVisible({ scopeKey: 'project:a' }, 'project:a'), true)
   assert.equal(isClaimVisible({ scopeKey: '*' }, 'project:a'), true)
   assert.equal(isClaimVisible({ scopeKey: 'project:b' }, 'project:a'), false)
+  assert.equal(isClaimVisible({ scopeKey: 'project:a' }, '*'), false)
+  assert.equal(isClaimVisible({ scopeKey: 'u:owner' }, 'w:c:/work/project'), true)
+  assert.equal(isClaimVisible({ scopeKey: 'u:owner' }, 'u:owner'), true)
+  assert.equal(isClaimVisible({ scopeKey: 'u:owner' }, 'u:other'), false)
+  assert.equal(isClaimVisible({ scopeKey: 'w:c:/work' }, 'w:c:/work/project'), true)
+  assert.equal(isClaimVisible({ scopeKey: 'w:c:/work' }, 'w:c:/workshop'), false)
+  assert.equal(isClaimVisible({ scopeKey: 'w:c:/work/project' }, 'w:c:/work'), false)
+  assert.equal(isClaimVisible({ scopeKey: 'w:c:/work/project' }, 'w:c:/work/project/sub'), true)
+  assert.equal(isClaimVisible({ scopeKey: 'w:c:/work/project' }, 'u:owner'), false)
+  assert.equal(isClaimVisible({ scopeKey: 'w:/Users/Me' }, 'w:/Users/Me/project'), true)
+  assert.equal(isWorkspaceScopeAncestor('w:/', 'w:/work'), true)
+  assert.equal(isWorkspaceScopeAncestor('w:c:/', 'w:c:/work'), true)
   assert.deepEqual(ACTIVE_CLAIM_STATES, ['observed', 'candidate', 'semantic'])
 })
 

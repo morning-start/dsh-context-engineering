@@ -182,6 +182,8 @@ export interface ReadDshPreStepOptions {
   readonly readUsage?: (payload: unknown) => UsageSnapshot | null
   readonly usage?: UsageSnapshot | null
   readonly evidenceBySeq?: ReadonlyMap<number, string>
+  /** Host-resolved workspace/tenant scope for this session step. */
+  readonly scopeKey?: string
 }
 
 /**
@@ -216,6 +218,7 @@ export function readDshPreStep(
     claimed,
     decisionMessages,
     usage,
+    ...(options.scopeKey !== undefined && options.scopeKey !== '' ? { scopeKey: options.scopeKey } : {}),
     evidenceBySeq,
   }
 }

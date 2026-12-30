@@ -20,8 +20,9 @@ export interface InMemoryClaimStoreOptions {
  * write surface the memory service owns. Persistence is a later migration step
  * (the forge store lands here behind the same methods).
  *
- * `list({ scopeKey })` treats `scopeKey` as visibility: claims in that exact
- * scope plus claims in `*` are returned.
+ * `list({ scopeKey })` treats `scopeKey` as visibility: global claims, user
+ * scopes for workspaces, and workspace ancestors are returned according to
+ * the SDK's `isClaimVisible` rules.
  */
 export class InMemoryClaimStore implements ClaimStorePort {
   private readonly claims = new Map<string, Claim>()

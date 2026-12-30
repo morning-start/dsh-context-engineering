@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { estimateTokens, makeInjection, type ContextCore, type Injection, type WriterClaim } from '@morning-start/dsh-context-core'
 import type { ContextItem, ContextRunResult } from '@morning-start/dsh-context-sdk'
 import {
+  isClaimVisible,
   runMemoryExtractor,
   runMemoryRecaller,
   type AlgorithmSettings,
@@ -42,6 +43,19 @@ import { InMemoryClaimStore } from './store.js'
 export const CONTEXT_MEMORY_SERVICE = 'contextMemory'
 export const MEMORY_OWNER = 'dsh-context-memory'
 export const MEMORY_VERSION = '0.1.0'
+
+/**
+ * Choose the effective scope for a host operation. A non-wildcard configured
+ * scope is an explicit compatibility override; otherwise a workspace scope
+ * resolved from the current session wins over the legacy `*` fallback.
+ */
+export function resolveMemoryScopeKey(configuredScopeKey: string | undefined, runtimeScopeKey?: string): string {
+  const configured = typeof configuredScopeKey === 'string' ? configuredScopeKey.trim() : ''
+  if (configured !== '' && configured !== '*') return configured
+  const runtime = typeof runtimeScopeKey === 'string' ? runtimeScopeKey.trim() : ''
+  if (runtime !== '') return runtime
+  return configured !== '' ? configured : '*'
+}
 
 /** Stable shared-Store id for a conversation message that a claim can cite. */
 export function memoryEvidenceId(sessionId: string, seq: number): string {
@@ -270,7 +284,8 @@ export interface MemoryService {
   /** Last recall/extract observed for a session; null fields mean no recorded activity. */
   sessionActivity(sessionId: string): MemorySessionActivity
   listClaims(filter?: ClaimFilter): readonly Claim[]
-  mark(id: string, state: ClaimState): Claim | undefined
+  /** Change state; when scopeKey is supplied, an invisible claim is reported as not found. */
+  mark(id: string, state: ClaimState, scopeKey?: string): Claim | undefined
   claimWriter(sessionId?: string): { readonly ok: true; readonly claim: WriterClaim } | { readonly ok: false; readonly heldBy: WriterClaim }
   releaseWriter(sessionId?: string): boolean
   status(): {
@@ -732,7 +747,12 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
     }),
 
     listClaims: (filter) => store.list(filter),
-    mark: (id, state) => store.mark(id, state),
+    mark: (id, state, scopeKey) => {
+      const claim = store.get(id)
+      if (claim === undefined) return undefined
+      if (scopeKey !== undefined && !isClaimVisible(claim, scopeKey)) return undefined
+      return store.mark(id, state)
+    },
     claimWriter: (sessionId) => core.writers.acquire('memory', MEMORY_OWNER, sessionId !== undefined ? { sessionId } : {}),
     releaseWriter: (sessionId) => core.writers.release('memory', MEMORY_OWNER, sessionId),
     status: () => ({
@@ -768,9 +788,10 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
         const recallBudget = remaining !== undefined
           ? Math.min(config.recallBudgetTokens, remaining)
           : config.recallBudgetTokens
+        const scope = resolveMemoryScopeKey(config.defaultScopeKey, context.scopeKey)
         const injection = await service.recallInjection(
           context.query,
-          config.defaultScopeKey,
+          scope,
           context.sessionId,
           evidenceBySeq,
           evidenceResolver,

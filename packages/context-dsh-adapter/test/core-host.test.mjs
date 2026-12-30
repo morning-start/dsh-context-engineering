@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import {
   apply,
   createContextRetrieveTool,
@@ -8,6 +11,7 @@ import {
   readUsageFromHost,
 } from '../dist/rows/core.js'
 import { createContextPipeline, makeInjection } from '@morning-start/dsh-context-core'
+import { workspaceScopeKey } from '@morning-start/dsh-context-memory'
 import { InMemoryContextStore } from '@morning-start/dsh-context-store'
 
 function servicesContext(services = new Map()) {
@@ -40,6 +44,38 @@ test('the core plugin provides contextCore and hooks agent/pre-step', async () =
   const out = await listeners.get('agent/pre-step')({ agent: { id: 's1', session: {} }, messages: [] }, next)
   assert.equal(out.messages.length, 2)
   assert.equal(out.messages[1].source.kind, 'dsh-context-test')
+})
+
+test('the core plugin resolves the session workspace scope through the host working-directory service', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-core-workspace-scope-'))
+  try {
+    const services = new Map([
+      ['workingDirectory', { ensure: (agent) => agent?.id === 's1' ? dir : undefined }],
+    ])
+    const { ctx, listeners } = servicesContext(services)
+    await apply(ctx, { injectionBudgetTokens: 100 })
+    const core = services.get('contextCore')
+    let seenScope
+    core.registerPhase({
+      id: 'scope-probe',
+      order: 1,
+      run: (context) => {
+        seenScope = context.scopeKey
+        return {}
+      },
+    })
+    const next = async () => ({
+      kind: 'enter',
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'query' }], source: { kind: 'user' } }],
+    })
+    await listeners.get('agent/pre-step')({
+      agent: { id: 's1', session: { cwd: 'C:/stale/session/header' } },
+      messages: [],
+    }, next)
+    assert.equal(seenScope, workspaceScopeKey(realpathSync.native(dir)))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('the core plugin registers context_retrieve and context_search when a tools registry is available', async () => {
