@@ -930,3 +930,124 @@ test('published modules have no unresolved workspace package imports', () => {
     )
   }
 })
+
+test('model role settings are exposed, validated, persisted and isolated through the API', async () => {
+  const host = createHost()
+  applyCore(host.ctx)
+  applyEngineering(host.ctx)
+  const compressionRow = {
+    options: { id: 'dsh-context-compression', name: '@morning-start/dsh-context-engineering/compression', config: {} },
+    fiber: {},
+  }
+  const memoryRow = {
+    options: { id: 'dsh-context-memory', name: '@morning-start/dsh-context-engineering/memory', config: {} },
+    fiber: {},
+  }
+  host.services.set('loader', { entries: () => [compressionRow, memoryRow] })
+  const updates = []
+  host.services.set('configEditor', {
+    editRow: async (entry, change) => {
+      const next = change(entry.options.config ?? {}, {})
+      updates.push({ entryId: entry.options.id, config: next })
+      entry.options.config = next
+    },
+  })
+  const handler = createEngineeringStatusHandler(host.services.get(CONTEXT_ENGINEERING_SERVICE), host.ctx)
+  const call = async (method, path) => {
+    const res = { statusCode: 0, headers: {}, body: '' }
+    res.setHeader = (name, value) => { res.headers[name] = value }
+    res.end = (body) => { res.body = body }
+    await handler({ method, url: path }, res)
+    return {
+      res,
+      payload: res.body === '' ? null : JSON.parse(res.body),
+    }
+  }
+  const post = async (setting, value) => call(
+    'POST',
+    `${ENGINEERING_API_PATH}/config?setting=${encodeURIComponent(setting)}&value=${encodeURIComponent(String(value))}`,
+  )
+  const defaults = { mode: 'follow', provider: '', model: '', maxTokens: 1024, temperature: 0 }
+
+  const initial = await call('GET', `${ENGINEERING_API_PATH}/overview`)
+  assert.deepEqual(initial.payload.details.model, { compression: defaults, memory: defaults })
+
+  const missingFixed = await post('model.compression.mode', 'fixed')
+  assert.equal(missingFixed.res.statusCode, 400)
+  assert.match(missingFixed.payload.error.message, /requires provider and model/)
+  assert.equal(updates.length, 0)
+
+  for (const [setting, value] of [
+    ['model.compression.maxTokens', 2048],
+    ['model.compression.temperature', 0.6],
+    ['model.compression.provider', 'mock-provider'],
+    ['model.compression.model', 'compression-model'],
+    ['model.compression.mode', 'fixed'],
+    ['model.memory.maxTokens', 512],
+    ['model.memory.temperature', 0.2],
+    ['model.memory.provider', 'memory-provider'],
+    ['model.memory.model', 'memory-model'],
+    ['model.memory.mode', 'fixed'],
+  ]) {
+    const written = await post(setting, value)
+    assert.equal(written.res.statusCode, 200, `${setting} should be accepted`)
+  }
+  assert.equal(updates.every((entry) => entry.entryId === 'dsh-context-compression'
+    || entry.entryId === 'dsh-context-memory'), true)
+
+  const overview = await call('GET', `${ENGINEERING_API_PATH}/overview`)
+  assert.deepEqual(overview.payload.details.model, {
+    compression: {
+      mode: 'fixed',
+      provider: 'mock-provider',
+      model: 'compression-model',
+      maxTokens: 2048,
+      temperature: 0.6,
+    },
+    memory: {
+      mode: 'fixed',
+      provider: 'memory-provider',
+      model: 'memory-model',
+      maxTokens: 512,
+      temperature: 0.2,
+    },
+  })
+  assert.equal(compressionRow.options.config.model.provider, 'mock-provider')
+  assert.equal(memoryRow.options.config.model.provider, 'memory-provider')
+
+  const beforeInvalid = updates.length
+  const invalidNumber = await post('model.compression.maxTokens', 0)
+  assert.equal(invalidNumber.res.statusCode, 400)
+  const invalidName = await post('model.compression.provider', 'bad value')
+  assert.equal(invalidName.res.statusCode, 400)
+  const invalidMode = await post('model.memory.mode', 'automatic')
+  assert.equal(invalidMode.res.statusCode, 400)
+  const unknown = await post('model.compression.endpoint', 'https://example.invalid')
+  assert.equal(unknown.res.statusCode, 400)
+  assert.equal(updates.length, beforeInvalid)
+})
+
+test('bundle client exposes model role controls with bilingual labels', () => {
+  const source = readFileSync(join(packageDir, 'client.js'), 'utf8')
+  assert.match(source, /function ModelRoleSettings\(/)
+  assert.match(source, /const prefix = `model\.\$\{role\}`/)
+  for (const key of [
+    'modelConfigCompression',
+    'modelConfigMemory',
+    'modelConfigHint',
+    'modelMode',
+    'modelFollow',
+    'modelFixed',
+    'modelProvider',
+    'modelName',
+    'modelMaxTokens',
+    'modelTemperature',
+  ]) {
+    assert.equal((source.match(new RegExp(`^\\s+${key}:`, 'gm')) ?? []).length, 2, `${key} needs zh and en labels`)
+  }
+  for (const field of ['mode', 'provider', 'model', 'maxTokens', 'temperature']) {
+    assert.ok(source.includes(`save('${field}'`), `${field} control should save through the role prefix`)
+  }
+  assert.ok(source.includes("role: 'compression'"))
+  assert.ok(source.includes("role: 'memory'"))
+})

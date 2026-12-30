@@ -42,6 +42,43 @@ test('plugin row provides contextMemory and hooks the core phase', () => {
   assert.ok(core.listPhases().some((phase) => phase.id === 'memory:recall'))
 })
 
+test('memory row passes its fixed model role config to the model port', async () => {
+  const calls = []
+  const services = new Map([
+    ['contextCore', createContextCore()],
+    ['llm', {
+      stream: (options) => {
+        calls.push(options)
+        return (async function* () {
+          yield { type: 'text-delta', text: '[]' }
+          yield { type: 'finish', reason: { kind: 'completed' } }
+        })()
+      },
+    }],
+  ])
+  const ctx = {
+    get: (name) => services.get(name),
+    provide: (name, value) => services.set(name, value),
+  }
+  apply(ctx, {
+    persist: false,
+    extractorId: 'user-model-evidence-extraction',
+    model: { mode: 'fixed', provider: 'memory-fixed', model: 'memory-m', maxTokens: 777, temperature: 0.35 },
+  })
+  const service = services.get('contextMemory')
+  const outcome = await service.extract({
+    sessionId: 's-model',
+    scopeKey: '*',
+    messages: [{ seq: 1, role: 'user', text: '这是一条足够长的用户消息，用来验证记忆端口读取自己的固定模型配置。' }],
+  })
+  assert.equal(outcome.ok, true, JSON.stringify(outcome))
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].provider, 'memory-fixed')
+  assert.equal(calls[0].model, 'memory-m')
+  assert.equal(calls[0].temperature, 0.35)
+  assert.equal(calls[0].maxTokens, 900)
+})
+
 test('claims persist to disk, reload on a new host, and turn-stopping extraction deduplicates', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-context-memory-'))
   const file = join(dir, 'claims.json')

@@ -20,6 +20,8 @@ import {
   contextModeImplementationOptions,
   contextModeProviderPack,
   getService,
+  modelRoleConfigError,
+  normalizeModelRoleConfig,
   provideService,
   type DshPluginContext,
 } from '@morning-start/dsh-context-dsh-adapter'
@@ -163,6 +165,7 @@ interface EngineeringStringPatch {
   readonly rowId: string
   readonly rowName: string
   readonly normalize?: (config: ConfigObject) => void
+  readonly validate?: (config: ConfigObject) => string | undefined
   readonly apply: (config: ConfigObject, value: string) => void
 }
 
@@ -200,6 +203,52 @@ function normalizeCompressionPolicyConfig(config: ConfigObject): void {
 function compressionPolicyConfigError(config: ConfigObject): string | undefined {
   const issue = validateCompressionPolicyInput(config['policy'])[0]
   return issue === undefined ? undefined : `${issue.path}: ${issue.message}`
+}
+
+function normalizeModelConfig(config: ConfigObject): void {
+  config['model'] = { ...normalizeModelRoleConfig(config['model']) }
+}
+
+function modelConfigError(config: ConfigObject): string | undefined {
+  return modelRoleConfigError(config['model'])
+}
+
+function modelNumberPatch(
+  rowId: string,
+  rowName: string,
+  field: 'maxTokens' | 'temperature',
+  min: number,
+  max: number,
+  integer: boolean,
+): EngineeringConfigPatch {
+  return {
+    rowId,
+    rowName,
+    min,
+    max,
+    integer,
+    normalize: normalizeModelConfig,
+    validate: modelConfigError,
+    apply: (config, value) => {
+      section(config, 'model')[field] = value
+    },
+  }
+}
+
+function modelStringPatch(
+  rowId: string,
+  rowName: string,
+  field: 'mode' | 'provider' | 'model',
+): EngineeringStringPatch {
+  return {
+    rowId,
+    rowName,
+    normalize: normalizeModelConfig,
+    validate: modelConfigError,
+    apply: (config, value) => {
+      section(config, 'model')[field] = value
+    },
+  }
 }
 
 function applySettingPatch(current: unknown, patch: EngineeringSettingPatch, value: boolean): ConfigObject {
@@ -371,6 +420,38 @@ const CONFIG_PATCHES: Readonly<Record<string, EngineeringConfigPatch>> = Object.
       section(config, 'policy')['minStepsBetween'] = value
     },
   },
+  'model.compression.maxTokens': modelNumberPatch(
+    'dsh-context-compression',
+    '@morning-start/dsh-context-engineering/compression',
+    'maxTokens',
+    1,
+    1_000_000,
+    true,
+  ),
+  'model.compression.temperature': modelNumberPatch(
+    'dsh-context-compression',
+    '@morning-start/dsh-context-engineering/compression',
+    'temperature',
+    0,
+    2,
+    false,
+  ),
+  'model.memory.maxTokens': modelNumberPatch(
+    'dsh-context-memory',
+    '@morning-start/dsh-context-engineering/memory',
+    'maxTokens',
+    1,
+    1_000_000,
+    true,
+  ),
+  'model.memory.temperature': modelNumberPatch(
+    'dsh-context-memory',
+    '@morning-start/dsh-context-engineering/memory',
+    'temperature',
+    0,
+    2,
+    false,
+  ),
   'memory.recallLimit': {
     rowId: 'dsh-context-memory',
     rowName: '@morning-start/dsh-context-engineering/memory',
@@ -550,6 +631,36 @@ const STRING_PATCHES: Readonly<Record<string, EngineeringStringPatch>> = Object.
       config['algorithmId'] = value
     },
   },
+  'model.compression.mode': modelStringPatch(
+    'dsh-context-compression',
+    '@morning-start/dsh-context-engineering/compression',
+    'mode',
+  ),
+  'model.compression.provider': modelStringPatch(
+    'dsh-context-compression',
+    '@morning-start/dsh-context-engineering/compression',
+    'provider',
+  ),
+  'model.compression.model': modelStringPatch(
+    'dsh-context-compression',
+    '@morning-start/dsh-context-engineering/compression',
+    'model',
+  ),
+  'model.memory.mode': modelStringPatch(
+    'dsh-context-memory',
+    '@morning-start/dsh-context-engineering/memory',
+    'mode',
+  ),
+  'model.memory.provider': modelStringPatch(
+    'dsh-context-memory',
+    '@morning-start/dsh-context-engineering/memory',
+    'provider',
+  ),
+  'model.memory.model': modelStringPatch(
+    'dsh-context-memory',
+    '@morning-start/dsh-context-engineering/memory',
+    'model',
+  ),
   'memory.scopeKey': {
     rowId: 'dsh-context-memory',
     rowName: '@morning-start/dsh-context-engineering/memory',
@@ -790,6 +901,16 @@ async function handleWriteRequest(
           sendJson(res, 400, { ok: false, error: { code: 'engineering/invalid-value', message: 'value must be at most 4000 characters' } })
           return
         }
+      } else if (setting.startsWith('model.') && setting.endsWith('.mode')) {
+        if (value !== 'follow' && value !== 'fixed') {
+          sendJson(res, 400, { ok: false, error: { code: 'engineering/invalid-value', message: 'model mode must be follow or fixed' } })
+          return
+        }
+      } else if (setting.startsWith('model.') && (setting.endsWith('.provider') || setting.endsWith('.model'))) {
+        if (value.length > 200 || /\s/.test(value)) {
+          sendJson(res, 400, { ok: false, error: { code: 'engineering/invalid-value', message: 'model field must be at most 200 characters without whitespace' } })
+          return
+        }
       } else if (setting === 'memory.scopeKey') {
         if (value === '' || value.length > 160 || /\s/.test(value)) {
           sendJson(res, 400, { ok: false, error: { code: 'engineering/invalid-value', message: 'value must be a non-empty scope key without spaces' } })
@@ -863,6 +984,12 @@ async function handleWriteRequest(
       const textEditor = getService<ConfigEditorLike>(ctx, 'configEditor')
       if (textEditor === undefined || typeof textEditor.editRow !== 'function') {
         sendJson(res, 503, { ok: false, error: { code: 'engineering/config-editor-unavailable', message: 'host config editor is unavailable' } })
+        return
+      }
+      const proposedText = applyStringPatch(textEntry.options.config, textPatch, value)
+      const textError = textPatch.validate?.(proposedText)
+      if (textError !== undefined) {
+        sendJson(res, 400, { ok: false, error: { code: 'engineering/invalid-value', message: textError } })
         return
       }
       await textEditor.editRow(textEntry, (current) => {
@@ -1460,6 +1587,8 @@ function collectDetails(ctx: DshPluginContext): Record<string, unknown> {
   const loader = getService<LoaderLike>(ctx, 'loader')
   const providerEntry = loader !== undefined ? findRowEntry(loader, 'dsh-context-provider', '@morning-start/dsh-context-engineering/provider') : undefined
   const providerConfig = configObject(providerEntry?.options?.config)
+  const compressionEntry = loader !== undefined ? findRowEntry(loader, 'dsh-context-compression', '@morning-start/dsh-context-engineering/compression') : undefined
+  const memoryEntry = loader !== undefined ? findRowEntry(loader, 'dsh-context-memory', '@morning-start/dsh-context-engineering/memory') : undefined
   const readStatus = (name: string): unknown => {
     const target = getService<{ status?: () => unknown }>(ctx, name)
     try {
@@ -1502,6 +1631,10 @@ function collectDetails(ctx: DshPluginContext): Record<string, unknown> {
       : [],
     compression: readStatus(CONTEXT_COMPRESSION_SERVICE),
     memory: readStatus(CONTEXT_MEMORY_SERVICE),
+    model: {
+      compression: normalizeModelRoleConfig(configObject(compressionEntry?.options?.config)['model']),
+      memory: normalizeModelRoleConfig(configObject(memoryEntry?.options?.config)['model']),
+    },
     provider,
     toolOutput: readStatus(CONTEXT_TOOL_OUTPUT_SERVICE),
   }

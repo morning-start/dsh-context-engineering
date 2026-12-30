@@ -248,6 +248,41 @@ test('compression service forwards ports to model-summary', async () => {
   service.dispose()
 })
 
+test('compression row passes its fixed model role config to the model port', async () => {
+  const calls = []
+  const services = new Map([
+    ['contextCore', createContextCore()],
+    ['llm', {
+      stream: (options) => {
+        calls.push(options)
+        return (async function* () {
+          yield { type: 'text-delta', text: 'ROW-MODEL-SUMMARY' }
+          yield { type: 'finish', reason: { kind: 'completed' } }
+        })()
+      },
+    }],
+  ])
+  const ctx = {
+    get: (name) => services.get(name),
+    provide: (name, value) => services.set(name, value),
+  }
+  apply(ctx, {
+    algorithmId: 'model-summary',
+    model: { mode: 'fixed', provider: 'compression-fixed', model: 'compression-m', maxTokens: 333, temperature: 0.2 },
+  })
+  const service = services.get('contextCompression')
+  const outcome = await service.compressNow(
+    { sessionId: 's-model', messages: [{ seq: 1, role: 'user', text: 'hello' }] },
+    { algorithmId: 'model-summary' },
+  )
+  assert.equal(outcome.ok, true)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].provider, 'compression-fixed')
+  assert.equal(calls[0].model, 'compression-m')
+  assert.equal(calls[0].temperature, 0.2)
+  service.dispose()
+})
+
 test('service registers built-ins, claims the compression writer, and the plugin row provides the service', () => {
   const core = createContextCore()
   const service = createCompressionService({ core })
