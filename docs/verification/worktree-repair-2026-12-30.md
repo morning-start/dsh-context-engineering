@@ -36,6 +36,7 @@
 
 - 启动成功；`GET /context-engineering/api` 返回 200，`ok=true`、`missing=[]`、conflicts 为 0；core/compression/memory/provider/tool-output 服务均在。
 - `GET /context-engineering/api/overview` 返回 200；自动提取 feature 受统一策略解析控制。
+- 自动提取 read model 返回默认 `10/100/5/0`、`onSessionEnd/onAgentCall=true`、批次 `12/40`；`memoryAuto.afterTurns` 保存 12 后回读为 12，再恢复 10；非法 `batchLimit=0` 返回 400。
 - 内置 Provider 目录实际报告 8 家，技能数为 `1/1/1/1/1/14/1/1`，合计 21。
 - 模型角色设置实际可写：`model.compression.maxTokens` 从 1024 保存为 2048 后 overview 回读为 2048，再恢复为 1024；越界 `temperature=5` 返回 400，且错误信封明确。
 - 最终 bundle `pnpm pack` 的 tarball 含 21 个 `SKILL.md`、40 个 provider 文件、LICENSE 与 THIRD_PARTY_NOTICES；构建产物可从包内资源根加载 catalog，不依赖旧 lighten 目录。
