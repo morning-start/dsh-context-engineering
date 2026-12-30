@@ -144,9 +144,7 @@ export const lexicalRecaller: MemoryRecaller = defineMemoryRecaller({
     const queryTokens = tokenize(request.query)
     const limit = Math.max(1, Math.floor(request.limit ?? 5))
     const budget = typeof request.budgetTokens === 'number' && Number.isFinite(request.budgetTokens) ? request.budgetTokens : null
-    const candidates = store
-      .list({ scopeKey: request.scopeKey, states: ACTIVE_CLAIM_STATES })
-      .filter((claim) => claim.scopeKey === request.scopeKey || claim.scopeKey === '*')
+    const candidates = store.list({ scopeKey: request.scopeKey, states: ACTIVE_CLAIM_STATES })
     const scored: RecallHit[] = []
     for (const claim of candidates) {
       const score = lexicalScore(queryTokens, claim)

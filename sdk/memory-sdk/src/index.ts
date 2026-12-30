@@ -142,9 +142,67 @@ export interface ClaimStorePort {
   get?(id: string): Claim | undefined
 }
 
-/** A claim in scope `*` is visible to every scope; otherwise scopes must match exactly. */
+/** Normalize a filesystem path into the stable path portion of a workspace scope. */
+function normalizeWorkspacePath(path: string): string {
+  let raw = path.trim().replace(/\\/g, '/')
+  if (raw === '') return ''
+  const unc = raw.startsWith('//')
+  raw = raw.replace(/\/+/g, '/')
+  const drive = /^([A-Za-z]):(?:\/|$)/.exec(raw)
+  const relative = drive !== null ? raw.slice(2) : raw.startsWith('/') ? raw.slice(1) : raw
+  const segments: string[] = []
+  for (const segment of relative.split('/')) {
+    if (segment === '' || segment === '.') continue
+    if (segment === '..') {
+      if (segments.length > 0) segments.pop()
+      continue
+    }
+    segments.push(segment)
+  }
+  const normalized = drive !== null || unc
+    ? segments.map((segment) => segment.toLowerCase())
+    : segments
+  const driveLetter = drive?.[1]
+  if (driveLetter !== undefined) return `${driveLetter.toLowerCase()}:/${normalized.join('/')}`
+  if (unc) return `//${normalized.join('/')}`
+  if (raw.startsWith('/')) return `/${normalized.join('/')}`
+  return normalized.join('/')
+}
+
+/**
+ * Build the memory scope for a canonical workspace directory. The adapter
+ * canonicalizes the cwd first (resolve + realpath when possible); this helper
+ * keeps separators, trailing slashes, dot segments, drive letters and Windows
+ * case consistent across hosts and SDK consumers.
+ */
+export function workspaceScopeKey(cwd: string): string | undefined {
+  const path = normalizeWorkspacePath(cwd)
+  return path === '' ? undefined : `w:${path}`
+}
+
+/** True when the workspace scope `ancestor` covers `child` at a path boundary. */
+export function isWorkspaceScopeAncestor(ancestor: string, child: string): boolean {
+  if (!ancestor.startsWith('w:') || !child.startsWith('w:')) return false
+  const parent = normalizeWorkspacePath(ancestor.slice(2))
+  const target = normalizeWorkspacePath(child.slice(2))
+  if (parent === '' || target === '') return false
+  if (parent === target) return true
+  return parent.endsWith('/') ? target.startsWith(parent) : target.startsWith(`${parent}/`)
+}
+
+/**
+ * A `*` claim is explicit global memory. A `u:` user scope is visible to
+ * workspaces, and a `w:` scope is visible to descendants of the same
+ * workspace. All other scopes keep exact-match semantics.
+ */
 export function isClaimVisible(claim: Pick<Claim, 'scopeKey'>, scopeKey: string): boolean {
-  return claim.scopeKey === scopeKey || claim.scopeKey === '*'
+  const claimed = claim.scopeKey
+  if (claimed === '*') return true
+  if (scopeKey === '*') return false
+  if (claimed === scopeKey) return true
+  if (!scopeKey.startsWith('w:')) return false
+  if (claimed.startsWith('u:')) return true
+  return claimed.startsWith('w:') && isWorkspaceScopeAncestor(claimed, scopeKey)
 }
 
 export interface ConversationMessage {

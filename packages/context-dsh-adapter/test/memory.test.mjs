@@ -1,12 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createContextCore } from '@morning-start/dsh-context-core'
-import { createMemoryService } from '@morning-start/dsh-context-memory'
+import { createMemoryService, workspaceScopeKey } from '@morning-start/dsh-context-memory'
 import * as memoryRow from '../dist/rows/memory.js'
 import { apply } from '../dist/rows/memory.js'
+import { resolveWorkspaceScope } from '../dist/memory/scope.js'
 import {
   conversationMessagesFromEvents,
   evidenceBySeqOf,
@@ -111,6 +112,111 @@ test('memory tools search, mark and extract through the tools registry', async (
   assert.equal(marked.ok, true)
   assert.equal(marked.claim.state, 'invalidated')
   assert.equal((await service.recall({ query: 'pnpm' })).length, 0)
+})
+
+test('workspace scope isolates extraction, recall, search and mark across two real cwds', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'dsh-memory-workspace-'))
+  const rootA = join(base, 'workspace-a')
+  const rootB = join(base, 'workspace-b')
+  mkdirSync(rootA)
+  mkdirSync(rootB)
+  let service
+  try {
+    const core = createContextCore()
+    const services = new Map()
+    const listeners = new Map()
+    const tools = []
+    services.set('contextCore', core)
+    services.set('tools', { register: (tool) => { tools.push(tool); return () => undefined } })
+    const cwdByAgent = new Map([['sA', rootA], ['sB', rootB]])
+    services.set('workingDirectory', { ensure: (agent) => cwdByAgent.get(agent?.id) })
+    const ctx = {
+      get: (name) => services.get(name),
+      provide: (name, value) => services.set(name, value),
+      on: (event, listener) => listeners.set(event, listener),
+    }
+    apply(ctx, { persist: false, extractOnTurnEnd: true, recallerId: 'lexical-recall' })
+    service = services.get('contextMemory')
+    assert.ok(service)
+
+    const turn = (id, sessionCwd, text) => ({
+      agent: {
+        id,
+        session: {
+          cwd: sessionCwd,
+          snapshotEvents: () => [
+            { type: 'user/message', seq: 1, data: { role: 'user', content: [{ type: 'text', text }], source: { kind: 'user' } } },
+          ],
+        },
+      },
+    })
+    const turnStopping = listeners.get('agent/turn-stopping')
+    // The working-directory service must win over a stale/misleading session cwd.
+    await turnStopping(turn('sA', rootB, '工作区甲必须使用 pnpm 并保留甲令牌'))
+    await turnStopping(turn('sB', rootB, '工作区乙必须使用 pnpm 并保留乙令牌'))
+
+    const scopeA = workspaceScopeKey(realpathSync.native(rootA))
+    const scopeB = workspaceScopeKey(realpathSync.native(rootB))
+    assert.notEqual(scopeA, scopeB)
+    let claims = service.listClaims()
+    assert.equal(claims.length, 2)
+    const claimA = claims.find((claim) => claim.text.includes('甲令牌'))
+    const claimB = claims.find((claim) => claim.text.includes('乙令牌'))
+    assert.equal(claimA?.scopeKey, scopeA)
+    assert.equal(claimB?.scopeKey, scopeB)
+
+    const search = tools.find((tool) => tool.name === 'memory_search')
+    const foundA = await search.execute({ query: 'pnpm', limit: 10 }, { agent: { id: 'sA' } })
+    assert.equal(foundA.ok, true)
+    assert.deepEqual(foundA.claims.map((claim) => claim.id), [claimA.id])
+    const foundB = await search.execute({ query: 'pnpm', limit: 10 }, { agent: { id: 'sB' } })
+    assert.deepEqual(foundB.claims.map((claim) => claim.id), [claimB.id])
+
+    const extract = tools.find((tool) => tool.name === 'memory_extract_now')
+    const extracted = await extract.execute({}, {
+      agent: {
+        id: 'sA',
+        session: {
+          snapshotEvents: () => [
+            { type: 'user/message', seq: 2, data: { role: 'user', content: [{ type: 'text', text: '工作区甲必须保留提取工具令牌' }], source: { kind: 'user' } } },
+          ],
+        },
+      },
+    })
+    assert.equal(extracted.ok, true)
+    const toolClaim = service.listClaims().find((claim) => claim.text.includes('提取工具令牌'))
+    assert.equal(toolClaim?.scopeKey, scopeA)
+    assert.equal(service.listClaims().filter((claim) => claim.text.includes('提取工具令牌')).length, 1)
+    assert.equal(service.listClaims().filter((claim) => claim.scopeKey === '*').length, 0, 'automatic writes must not fall back to global scope')
+
+    const preAgent = { id: 'sA', session: { cwd: rootB, snapshotEvents: () => [] } }
+    const userMessage = { role: 'user', content: [{ type: 'text', text: 'pnpm' }], source: { kind: 'user' } }
+    const payload = { agent: preAgent, messages: [userMessage] }
+    const decision = { kind: 'enter', messages: [userMessage] }
+    const runtimeScope = await resolveWorkspaceScope(ctx, payload)
+    assert.equal(runtimeScope, scopeA)
+    const input = readDshPreStep(payload, decision, { scopeKey: runtimeScope })
+    assert.equal(input?.scopeKey, scopeA)
+    const recalled = await core.applyPreStep(input)
+    assert.equal(recalled.changed, true)
+    const recalledMessage = withDshDecisionMessages(decision, recalled.messages, recalled.changed).messages[1]
+    assert.match(recalledMessage.content[0].text, /工作区甲必须使用 pnpm/)
+    assert.doesNotMatch(recalledMessage.content[0].text, /工作区乙/)
+
+    const mark = tools.find((tool) => tool.name === 'memory_mark')
+    const crossMark = await mark.execute({ id: claimB.id, state: 'invalidated' }, { agent: { id: 'sA' } })
+    assert.deepEqual(crossMark, { ok: false, error: 'not-found' })
+    assert.equal(service.listClaims().find((claim) => claim.id === claimB.id)?.state, 'observed')
+    const ownMark = await mark.execute({ id: claimA.id, state: 'invalidated' }, { agent: { id: 'sA' } })
+    assert.equal(ownMark.ok, true)
+    assert.equal(ownMark.claim.state, 'invalidated')
+    claims = service.listClaims()
+    assert.equal(claims.find((claim) => claim.id === claimB.id)?.state, 'observed')
+    assert.equal((await service.recall({ query: 'pnpm', scopeKey: scopeA })).length, 0)
+  } finally {
+    service?.dispose()
+    rmSync(base, { recursive: true, force: true })
+  }
 })
 
 test('memory tools wait for a tools service that activates after the row', () => {

@@ -16,4 +16,9 @@ export * from './http-adapters.js'
 export * from './persistence.js'
 export * from './service.js'
 
-export { CLAIM_STATES } from '@morning-start/dsh-context-memory-sdk'
+export {
+  CLAIM_STATES,
+  isClaimVisible,
+  isWorkspaceScopeAncestor,
+  workspaceScopeKey,
+} from '@morning-start/dsh-context-memory-sdk'

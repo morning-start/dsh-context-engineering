@@ -13,6 +13,7 @@ import { defaultContextStorePath, FileContextStore } from '@morning-start/dsh-co
 import { registerContextStrategyPackages } from '@morning-start/dsh-context-strategy-loader'
 import { getService, provideService, type DshPluginContext, type ToolRegistryLike } from '../context.js'
 import { readDshPreStep, withDshDecisionMessages } from '../dsh-payload.js'
+import { resolveWorkspaceScope } from '../memory/scope.js'
 import { readUsageFromHost } from '../usage.js'
 import { createContextRetrieveTool, createContextSearchTool } from '../tools.js'
 
@@ -66,8 +67,10 @@ export async function apply(ctx: DshPluginContext, config?: unknown): Promise<vo
         if (typeof next !== 'function') throw new Error('agent/pre-step listener needs a next() function')
         const decision = await (next as () => Promise<unknown>)()
         try {
+          const scopeKey = await resolveWorkspaceScope(ctx, payload)
           const input = readDshPreStep(payload, decision, {
             readUsage: (call) => readUsageFromHost(ctx, call),
+            ...(scopeKey !== undefined ? { scopeKey } : {}),
           })
           if (input === null) return decision
           const result = await core.applyPreStep(input)

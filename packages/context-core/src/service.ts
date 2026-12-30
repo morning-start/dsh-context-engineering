@@ -175,6 +175,8 @@ export interface PreStepRunContext {
   readonly decisionMessages: readonly unknown[]
   readonly query: string
   readonly usage: UsageSnapshot | null
+  /** Host-resolved workspace/tenant scope for this session step, when available. */
+  readonly scopeKey?: string
   /** Seq-addressed evidence supplied by the host adapter; core never parses host events. */
   readonly evidenceBySeq?: ReadonlyMap<number, string>
   readonly budgetTokens: number
@@ -236,6 +238,8 @@ export interface PreStepInput {
   readonly claimed?: readonly unknown[] | null
   readonly decisionMessages: readonly unknown[]
   readonly usage?: UsageSnapshot | null
+  /** Host-resolved workspace/tenant scope; core carries it without decoding host payloads. */
+  readonly scopeKey?: string
   readonly evidenceBySeq?: ReadonlyMap<number, string>
 }
 
@@ -371,6 +375,7 @@ export function createContextCore(options: CreateContextCoreOptions = {}): Conte
         decisionMessages: input.decisionMessages,
         query,
         usage,
+        ...(input.scopeKey !== undefined ? { scopeKey: input.scopeKey } : {}),
         ...(input.evidenceBySeq !== undefined ? { evidenceBySeq: input.evidenceBySeq } : {}),
         budgetTokens: config.injectionBudgetTokens,
       })
