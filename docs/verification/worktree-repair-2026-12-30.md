@@ -41,6 +41,16 @@
 - 模型角色设置实际可写：`model.compression.maxTokens` 从 1024 保存为 2048 后 overview 回读为 2048，再恢复为 1024；越界 `temperature=5` 返回 400，且错误信封明确。
 - 最终 bundle `pnpm pack` 的 tarball 含 21 个 `SKILL.md`、40 个 provider 文件、LICENSE 与 THIRD_PARTY_NOTICES；构建产物可从包内资源根加载 catalog，不依赖旧 lighten 目录。
 
+## context-moon 默认实现合并（0090）
+
+旧分支 `context-moon-native`（3 个提交，基线 `734f97b`）没有直接 merge：设计文档编号与 master 的 0081（DSH 兼容范围）冲突，且改动落在已大改的 `builtins.ts`、`rows/provider.ts` 上。改为从当前 master 建分支、按当前结构移植，提交 `be73ba4`：
+
+- 核心新增 `selectContextModeImplementation`；适配层新增 `context-mode-native.ts`（`CONTEXT_MOON_BIN` 或 PATH 探测）；provider pack、hook runner 与 bundle catalog 共用同一解析；实现保存接口写入显式值而不是删除 key。
+- 设计记录改编号 [0090](../design/0090-context-moon-default.md)；0054/0055 的引用标签同步更新，AGENTS 索引补条目。
+- 移植后全量测试仍为 **315 pass / 0 fail**（原“默认上游”断言按新默认语义替换，未删除覆盖）；`dsh_project_check` 12 pass；`dsh_plugin_check` 0 fail / 2 既有 warning。
+- 隔离沙盒 `cm-default-check` 实测：未安装 context-moon 二进制时 overview 解析为上游（`implementation=context-mode`、`scope=session`、`hasMcp=true`、`version=2.2.24`）；显式保存 `context-moon` 后变为 `scope=global`、`hasMcp=false`、`version=0.1.0`；再切回 `context-mode` 恢复上游。
+- 边界：本次机器上没有 context-moon 二进制，未重跑旧分支当轮的真实二进制 `ctx_index → ctx_search → ctx_stats` 探测；那部分证据仍属旧分支记录。
+
 ## 未验证与边界
 
 - 没有启动真实模型，未评估压缩、提取、整合的摘要质量、tokenizer 精度或成本收益。
