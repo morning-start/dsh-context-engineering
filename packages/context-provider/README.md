@@ -20,7 +20,7 @@ DSH 专属接线已迁入 `@morning-start/dsh-context-dsh-adapter`：`src/rows/p
 - **Skills 驱动**：manifest 的 `skills` 每项可以是（绝对/相对当前工作目录的）技能目录、`.md` 文件，或宿主 `skills` 注册表里已存在的技能名。目录读取 `SKILL.md` 的 YAML frontmatter（`name` / `description` / `when_to_use`）与正文，通过 `skills.register()` 注册，`stop` 时逐个注销；已存在的名称只做校验、不重复注册。provider 同时声明 `mcp` 与 `skills` 时两部分一起启动、一起清理；缺 `skills` 服务或读取/注册失败时以 `skills-service-unavailable` / `skill-register-failed` 失败
 - **Direct tools 驱动**：`ProviderPack.directTools` 可传工具数组或工厂；仅限 `scope: "global"`。start 时通过宿主 `tools.register()` 直接注册，stop 时注销；与 MCP / skills 共用失败回滚与生命周期。`manifest.tools.deny` 中的名称不会注册
 - **内置清单**（`BUILTIN_PROVIDER_IDS`）：`context-mode`、`codegraph`、`context7`、`deepwiki`、`serena`、`sidegraph`、`cocoindex-code`；默认**不启用**，只有写进配置的 `providers` 才会注册/启动
-- **Context Mode 实现选择**：配置 `contextModeImplementation` 选 `context-mode`（默认，上游 `context-mode@2.2.24`，session MCP）或 `context-moon`（Windows x64 / Linux x64，`scope: "global"`，直接注册 9 个 `ctx_*` 工具）。不支持的平台只提供默认实现；provider id、工具前缀和现有配置不变
+- **Context Mode 实现选择**：配置 `contextModeImplementation` 可显式选 `context-mode`（上游 `context-mode@2.2.24`，session MCP）或 `context-moon`（Windows x64 / Linux x64，`scope: "global"`，直接注册 9 个 `ctx_*` 工具）。未配置时，受支持平台检测到 context-moon 二进制（PATH 或 `CONTEXT_MOON_BIN`）就默认 context-moon，否则回退上游；不支持的平台只提供上游。provider id、工具前缀和现有配置不变
 - **启动**：`autoStart`（默认 true）时插件激活即开始启动已配置 provider，`agent/created` 与每次 `agent/pre-step` 重试/触碰；pre-step 会以 `startTimeoutMs`（默认 15s）为上限等待启动，避免长时间阻塞模型步骤
 - **空闲回收**：定时器每 `sweepIntervalMs`（默认 `min(60s, idleMs/2)`）调用 `idleSweep`；插件卸载（`ctx.effect`）时清定时器并 `stopAll`
 - **限制**：宿主工具列表如果在 pre-step 之前就已快照，本次启动的 MCP 工具会从下一步起可见（沙盒 headless 实测：第 1 步请求无探针工具，第 2 步出现 `mcp__probe__echo`）；skill 目录暂不支持资源文件搬迁/远程技能源

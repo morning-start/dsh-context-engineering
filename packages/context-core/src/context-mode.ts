@@ -5,7 +5,6 @@
  * Windows x64 and Linux x64 (glibc 2.34+). Other platforms stay on the
  * upstream Node implementation so the bundle does not become unavailable.
  */
-
 export const CONTEXT_MOON_VERSION = '0.1.0'
 export const CONTEXT_MODE_UPSTREAM_VERSION = '2.2.24'
 
@@ -65,6 +64,23 @@ export function contextModeImplementationSupported(platform: string, arch: strin
 
 export function normalizeContextModeImplementation(value: unknown): ContextModeImplementation {
   return value === 'context-moon' ? 'context-moon' : 'context-mode'
+}
+
+/**
+ * Resolve a configured implementation. Explicit values win; an absent or
+ * unknown value chooses context-moon only when it is supported and the host
+ * reports its native binary as available (otherwise upstream).
+ */
+export function selectContextModeImplementation(
+  value: unknown,
+  platform: string,
+  arch: string,
+  nativeAvailable: boolean,
+): ContextModeImplementation {
+  const supported = contextModeImplementationSupported(platform, arch)
+  if (value === 'context-mode') return 'context-mode'
+  if (value === 'context-moon') return supported ? 'context-moon' : 'context-mode'
+  return supported && nativeAvailable ? 'context-moon' : 'context-mode'
 }
 
 /** Resolve the selected implementation; unsupported shells fall back upstream. */

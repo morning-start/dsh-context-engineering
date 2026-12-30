@@ -13,6 +13,7 @@ import {
   type ProviderDirectToolsContext,
   type ProviderPack,
 } from '@morning-start/dsh-context-provider'
+import { contextModeDefaultImplementation } from './context-mode-native.js'
 import { createContextMoonDirectTools } from './context-moon-tools.js'
 
 /**
@@ -261,7 +262,9 @@ const BY_ID = new Map(BUILTIN_PROVIDER_PACKS.map((entry) => [entry.manifest.id, 
 
 export const BUILTIN_PROVIDER_IDS: readonly string[] = Object.freeze([...BY_ID.keys()])
 
-export function contextModeProviderPack(implementation: ContextModeImplementation = 'context-mode'): ProviderPack {
+export function contextModeProviderPack(
+  implementation: ContextModeImplementation = contextModeDefaultImplementation(process.platform, process.arch),
+): ProviderPack {
   return implementation === 'context-moon' && contextMoonPack !== undefined
     ? contextMoonPack
     : contextModeUpstreamPack
@@ -275,7 +278,7 @@ export function contextModeImplementationOptions(): readonly ContextModeImplemen
 
 export function findBuiltinProviderPack(
   id: string,
-  contextModeImplementation: ContextModeImplementation = 'context-mode',
+  contextModeImplementation: ContextModeImplementation = contextModeDefaultImplementation(process.platform, process.arch),
 ): ProviderPack | undefined {
   if (id === 'context-mode') return contextModeProviderPack(contextModeImplementation)
   return BY_ID.get(id)

@@ -4,13 +4,15 @@ import {
   contextModeLaunch,
   type ContextModeImplementation,
 } from '@morning-start/dsh-context-core'
+import { contextModeDefaultImplementation } from '../provider/context-mode-native.js'
 
-export function contextModeHookArgs(implementation: ContextModeImplementation = 'context-mode'): readonly string[] {
-  const distribution = contextModeDistribution(process.platform, process.arch, implementation)
+export function contextModeHookArgs(implementation?: ContextModeImplementation): readonly string[] {
+  const resolved = implementation ?? contextModeDefaultImplementation()
+  const distribution = contextModeDistribution(process.platform, process.arch, resolved)
   return contextModeLaunch(distribution, 'hook', process.env).args
 }
 
-/** Default (upstream) hook arguments; matches the default provider selection. */
+/** Hook arguments for the resolved default implementation. */
 export const CONTEXT_MODE_HOOK_ARGS: readonly string[] = contextModeHookArgs()
 const FOREIGN_PREFIX = /mcp__plugin_context-mode_context-mode__|mcp__context-mode__|mcp_context-mode_/g
 
@@ -41,7 +43,7 @@ export interface ContextModeHookInput {
   readonly event: string
   readonly fields?: Readonly<Record<string, unknown>>
   readonly serverName: string
-  /** Selected context-mode provider implementation; defaults to upstream. */
+  /** Selected context-mode provider implementation; absent means the default. */
   readonly implementation?: ContextModeImplementation
   readonly signal?: AbortSignal
   readonly timeoutMs?: number
@@ -64,7 +66,11 @@ export function runContextModeHook(input: ContextModeHookInput): Promise<string>
     let child
     try {
       const stdio: ['pipe', 'pipe', 'ignore'] = ['pipe', 'pipe', 'ignore']
-      const distribution = contextModeDistribution(process.platform, process.arch, input.implementation ?? 'context-mode')
+      const distribution = contextModeDistribution(
+        process.platform,
+        process.arch,
+        input.implementation ?? contextModeDefaultImplementation(),
+      )
       const hookLaunch = contextModeLaunch(distribution, 'hook', process.env)
       const useShell = process.platform === 'win32'
         && (distribution.launch === 'node' || /\.(cmd|bat)$/i.test(hookLaunch.command))

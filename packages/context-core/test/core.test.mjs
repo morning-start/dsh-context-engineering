@@ -11,6 +11,8 @@ import {
   lastUserText,
   makeInjection,
   mergeInjections,
+  normalizeContextModeImplementation,
+  selectContextModeImplementation,
   validateInjection,
   WriterRegistry,
 } from '../dist/index.js'
@@ -21,10 +23,15 @@ test('token estimate is the shared 3-chars-per-token heuristic', () => {
   assert.equal(estimateTokens('上下文工程'), 2)
 })
 
-test('context-mode distribution defaults upstream and can select native context-moon on Windows and Linux x64', () => {
-  const defaultWindows = contextModeDistribution('win32', 'x64')
-  assert.equal(defaultWindows.implementation, 'context-mode')
-  assert.equal(defaultWindows.launch, 'node')
+test('context-mode implementation selection prefers native context-moon only when supported and available', () => {
+  assert.equal(normalizeContextModeImplementation('context-moon'), 'context-moon')
+  assert.equal(normalizeContextModeImplementation(undefined), 'context-mode')
+  assert.equal(selectContextModeImplementation(undefined, 'win32', 'x64', true), 'context-moon')
+  assert.equal(selectContextModeImplementation(undefined, 'win32', 'x64', false), 'context-mode')
+  assert.equal(selectContextModeImplementation(undefined, 'darwin', 'x64', true), 'context-mode')
+  assert.equal(selectContextModeImplementation('context-mode', 'win32', 'x64', true), 'context-mode')
+  assert.equal(selectContextModeImplementation('context-moon', 'win32', 'x64', false), 'context-moon')
+  assert.equal(selectContextModeImplementation('context-moon', 'darwin', 'x64', true), 'context-mode')
 
   const windows = contextModeDistribution('win32', 'x64', 'context-moon')
   assert.equal(windows.implementation, 'context-moon')

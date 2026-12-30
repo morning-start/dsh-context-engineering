@@ -17,7 +17,7 @@ Context Engineering 的工具输出核心（host-independent，不依赖 DSH 插
 
 ## Context Mode 前置条件
 
-需要先通过 `context-provider` 启用 `context-mode`（或宿主自己的 MCP 配置）并让 `ctx_index` / `ctx_search` 可调用，且 `contextMode.serverName` 与工具名一致（默认 `context-mode`）。默认实现使用上游 MCP；`context-moon` 选项直接注册 9 个 `ctx_*` 工具。row 注册时用 `ctx.inject(['tools'])` 等待 tools 服务，避免因服务晚激活而静默漏注册。
+需要先通过 `context-provider` 启用 `context-mode`（或宿主自己的 MCP 配置）并让 `ctx_index` / `ctx_search` 可调用，且 `contextMode.serverName` 与工具名一致（默认 `context-mode`）。未配置实现时，受支持平台检测到 context-moon 二进制就默认用其直接注册的 9 个 `ctx_*` 工具，否则回退上游 MCP；hooks 跟随同一解析。row 注册时用 `ctx.inject(['tools'])` 等待 tools 服务，避免因服务晚激活而静默漏注册。
 
 ## 配置
 

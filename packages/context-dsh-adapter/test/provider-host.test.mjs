@@ -13,6 +13,7 @@ import {
   BUILTIN_PROVIDER_IDS,
   BUILTIN_PROVIDER_PACKS,
   buildDirectLaunch,
+  contextModeDefaultImplementation,
   contextModeProviderPack,
   createProviderDriver,
   normalizeDirectOverride,
@@ -295,7 +296,7 @@ test('driver applies project cwd and session env without dropping MCP client fie
   }
 })
 
-test('context-mode implementation configuration defaults upstream and can select context-moon', () => {
+test('context-mode implementation configuration resolves its default and honours explicit selection', () => {
   const makeCtx = () => {
     const services = new Map()
     const listeners = new Map()
@@ -311,8 +312,22 @@ test('context-mode implementation configuration defaults upstream and can select
     return { ctx, services, listeners }
   }
 
+  const defaultImplementation = contextModeDefaultImplementation(process.platform, process.arch)
+  const byDefault = makeCtx()
+  apply(byDefault.ctx, { providers: ['context-mode'] })
+  const defaultPack = byDefault.services.get('contextProvider').registry.get('context-mode')
+  if (defaultImplementation === 'context-moon') {
+    assert.equal(defaultPack.manifest.scope, 'global')
+    assert.equal(defaultPack.manifest.mcp, undefined)
+    assert.equal(typeof defaultPack.directTools, 'function')
+  } else {
+    assert.equal(defaultPack.manifest.scope, 'session')
+    assert.ok(defaultPack.manifest.mcp !== undefined)
+    assert.equal(defaultPack.directTools, undefined)
+  }
+
   const upstream = makeCtx()
-  apply(upstream.ctx, { providers: ['context-mode'] })
+  apply(upstream.ctx, { providers: ['context-mode'], contextModeImplementation: 'context-mode' })
   const upstreamPack = upstream.services.get('contextProvider').registry.get('context-mode')
   assert.equal(upstreamPack.manifest.scope, 'session')
   assert.ok(upstreamPack.manifest.mcp !== undefined)
@@ -327,6 +342,23 @@ test('context-mode implementation configuration defaults upstream and can select
     assert.equal(typeof moonPack.directTools, 'function')
   } else {
     assert.equal(moonPack.manifest.scope, 'session')
+  }
+
+  const previous = process.env.CONTEXT_MOON_BIN
+  process.env.CONTEXT_MOON_BIN = process.execPath
+  try {
+    const nativeDefault = makeCtx()
+    apply(nativeDefault.ctx, { providers: ['context-mode'] })
+    const nativePack = nativeDefault.services.get('contextProvider').registry.get('context-mode')
+    if (contextModeImplementationSupported(process.platform, process.arch)) {
+      assert.equal(nativePack.manifest.scope, 'global')
+      assert.equal(typeof nativePack.directTools, 'function')
+    } else {
+      assert.equal(nativePack.manifest.scope, 'session')
+    }
+  } finally {
+    if (previous === undefined) delete process.env.CONTEXT_MOON_BIN
+    else process.env.CONTEXT_MOON_BIN = previous
   }
 })
 

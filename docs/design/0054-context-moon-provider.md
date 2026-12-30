@@ -1,6 +1,8 @@
 # 0054 · context-mode Provider 切换到 context-moon（Windows x64）
 
 > 更新（2026-12-28）：context-moon 已停止 npm 发布，改为 GitHub Releases 原生二进制；bundle 现在默认仍用上游 context-mode，可在 context-mode 配置里可选切换到 context-moon（Windows x64 / Linux x64，直接注册工具），见 [0055](0055-direct-tool-provider.md)。本文的 npm / 每会话 MCP 描述保留为历史记录。
+>
+> 更新（2026-12-29）：默认实现改为“支持的平台且检测到 context-moon 二进制时优先 context-moon，否则上游 MCP”，见 [0090](0090-context-moon-default.md)。
 
 - 日期：2026-12-27
 - 触发：确认当前项目的 `context-mode` 能否改用 [morning-start/context-moon](https://github.com/morning-start/context-moon) 的实现。

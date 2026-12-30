@@ -1,6 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { apply as applyCore, contextModeImplementationSupported } from '@morning-start/dsh-context-engineering/core'
+import {
+  apply as applyCore,
+  contextModeImplementationSupported,
+} from '@morning-start/dsh-context-engineering/core'
+import { contextModeDefaultImplementation } from '@morning-start/dsh-context-engineering/dsh'
 import { apply as applyCompression } from '@morning-start/dsh-context-engineering/compression'
 import { apply as applyMemory } from '@morning-start/dsh-context-engineering/memory'
 import { apply as applyProvider } from '@morning-start/dsh-context-engineering/provider'
@@ -788,9 +792,10 @@ test('overview exposes algorithm descriptions and a provider catalog for sidebar
   const codegraph = catalog.find((entry) => entry.id === 'codegraph')
   const context7 = catalog.find((entry) => entry.id === 'context7')
   const contextMode = catalog.find((entry) => entry.id === 'context-mode')
-  assert.equal(contextMode.implementation, 'context-mode')
-  assert.equal(contextMode.scope, 'session')
-  assert.equal(contextMode.hasMcp, true)
+  const defaultImplementation = contextModeDefaultImplementation(process.platform, process.arch)
+  assert.equal(contextMode.implementation, defaultImplementation)
+  assert.equal(contextMode.scope, defaultImplementation === 'context-moon' ? 'global' : 'session')
+  assert.equal(contextMode.hasMcp, defaultImplementation !== 'context-moon')
   if (contextModeImplementationSupported(process.platform, process.arch)) {
     assert.ok(contextMode.implementationOptions.includes('context-moon'))
   }
@@ -890,7 +895,8 @@ test('provider implementation endpoint selects context-moon only where supported
     assert.equal(updates.at(-1).config.contextModeImplementation, 'context-moon')
     const restored = await call('POST', `${ENGINEERING_API_PATH}/providers/implementation?providerId=context-mode&value=context-mode`)
     assert.equal(restored.res.statusCode, 200)
-    assert.equal(updates.at(-1).config.contextModeImplementation, undefined)
+    assert.equal(restored.payload.implementation, 'context-mode')
+    assert.equal(updates.at(-1).config.contextModeImplementation, 'context-mode')
   } else {
     assert.equal(selected.res.statusCode, 400)
     assert.equal(selected.payload.error.code, 'engineering/implementation-unavailable')

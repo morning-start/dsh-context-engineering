@@ -15,4 +15,9 @@ export {
   contextModeProviderPack,
   findBuiltinProviderPack,
 } from './provider/builtins.js'
+export {
+  contextModeDefaultImplementation,
+  contextModeNativeAvailable,
+  resolveContextModeImplementation,
+} from './provider/context-mode-native.js'
 export { errorMessage, positiveNumberOr, readConfigObject } from '@morning-start/dsh-context-core'

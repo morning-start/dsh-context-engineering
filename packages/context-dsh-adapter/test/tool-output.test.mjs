@@ -16,6 +16,7 @@ import {
   createToolOutputService,
 } from '@morning-start/dsh-context-tool-output'
 import { apply, inject, name } from '../dist/rows/tool-output.js'
+import { contextModeDefaultImplementation } from '../dist/provider/context-mode-native.js'
 import { createContextModeIndexInterceptor } from '../dist/tool-output/context-mode.js'
 import {
   CONTEXT_MODE_HOOK_ARGS,
@@ -206,7 +207,7 @@ test('plugin registers context-mode interceptor when enabled and tools service e
 })
 
 test('Context Mode hook answer parsing and tool prefix rewriting', () => {
-  const distribution = contextModeDistribution(process.platform, process.arch)
+  const distribution = contextModeDistribution(process.platform, process.arch, contextModeDefaultImplementation())
   assert.deepEqual([...CONTEXT_MODE_HOOK_ARGS], [...contextModeLaunch(distribution, 'hook', process.env).args])
   if (contextModeImplementationSupported(process.platform, process.arch)) {
     const moon = contextModeDistribution(process.platform, process.arch, 'context-moon')

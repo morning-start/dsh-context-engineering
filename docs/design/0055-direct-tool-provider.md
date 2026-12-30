@@ -1,5 +1,7 @@
 # 0055 · Provider 直接注册工具（context-moon 可选实现）
 
+> 更新（2026-12-29）：默认实现已改为按可用性选择——Windows x64 / Linux x64 检测到 context-moon 二进制时默认 context-moon，否则上游 MCP；显式选择仍优先。见 [0090](0090-context-moon-default.md)。下文“默认 context-mode”是当时的记录。
+
 - 日期：2026-12-28
 - 触发：`context-moon` 改为 GitHub Releases 原生二进制后，bundle 的 Provider 仍只有 MCP / skills 两种运行时；需要直接注册模型工具，并让用户在 `context-mode` 的 Provider 配置里选择实现。
 - 结论：Provider SDK 增加 `directTools` 能力；`context-mode` Provider 增加 `contextModeImplementation` 配置，**默认 `context-mode`（上游 MCP）**，Windows x64 / Linux x64 可切到 `context-moon`（原生二进制，直接注册 9 个工具）。

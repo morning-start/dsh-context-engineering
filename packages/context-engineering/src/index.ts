@@ -8,7 +8,6 @@
  */
 import {
   detectCompetingPlugins,
-  normalizeContextModeImplementation,
   CONTEXT_CORE_SERVICE,
   type CompetingPluginHit,
   type ContextCore,
@@ -23,6 +22,7 @@ import {
   modelRoleConfigError,
   normalizeModelRoleConfig,
   provideService,
+  resolveContextModeImplementation,
   type DshPluginContext,
 } from '@morning-start/dsh-context-dsh-adapter'
 import {
@@ -1296,7 +1296,7 @@ export function buildProviderCatalog(providerStatus: unknown): readonly Record<s
   }
   const catalog: Record<string, unknown>[] = []
   const seen = new Set<string>()
-  const contextModeImplementation = normalizeContextModeImplementation(status['contextModeImplementation'])
+  const contextModeImplementation = resolveContextModeImplementation(status['contextModeImplementation'])
   const implementationOptions = Array.isArray(status['contextModeImplementationOptions'])
     ? status['contextModeImplementationOptions'].filter((value): value is string => value === 'context-mode' || value === 'context-moon')
     : [...contextModeImplementationOptions()]
@@ -1689,7 +1689,7 @@ function collectDetails(ctx: DshPluginContext): Record<string, unknown> {
     ? null
     : {
         ...recordOf(providerStatus),
-        contextModeImplementation: normalizeContextModeImplementation(providerConfig['contextModeImplementation']),
+        contextModeImplementation: resolveContextModeImplementation(providerConfig['contextModeImplementation']),
         contextModeImplementationOptions: [...contextModeImplementationOptions()],
       }
   return {
@@ -2118,8 +2118,7 @@ async function handleProviderImplementationRequest(res: HttpResponseLike, url: U
   await stopActiveProvider()
   await editor.editRow(entry, (current) => {
     const merged = configObject(current)
-    if (rawValue === 'context-mode') delete merged['contextModeImplementation']
-    else merged['contextModeImplementation'] = rawValue
+    merged['contextModeImplementation'] = rawValue
     return merged
   })
   await stopActiveProvider()

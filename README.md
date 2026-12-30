@@ -49,7 +49,7 @@ DeepSeek Harness（DSH）的上下文工程框架。对外只有一个安装入�
 
 - 8 个内置 Provider：CodeGraph、CocoIndex Code、Serena、Sidegraph、Context Mode、Context7、DeepWiki、Context Engineering；随包携带 21 个技能，支持 MCP、skills 和直接注册工具（direct tools）。
 - 按 `global` / `project` / `session` 作用域隔离，另有 `skills` 纯技能模式；首次模型步骤懒启动，空闲回收，失败重试；bootstrap 支持依赖检查、固定命令安装、取消、安装后 PATH 刷新和「总是自动安装」授权。project/session MCP 启动会传递项目 cwd、会话环境变量、启动/工具调用/关闭超时与重连配置。
-- Context Mode 默认走上游 `context-mode@2.2.24` MCP；Windows/Linux x64 可在 Provider 详情切换到 `context-moon@0.1.0` 的原生直注册工具。
+- Context Mode 在 Windows/Linux x64 上检测到 `context-moon@0.1.0` 原生二进制（PATH 或 `CONTEXT_MOON_BIN`）时默认使用其直注册工具；未安装或平台不支持时回退上游 `context-mode@2.2.24` MCP。Provider 详情可手动切换实现，见 [0090](docs/design/0090-context-moon-default.md)。
 - Provider 可声明 `tools.deny`，由服务与应用级 scope 合并后通过宿主 `tools.restrict` 生效。
 
 ### 工具输出

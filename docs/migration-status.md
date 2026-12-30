@@ -339,3 +339,10 @@
 - 核对 lighten：`dsh-context-lighten` 没有 direct model-tool provider；其 `providers` 只注册 MCP + skills，`toolPipeline` 是 pre/post/session 适配，`defineHostTool` 是机器依赖安装检查。直接注册 `ctx_*` 的现成实现是 context-moon 的 `hosts/dsh` 伴生插件。
 - 验证：build / typecheck / **170 tests** 通过；provider 30 pass（direct tools 注册/注销、deny、实现选择配置）、bundle 11 pass（实现保存接口）、core 13 pass（默认上游/可选 moon 分发）、provider-sdk 5 pass（directTools 校验）。
 - 边界：尚未做真实 DSH Agent 回合 E2E（Provider 注册后由模型调用）；macOS/arm64 不支持 context-moon 原生包；当前仍是 CLI 桥而非 daemon RPC。
+
+## context-moon 成为可用平台默认实现（2026-12-29）
+
+- [0090](design/0090-context-moon-default.md)：新增核心纯函数 `selectContextModeImplementation` 与适配层 `context-mode-native.ts`；Windows x64 / Linux x64 检测到 `CONTEXT_MOON_BIN` 或 PATH 中的 context-moon 二进制时默认使用 moon 的 global direct tools，否则回退上游 MCP；显式 `contextModeImplementation` 仍优先。Provider pack、hook runner 与 bundle catalog 共用该解析；实现保存接口改为写入显式值。
+- 验证：build / typecheck 通过；旧分支当轮 **251 pass / 0 fail**；用隔离的 `context-moon.exe 0.1.0` 实测默认解析为 moon，`ctx_index` → `ctx_search` → `ctx_stats` 成功。
+- 2026-12-30 移植合并：按当前 master（含 0082–0089）重新落地，文档改编号 0090；全量 **315 pass / 0 fail**，隔离宿主复核了「无二进制→上游 / 显式 moon→原生 direct tools」的切换。
+- 边界：二进制不随 bundle 分发，也不自动安装；未做真实 DSH Agent 回合 E2E。

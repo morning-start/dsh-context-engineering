@@ -10,10 +10,7 @@
  * released when the provider stops. Start happens at activation and is retried
  * on `agent/created` / `agent/pre-step` (bounded wait), then idle-swept.
  */
-import {
-  normalizeContextModeImplementation,
-  readConfigObject,
-} from '@morning-start/dsh-context-core'
+import { readConfigObject } from '@morning-start/dsh-context-core'
 import {
   computeAgentToolDeny,
   CONTEXT_PROVIDER_SERVICE,
@@ -30,10 +27,12 @@ import {
 import { getService, type DshPluginContext } from '../context.js'
 import { sessionIdOf } from '../dsh-payload.js'
 import { BUILTIN_PROVIDER_IDS, findBuiltinProviderPack } from '../provider/builtins.js'
+import { resolveContextModeImplementation } from '../provider/context-mode-native.js'
 import { createProviderDriver, registerDeclaredSkills } from '../provider/driver.js'
 
 export * from '@morning-start/dsh-context-provider'
 export * from '../provider/builtins.js'
+export * from '../provider/context-mode-native.js'
 export * from '../provider/context-moon-tools.js'
 export * from '../provider/driver.js'
 
@@ -102,7 +101,7 @@ function collectProviderPacks(raw: Record<string, unknown>): { packs: ProviderPa
   const packs: ProviderPack[] = []
   const warnings: string[] = []
   const seen = new Set<string>()
-  const contextModeImplementation = normalizeContextModeImplementation(raw['contextModeImplementation'])
+  const contextModeImplementation = resolveContextModeImplementation(raw['contextModeImplementation'])
   for (const entry of list) {
     let pack: ProviderPack
     try {
