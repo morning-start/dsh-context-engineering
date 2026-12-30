@@ -1,3 +1,6 @@
+import { existsSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
   contextModeDistribution,
   contextModeImplementationSupported,
@@ -15,13 +18,49 @@ import { createContextMoonDirectTools } from './context-moon-tools.js'
 /**
  * Optional built-in provider catalog, carried over from the former
  * dsh-context-enhance provider manifests. None of these is mounted unless the
- * user lists its id in `providers` (or passes the manifest inline).
- * Entries that are skills-only upstream are omitted until the host has a
- * skills driver.
+ * user lists its id in `providers` (or passes the manifest inline). Bundled
+ * skills live in the published bundle package so the source adapter can also
+ * resolve them inside the workspace.
  */
 function pack(input: Parameters<typeof defineProviderPack>[0]['manifest']): ProviderPack {
   return defineProviderPack({ manifest: input })
 }
+
+const moduleDir = dirname(fileURLToPath(import.meta.url))
+const providerRoots = [
+  // Installed bundle: dist/modules/dsh-adapter/provider/builtins.js
+  resolve(moduleDir, '..', '..', '..', '..', 'providers'),
+  // Workspace adapter build: packages/context-dsh-adapter/dist/provider/builtins.js
+  resolve(moduleDir, '..', '..', '..', 'context-engineering', 'providers'),
+  resolve(process.cwd(), 'packages', 'context-engineering', 'providers'),
+]
+
+function providerSkills(providerId: string, names: readonly string[]): readonly string[] {
+  const root = providerRoots.find((candidate) => existsSync(join(candidate, providerId, 'skills')))
+  if (root === undefined) throw new Error(`provider skill assets are missing for ${providerId}`)
+  return names.map((name) => join(root, providerId, 'skills', name))
+}
+
+const SIDEGRAPH_SKILLS = [
+  'check-plan',
+  'compact',
+  'explain-why',
+  'heal-anchors',
+  'health-check',
+  'import-adrs',
+  'manage-domains',
+  'name-domains',
+  'ratify-decisions',
+  'record-decision',
+  'record-fact',
+  'setup',
+  'stats',
+  'triage-drift',
+] as const
+
+const sidegraphSkillNote = '**DSH runtime note.** This skill runs through the Context Engineering provider layer. The Sidegraph MCP server is registered as `{{server}}`; every upstream tool `foo` is callable as `mcp__{{server}}__foo` (for example `get_task_context` → `mcp__{{server}}__get_task_context`). Sidegraph tools are loaded on demand: the system prompt only lists the Sidegraph tools that can be loaded. Before calling a Sidegraph tool, first load it with `mcp__{{server}}__load_tools`, passing the tool\'s original name in the `tools` array (for example `["get_task_context"]`). The `load_tools` description lists the exact tool names you can load. The bundle provides MCP tools and skills only: no Claude Code, Codex, or other host hooks are installed, so ignore instructions that depend on SessionStart/Stop hooks or capture nudges, and call the MCP tools explicitly. Wherever this text says `/sidegraph:<name>` or `sidegraph:<name>`, use the DSH skill `sidegraph-<name>` instead. The Sidegraph server is anchored to the repository directory configured for the provider; if a tool reports no store for a different repository, tell the user instead of creating one.'
+
+const cocoindexSkillNote = '**DSH runtime note.** CocoIndex Code 的 MCP 工具按需加载：调用前先用 `mcp__{{server}}__load_tools` 加载原始工具名 `["search"]`，再调用 `mcp__{{server}}__search`。本插件只提供 MCP 工具和技能，不安装 Claude Code、Codex 或其他宿主的 hooks。'
 
 const contextModeUpstream = contextModeDistribution(process.platform, process.arch, 'context-mode') as ContextModeUpstreamDistribution
 const contextModeMcp = contextModeLaunch(contextModeUpstream, 'server', process.env)
@@ -42,6 +81,8 @@ const contextModeUpstreamPack: ProviderPack = pack({
     args: ['server', '--agent', 'claude-code'],
   },
   tools: { deny: ['ctx_upgrade', 'ctx_doctor'] },
+  skills: providerSkills('context-mode', ['usage']),
+  skillPrefix: 'context-mode-',
   mcp: {
     transport: 'stdio',
     command: contextModeMcp.command,
@@ -62,6 +103,8 @@ const contextMoonPack: ProviderPack | undefined = (() => {
       version: distribution.version,
       upstreamVersion: distribution.version,
       scope: 'global',
+      skills: providerSkills('context-mode', ['usage']),
+      skillPrefix: 'context-mode-',
     },
     directTools: (context: ProviderDirectToolsContext) => createContextMoonDirectTools(context.ctx, distribution),
   })
@@ -77,6 +120,8 @@ export const BUILTIN_PROVIDER_PACKS: readonly ProviderPack[] = Object.freeze([
     upstreamVersion: '1.6.7',
     scope: 'global',
     bootstrap: 'codegraph',
+    skills: providerSkills('codegraph', ['explore']),
+    skillPrefix: 'codegraph-',
     direct: {
       runtime: 'node',
       package: '@colbymchenry/codegraph',
@@ -91,6 +136,8 @@ export const BUILTIN_PROVIDER_PACKS: readonly ProviderPack[] = Object.freeze([
     title: 'Context7',
     description: 'Up-to-date library documentation through the Context7 MCP endpoint.',
     scope: 'global',
+    skills: providerSkills('context7', ['usage']),
+    skillPrefix: 'context7-',
     mcp: {
       transport: 'streamable-http',
       url: 'https://mcp.context7.com/mcp',
@@ -104,6 +151,8 @@ export const BUILTIN_PROVIDER_PACKS: readonly ProviderPack[] = Object.freeze([
     title: 'DeepWiki',
     description: 'Question answering over public GitHub repositories through the DeepWiki MCP endpoint.',
     scope: 'global',
+    skills: providerSkills('deepwiki', ['usage']),
+    skillPrefix: 'deepwiki-',
     mcp: {
       transport: 'streamable-http',
       url: 'https://mcp.deepwiki.com/mcp',
@@ -120,6 +169,7 @@ export const BUILTIN_PROVIDER_PACKS: readonly ProviderPack[] = Object.freeze([
     upstreamVersion: '2.1.0',
     scope: 'project',
     bootstrap: 'serena',
+    skills: providerSkills('serena', ['serena']),
     direct: {
       runtime: 'python',
       package: 'serena-agent',
@@ -159,6 +209,9 @@ export const BUILTIN_PROVIDER_PACKS: readonly ProviderPack[] = Object.freeze([
     upstreamVersion: '0.41.0',
     scope: 'project',
     bootstrap: 'sidegraph',
+    skills: providerSkills('sidegraph', SIDEGRAPH_SKILLS),
+    skillPrefix: 'sidegraph-',
+    skillNote: sidegraphSkillNote,
     direct: {
       runtime: 'python',
       package: 'sidegraph',
@@ -183,6 +236,9 @@ export const BUILTIN_PROVIDER_PACKS: readonly ProviderPack[] = Object.freeze([
     version: '0.2.45',
     scope: 'project',
     bootstrap: 'cocoindex-code',
+    skills: providerSkills('cocoindex-code', ['usage']),
+    skillPrefix: 'cocoindex-code-',
+    skillNote: cocoindexSkillNote,
     mcp: {
       transport: 'stdio',
       command: 'uvx',
@@ -191,6 +247,13 @@ export const BUILTIN_PROVIDER_PACKS: readonly ProviderPack[] = Object.freeze([
       startupTimeoutMs: 300_000,
       toolLoading: 'on-demand',
     },
+  }),
+  pack({
+    id: 'context-engineering',
+    title: 'Context Engineering',
+    description: 'A skills-only workflow for choosing high-signal context, layering project rules, and keeping working state fresh across a task.',
+    scope: 'skills',
+    skills: providerSkills('context-engineering', ['context-engineering']),
   }),
 ])
 
