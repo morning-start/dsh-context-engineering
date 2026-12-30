@@ -13,6 +13,12 @@ import {
 import { createContextPipeline, makeInjection } from '@morning-start/dsh-context-core'
 import { workspaceScopeKey } from '@morning-start/dsh-context-memory'
 import { InMemoryContextStore } from '@morning-start/dsh-context-store'
+import {
+  DEFAULT_MODEL_ROLE_CONFIG,
+  MODEL_ROLES,
+  modelRoleConfigError,
+  normalizeModelRoleConfig,
+} from '../dist/model.js'
 
 function servicesContext(services = new Map()) {
   const listeners = new Map()
@@ -137,6 +143,101 @@ test('host model port rejects when no default model is selected or the stream fa
   const failingPort = createHostModelPort(failing)
   assert.ok(failingPort)
   await assert.rejects(() => failingPort.complete({ user: 'hi' }), /model call failed: boom/)
+})
+
+test('model role config normalizes defaults and strictly rejects invalid fields', () => {
+  assert.deepEqual(MODEL_ROLES, ['compression', 'memory'])
+  assert.deepEqual(normalizeModelRoleConfig(undefined), DEFAULT_MODEL_ROLE_CONFIG)
+  assert.deepEqual(
+    normalizeModelRoleConfig({ mode: 'fixed', provider: '  p  ', model: '  m  ', maxTokens: 2048, temperature: 0.7 }),
+    { mode: 'fixed', provider: 'p', model: 'm', maxTokens: 2048, temperature: 0.7 },
+  )
+  assert.deepEqual(
+    normalizeModelRoleConfig({ mode: 'bad', provider: 7, model: null, maxTokens: 0, temperature: 3 }),
+    DEFAULT_MODEL_ROLE_CONFIG,
+  )
+
+  const valid = normalizeModelRoleConfig({ mode: 'follow', provider: '', model: '', maxTokens: 1024, temperature: 0 })
+  assert.equal(modelRoleConfigError(valid), undefined)
+  assert.match(modelRoleConfigError({ ...valid, unknown: true }), /unknown model config field/)
+  assert.match(modelRoleConfigError({ ...valid, mode: 'other' }), /mode must be follow or fixed/)
+  assert.match(modelRoleConfigError({ ...valid, provider: 'bad value' }), /provider/)
+  assert.match(modelRoleConfigError({ ...valid, maxTokens: 0 }), /maxTokens/)
+  assert.match(modelRoleConfigError({ ...valid, temperature: 2.1 }), /temperature/)
+  assert.match(modelRoleConfigError({ ...valid, mode: 'fixed' }), /requires provider and model/)
+})
+
+test('fixed model role ignores the default selection and applies role budgets', async () => {
+  const calls = []
+  const services = new Map([
+    ['llm', {
+      stream: (options) => {
+        calls.push(options)
+        return (async function* () {
+          yield { type: 'text-delta', text: 'fixed ' }
+          yield { type: 'text-delta', text: 'model' }
+          yield { type: 'finish', reason: { kind: 'completed' } }
+        })()
+      },
+    }],
+    ['agentDefaultModel', { currentSelection: () => ({ provider: 'default-p', model: 'default-m' }) }],
+  ])
+  const ctx = { get: (name) => services.get(name) }
+  const port = createHostModelPort(ctx, {
+    role: 'memory',
+    config: { mode: 'fixed', provider: 'fixed-p', model: 'fixed-m', maxTokens: 2048, temperature: 0.4 },
+  })
+  assert.ok(port)
+  assert.equal(await port.complete({ system: 'sys', user: 'hi' }), 'fixed model')
+  assert.equal(calls[0].provider, 'fixed-p')
+  assert.equal(calls[0].model, 'fixed-m')
+  assert.equal(calls[0].maxTokens, 2048)
+  assert.equal(calls[0].temperature, 0.4)
+
+  await port.complete({ user: 'override budget', maxTokens: 321 })
+  assert.equal(calls[1].provider, 'fixed-p')
+  assert.equal(calls[1].maxTokens, 321)
+  assert.equal(calls[1].temperature, 0.4)
+})
+
+test('follow role config re-reads the default selection and keeps role temperature and budget', async () => {
+  const calls = []
+  let selection = { provider: 'agent-p', model: 'agent-m1' }
+  const services = new Map([
+    ['llm', {
+      stream: (options) => {
+        calls.push(options)
+        return (async function* () {
+          yield { type: 'text-delta', text: 'ok' }
+          yield { type: 'finish', reason: { kind: 'completed' } }
+        })()
+      },
+    }],
+    ['agentDefaultModel', { currentSelection: () => selection }],
+  ])
+  const ctx = { get: (name) => services.get(name) }
+  const port = createHostModelPort(ctx, {
+    role: 'compression',
+    config: { mode: 'follow', provider: 'ignored', model: 'ignored', maxTokens: 777, temperature: 0.25 },
+  })
+  assert.ok(port)
+  await port.complete({ user: 'one' })
+  selection = { provider: 'agent-p', model: 'agent-m2' }
+  await port.complete({ user: 'two' })
+  assert.deepEqual(calls.map((call) => [call.provider, call.model, call.maxTokens, call.temperature]), [
+    ['agent-p', 'agent-m1', 777, 0.25],
+    ['agent-p', 'agent-m2', 777, 0.25],
+  ])
+})
+
+test('fixed model role rejects an incomplete fixed selection', async () => {
+  const ctx = { get: (name) => name === 'llm' ? { stream: async function* () {} } : undefined }
+  const port = createHostModelPort(ctx, {
+    role: 'memory',
+    config: { mode: 'fixed', provider: '', model: '', maxTokens: 1024, temperature: 0 },
+  })
+  assert.ok(port)
+  await assert.rejects(() => port.complete({ user: 'hi' }), /fixed memory model requires provider and model/)
 })
 
 test('the core plugin records real tokenMeter usage on pre-step', async () => {

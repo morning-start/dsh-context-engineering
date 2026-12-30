@@ -126,6 +126,16 @@ window.__ModuleLoader__.load({
       providerConfigHint: 'Provider 清单在对应 Host row 的 providers 配置中维护。',
       configuration: '配置',
       save: '保存',
+      modelConfigCompression: '压缩模型',
+      modelConfigMemory: '记忆模型',
+      modelConfigHint: '跟随会在每次调用时读取 DSH 当前默认模型；固定只保存 provider 和模型名，鉴权与请求仍由 DSH 处理。',
+      modelMode: '模式',
+      modelFollow: '跟随 DSH 当前默认模型',
+      modelFixed: '固定模型',
+      modelProvider: 'Provider',
+      modelName: '模型',
+      modelMaxTokens: '最大输出 tokens',
+      modelTemperature: '温度 (0–2)',
       triggerRatio: '触发阈值',
       targetRatio: '目标上下文比例（算法提示）',
       retainRatio: '保留最近上下文比例',
@@ -364,6 +374,16 @@ contextReadDenyBytes: 'Context Mode 整文件读取拦截阈值 (bytes)',
       providerConfigHint: 'Provider entries live in the providers config of the related Host row.',
       configuration: 'Configuration',
       save: 'Save',
+      modelConfigCompression: 'Compression model',
+      modelConfigMemory: 'Memory model',
+      modelConfigHint: 'Follow reads the current DSH default model on every call. Fixed stores only a provider and model name; DSH still handles authentication and requests.',
+      modelMode: 'Mode',
+      modelFollow: 'Follow current DSH default model',
+      modelFixed: 'Fixed model',
+      modelProvider: 'Provider',
+      modelName: 'Model',
+      modelMaxTokens: 'Max output tokens',
+      modelTemperature: 'Temperature (0–2)',
       triggerRatio: 'Trigger ratio',
       targetRatio: 'Target ratio (algorithm hint)',
       retainRatio: 'Recent context retention ratio',
@@ -1403,6 +1423,73 @@ tags: ['综合召回', '链接传播', '可选向量'],
       )
     }
 
+    function ModelRoleSettings({ role, config, t, busy, disabled, saveConfig }) {
+      const value = config && typeof config === 'object' ? config : {}
+      const prefix = `model.${role}`
+      const saving = (field) => busy === `config:${prefix}.${field}`
+      const save = (field, next) => saveConfig(`${prefix}.${field}`, next)
+      return h(React.Fragment, null,
+        h('div', { style: { ...styles.sectionTitle, marginTop: '14px' } },
+          t(role === 'compression' ? 'modelConfigCompression' : 'modelConfigMemory')),
+        h('div', { style: { ...styles.muted, marginBottom: '6px' } }, t('modelConfigHint')),
+        h(SelectSetting, {
+          label: t('modelMode'),
+          value: value.mode === 'fixed' ? 'fixed' : 'follow',
+          options: [
+            { value: 'follow', label: t('modelFollow') },
+            { value: 'fixed', label: t('modelFixed') },
+          ],
+          busy: saving('mode'),
+          disabled,
+          onSave: (next) => save('mode', next),
+          t,
+        }),
+        h(TextSetting, {
+          label: t('modelProvider'),
+          value: typeof value.provider === 'string' ? value.provider : '',
+          maxLength: 200,
+          allowEmpty: true,
+          busy: saving('provider'),
+          disabled,
+          onSave: (next) => save('provider', next),
+          t,
+        }),
+        h(TextSetting, {
+          label: t('modelName'),
+          value: typeof value.model === 'string' ? value.model : '',
+          maxLength: 200,
+          allowEmpty: true,
+          busy: saving('model'),
+          disabled,
+          onSave: (next) => save('model', next),
+          t,
+        }),
+        h(NumberSetting, {
+          label: t('modelMaxTokens'),
+          value: Number(typeof value.maxTokens === 'number' ? value.maxTokens : 1024),
+          min: 1,
+          max: 1000000,
+          step: 1,
+          integer: true,
+          busy: saving('maxTokens'),
+          disabled,
+          onSave: (next) => save('maxTokens', next),
+          t,
+        }),
+        h(NumberSetting, {
+          label: t('modelTemperature'),
+          value: Number(typeof value.temperature === 'number' ? value.temperature : 0),
+          min: 0,
+          max: 2,
+          step: 0.1,
+          busy: saving('temperature'),
+          disabled,
+          onSave: (next) => save('temperature', next),
+          t,
+        }),
+      )
+    }
+
     function EngineeringSettings({ t }) {
       const [data, setData] = useState(null)
       const [error, setError] = useState(null)
@@ -1528,6 +1615,9 @@ tags: ['综合召回', '链接传播', '可选向量'],
       const memoryConfig = memory && asRecord(memory.config)
       const memoryEmbedding = asRecord(memoryConfig.embedding)
       const memoryRerank = asRecord(memoryConfig.rerank)
+      const modelConfig = asRecord(details.model)
+      const compressionModel = asRecord(modelConfig.compression)
+      const memoryModel = asRecord(modelConfig.memory)
       const features = Array.isArray(data.features)
         ? data.features
         : [
@@ -1783,6 +1873,14 @@ tags: ['综合召回', '链接传播', '可选向量'],
                   onSave: (value) => saveConfig('compression.minStepsBetween', value),
                   t,
                 }),
+                h(ModelRoleSettings, {
+                  role: 'compression',
+                  config: compressionModel,
+                  t,
+                  busy,
+                  disabled: busy !== null,
+                  saveConfig,
+                }),
               ),
         ),
 
@@ -1992,6 +2090,14 @@ tags: ['综合召回', '链接传播', '可选向量'],
                       'data-engineering-adapter-test-result': adapterTest.kind,
                     }, adapterTest.message)
                   : null,
+                h(ModelRoleSettings, {
+                  role: 'memory',
+                  config: memoryModel,
+                  t,
+                  busy,
+                  disabled: busy !== null,
+                  saveConfig,
+                }),
               ),
         ),
 

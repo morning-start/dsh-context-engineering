@@ -65,7 +65,7 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
         },
       })
     }
-    const model = createHostModelPort(ctx)
+    const model = createHostModelPort(ctx, { role: 'memory', config: raw['model'] })
     const httpPorts = createMemoryHttpPorts({ config })
     const ports = {
       ...(model !== undefined ? { model } : {}),

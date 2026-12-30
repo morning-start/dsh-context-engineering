@@ -8,6 +8,7 @@
 import {
   CONTEXT_CORE_SERVICE,
   errorMessage,
+  readConfigObject,
   type ContextCore,
 } from '@morning-start/dsh-context-core'
 import { CONTEXT_COMPRESSION_SERVICE } from '@morning-start/dsh-context-compression'
@@ -33,7 +34,8 @@ export function apply(ctx: DshPluginContext, config?: unknown): void {
     return
   }
   try {
-    const model = createHostModelPort(ctx)
+    const raw = readConfigObject(config)
+    const model = createHostModelPort(ctx, { role: 'compression', config: raw['model'] })
     const hostCompaction = getService<{ compactIfNeeded?: unknown }>(ctx, 'compaction')
     const service = createCompressionService({
       core,
