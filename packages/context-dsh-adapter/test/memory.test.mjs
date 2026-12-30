@@ -92,7 +92,7 @@ test('claims persist to disk, reload on a new host, and turn-stopping extraction
         provide: (name, value) => services.set(name, value),
         on: (event, listener) => listeners.set(event, listener),
       }
-      apply(ctx, { persist: true, storagePath: file })
+      apply(ctx, { persist: true, storagePath: file, memoryAuto: { afterTurns: 1, afterSteps: 0, afterCompressions: 0 } })
       return { services, listeners }
     }
     const first = host()
@@ -172,7 +172,12 @@ test('workspace scope isolates extraction, recall, search and mark across two re
       provide: (name, value) => services.set(name, value),
       on: (event, listener) => listeners.set(event, listener),
     }
-    apply(ctx, { persist: false, extractOnTurnEnd: true, recallerId: 'lexical-recall' })
+    apply(ctx, {
+      persist: false,
+      extractOnTurnEnd: true,
+      recallerId: 'lexical-recall',
+      memoryAuto: { afterTurns: 1, afterSteps: 0, afterCompressions: 0 },
+    })
     service = services.get('contextMemory')
     assert.ok(service)
 
@@ -327,7 +332,11 @@ test('turn-stopping MEE extraction receives assistant and tool messages', async 
     provide: (name, value) => services.set(name, value),
     on: (event, listener) => listeners.set(event, listener),
   }
-  apply(ctx, { persist: false, extractorId: 'user-model-evidence-extraction' })
+  apply(ctx, {
+    persist: false,
+    extractorId: 'user-model-evidence-extraction',
+    memoryAuto: { afterTurns: 1, afterSteps: 0, afterCompressions: 0 },
+  })
   const service = services.get('contextMemory')
   try {
     await listeners.get('agent/turn-stopping')({

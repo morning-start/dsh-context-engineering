@@ -14,6 +14,7 @@ export * from './registry.js'
 export * from './reconcile.js'
 export * from './http-adapters.js'
 export * from './persistence.js'
+export * from './memory-auto.js'
 export * from './service.js'
 
 export {
@@ -21,4 +22,6 @@ export {
   isClaimVisible,
   isWorkspaceScopeAncestor,
   workspaceScopeKey,
+  type Claim,
+  type ConversationMessage,
 } from '@morning-start/dsh-context-memory-sdk'

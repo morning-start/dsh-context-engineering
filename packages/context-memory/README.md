@@ -14,8 +14,8 @@ Context Engineering 的宿主无关记忆核心，提供 `contextMemory` 服务�
 DSH 专属接线位于 `@morning-start/dsh-context-adapter` 的 memory row（`src/rows/memory.ts`、`src/memory/tools.ts`）：
 
 - **持久化**：默认写入 `<DSH_HOME>/context-engineering/memory/claims.json`（原子写）；插件启动时读回，重启不丢；`persist: false` 关闭，`storagePath` 可覆盖路径；
-- **自动提取**：`agent/turn-stopping` 时读取会话的 user 消息，用 `ruled-extractor` 提取并按「scope + 归一化文本」去重后写入；
-- **工具**：`memory_search`（召回查询）、`memory_mark`（改 claim 状态）、`memory_extract_now`（对当前会话立即提取一次）；
+- **自动提取**：`agent/turn-stopping` 时按 `memoryAuto` 的 10 轮 / 100 步 / 5 次压缩（任一）阈值提取增量会话消息，成功推进每会话/工作区游标并清零计数，失败保留；批次数超过上限时向更早事件分批，按「scope + 归一化文本」reconcile 去重。`agent/disposed` 可按 `onSessionEnd` 补提取；
+- **工具**：`memory_search`（召回查询）、`memory_mark`（改 claim 状态）、`memory_extract_now`（绕过阈值，遵守 `onAgentCall` 的即时增量提取）；
 - 本包只保留 store / 算法 / context-strategy / registry / reconcile / http-adapters / persistence / service 等纯核心能力，不引用 DSH 插件上下文。
 
 提取与召回策略：
@@ -32,7 +32,15 @@ DSH 专属接线位于 `@morning-start/dsh-context-adapter` 的 memory row（`sr
   extractorId?: string,
   recallerId?: string,
   recall?: { enabled?: boolean, limit?: number, budgetTokens?: number, priority?: number },
-  extractOnTurnEnd?: boolean,  // 默认 true
+  extractOnTurnEnd?: boolean,  // 兼容旧开关；默认 true，未显式设置 memoryAuto.enabled 时作为其默认值
+  memoryAuto?: {
+    enabled?: boolean,
+    afterTurns?: number, afterSteps?: number, afterCompressions?: number, afterMinutes?: number,
+    onSessionEnd?: boolean, onAgentCall?: boolean
+  },
+  memoryAutoBatchLimit?: number,    // 原始草稿达到该数时继续向更早批次；默认 12
+  memoryAutoBatchMessages?: number, // 单次提取最多消息数；默认 40
+  memoryAutoStateDir?: string,      // 默认与 claims.json 同级的 memory-auto/
   persist?: boolean,           // 默认 true
   storagePath?: string         // 默认 <DSH_HOME>/context-engineering/memory/claims.json
 }

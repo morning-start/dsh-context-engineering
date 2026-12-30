@@ -243,6 +243,10 @@ export interface IngestOutcome {
   readonly ok: boolean
   readonly added: readonly Claim[]
   readonly error?: string
+  /** Raw draft count returned by the extractor, before reconciliation. */
+  readonly extracted?: number
+  /** Oldest first-support seq in this extraction batch, when the extractor cited one. */
+  readonly oldestSupportSeq?: number
   readonly operations?: readonly ReconcileOperation[]
   readonly summary?: ReconcileSummary
 }
@@ -529,7 +533,18 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
       }
       const scope = input.scopeKey ?? config.defaultScopeKey
       const written = writeExtractedClaims(outcome, scope)
-      return { ok: true, added: written.added, operations: written.operations, summary: written.summary }
+      const supportSeqs = outcome.claims
+        .map((draft) => draft.support?.[0]?.seq)
+        .filter((seq): seq is number => typeof seq === 'number' && Number.isInteger(seq))
+      const oldestSupportSeq = supportSeqs.length > 0 ? Math.min(...supportSeqs) : undefined
+      return {
+        ok: true,
+        added: written.added,
+        extracted: outcome.claims.length,
+        ...(oldestSupportSeq !== undefined ? { oldestSupportSeq } : {}),
+        operations: written.operations,
+        summary: written.summary,
+      }
     } finally {
       lease.lease.end()
       if (claim.created) core.writers.release('memory', MEMORY_OWNER, sessionId)

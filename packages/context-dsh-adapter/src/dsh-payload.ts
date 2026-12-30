@@ -82,6 +82,17 @@ export function sessionEventsOf(payload: unknown): readonly unknown[] {
   }
 }
 
+/** Highest integer `seq` in a session snapshot, or -1 when no event carries one. */
+export function maxEventSeqOf(events: readonly unknown[]): number {
+  let max = -1
+  for (const raw of Array.isArray(events) ? events : []) {
+    if (!isObject(raw)) continue
+    const seq = raw['seq']
+    if (typeof seq === 'number' && Number.isInteger(seq) && seq > max) max = seq
+  }
+  return max
+}
+
 /**
  * Real user messages from session events. Host-injected user/message events
  * (runtime-context, skill catalog, our own recalls) have a source.kind other

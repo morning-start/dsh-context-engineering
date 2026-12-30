@@ -1,6 +1,7 @@
 import type { DshPluginContext } from '../context.js'
-import { sessionIdOf, sessionEventsOf, userMessagesFromEvents } from '../dsh-payload.js'
-import { CLAIM_STATES, type ClaimState, type MemoryService } from '@morning-start/dsh-context-memory'
+import { conversationMessagesFromEvents, maxEventSeqOf, sessionIdOf, sessionEventsOf } from '../dsh-payload.js'
+import { CLAIM_STATES, resolveMemoryAutoPolicy, type ClaimState, type MemoryService } from '@morning-start/dsh-context-memory'
+import { createMemoryAutoFlow, createMemoryAutoStateStore, type MemoryAutoFlow } from './auto.js'
 import { resolveHostMemoryScope } from './scope.js'
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -84,11 +85,17 @@ export function createMemoryMarkTool(service: MemoryService, ctx?: DshPluginCont
   }
 }
 
-/** `memory_extract_now`: run the extractor over the current session's user messages and store new claims. */
-export function createMemoryExtractTool(service: MemoryService, ctx?: DshPluginContext): unknown {
+/** `memory_extract_now`: bypass thresholds, but only when the automatic call gate is enabled. */
+export function createMemoryExtractTool(service: MemoryService, ctx?: DshPluginContext, auto?: MemoryAutoFlow): unknown {
+  const policy = resolveMemoryAutoPolicy(undefined, service.config.extractOnTurnEnd)
+  const flow = auto ?? createMemoryAutoFlow({
+    service,
+    stateStore: createMemoryAutoStateStore(),
+    getPolicy: () => policy,
+  })
   return {
     name: 'memory_extract_now',
-    description: 'Extract durable claims from the current session user messages now and write the new ones to memory. Returns { ok, added: [{ id, text, kind }] }.',
+    description: 'Run one incremental memory extraction for the current session now, ignoring thresholds but respecting the agent-call gate. Returns { ok, added: [{ id, text, kind }], extracted, batches }.',
     parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
     output: OUTPUT,
     isConcurrencySafe: () => false,
@@ -97,13 +104,21 @@ export function createMemoryExtractTool(service: MemoryService, ctx?: DshPluginC
         const agent = isObject(exec) ? exec['agent'] : undefined
         const payload = { agent }
         const sessionId = sessionIdOf(payload)
-        const messages = userMessagesFromEvents(sessionEventsOf(payload))
-        if (messages.length === 0) return { ok: true, added: [] }
+        if (sessionId === '') return { ok: false, error: 'no-session' }
+        const events = sessionEventsOf(payload)
+        const messages = conversationMessagesFromEvents(events)
         const scopeKey = await resolveHostMemoryScope(ctx, service, payload)
-        const outcome = await service.ingestUnique({ sessionId: sessionId === '' ? 'unknown' : sessionId, messages, scopeKey })
+        const outcome = await flow.agentCall({
+          sessionId,
+          scopeKey,
+          messages,
+          maxSeq: maxEventSeqOf(events),
+        })
         return {
           ok: outcome.ok,
-          added: outcome.added.map((claim) => ({ id: claim.id, text: claim.text, kind: claim.kind })),
+          added: outcome.addedClaims.map((claim) => ({ id: claim.id, text: claim.text, kind: claim.kind })),
+          extracted: outcome.extracted,
+          batches: outcome.batches,
           ...(outcome.error !== undefined ? { error: outcome.error } : {}),
         }
       } catch (error) {
@@ -113,18 +128,23 @@ export function createMemoryExtractTool(service: MemoryService, ctx?: DshPluginC
   }
 }
 
-export function createMemoryTools(service: MemoryService, ctx?: DshPluginContext): readonly unknown[] {
+export function createMemoryTools(service: MemoryService, ctx?: DshPluginContext, auto?: MemoryAutoFlow): readonly unknown[] {
   return [
     createMemorySearchTool(service, ctx),
     createMemoryMarkTool(service, ctx),
-    createMemoryExtractTool(service, ctx),
+    createMemoryExtractTool(service, ctx, auto),
   ]
 }
 
 /** Register all memory tools on a tools registry if it is available; returns the number registered. */
-export function registerMemoryTools(ctx: DshPluginContext, service: MemoryService, tools: { register?(tool: unknown): unknown }): number {
+export function registerMemoryTools(
+  ctx: DshPluginContext,
+  service: MemoryService,
+  tools: { register?(tool: unknown): unknown },
+  auto?: MemoryAutoFlow,
+): number {
   let count = 0
-  for (const tool of createMemoryTools(service, ctx)) {
+  for (const tool of createMemoryTools(service, ctx, auto)) {
     try {
       const off = tools.register?.(tool)
       void off
