@@ -308,6 +308,45 @@ export function createMemoryAdjudicateTool(service: MemoryService, ctx?: DshPlug
   }
 }
 
+/** `memory_consolidate`: model-merge similar visible claims into derived candidates. */
+export function createMemoryConsolidateTool(service: MemoryService, ctx?: DshPluginContext): unknown {
+  return {
+    name: 'memory_consolidate',
+    description: 'Use the memory-role model to merge similar same-kind claims in the current workspace into shorter candidate conclusions. Sources and their states are preserved; derived_from links and support are retained. Returns { ok, consolidated, created, skipped }.',
+    parameters: {
+      type: 'object',
+      properties: {
+        limit: { type: 'integer', minimum: 1, maximum: 20, description: 'Maximum number of clusters to consolidate (default 5).' },
+      },
+      required: [],
+      additionalProperties: false,
+    },
+    output: OUTPUT,
+    isConcurrencySafe: () => false,
+    execute: async (args: unknown, exec: unknown) => {
+      const input = isObject(args) ? args : {}
+      try {
+        const scopeKey = await resolveHostMemoryScope(ctx, service, exec)
+        const sessionId = sessionIdOf(exec)
+        const result = await service.consolidate({
+          scopeKey,
+          ...(sessionId !== '' ? { sessionId } : {}),
+          ...(typeof input['limit'] === 'number' ? { limit: input['limit'] } : {}),
+        })
+        return {
+          ok: result.ok,
+          consolidated: result.consolidated,
+          created: result.created,
+          skipped: result.skipped,
+          ...(result.error !== undefined ? { error: result.error } : {}),
+        }
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) }
+      }
+    },
+  }
+}
+
 /** `memory_extract_now`: bypass thresholds, but only when the automatic call gate is enabled. */
 export function createMemoryExtractTool(service: MemoryService, ctx?: DshPluginContext, auto?: MemoryAutoFlow): unknown {
   const policy = resolveMemoryAutoPolicy(undefined, service.config.extractOnTurnEnd)
@@ -359,6 +398,7 @@ export function createMemoryTools(service: MemoryService, ctx?: DshPluginContext
     createMemorySupersedeTool(service, ctx),
     createMemoryInvalidateTool(service, ctx),
     createMemoryAdjudicateTool(service, ctx),
+    createMemoryConsolidateTool(service, ctx),
     createMemoryExtractTool(service, ctx, auto),
   ]
 }

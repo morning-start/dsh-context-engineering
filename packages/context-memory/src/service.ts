@@ -56,6 +56,14 @@ import {
   checkClaimValidity,
   createValidityStoreView,
 } from './validity.js'
+import {
+  consolidationSourceSignature,
+  isConsolidationOutput,
+  normalizeAutoConsolidatePolicy,
+  planConsolidations,
+  type AutoConsolidatePolicy,
+  type ConsolidationSkip,
+} from './consolidate.js'
 
 export const CONTEXT_MEMORY_SERVICE = 'contextMemory'
 export const MEMORY_OWNER = 'dsh-context-memory'
@@ -123,6 +131,8 @@ export interface MemoryServiceConfig {
   readonly recallerSettingsById: Readonly<Record<string, Readonly<Record<string, unknown>>>>
   /** Extract and store new claims when a turn ends (default true). */
   readonly extractOnTurnEnd: boolean
+  /** Automatic offline consolidation policy; manual consolidation uses its tuning values. */
+  readonly autoConsolidate: AutoConsolidatePolicy
   readonly reconcile: {
     readonly updateSimilarity: number
     readonly relatedSimilarity: number
@@ -149,6 +159,11 @@ function intOr(value: unknown, fallback: number, min: number, max: number): numb
 
 function ratioOr(value: unknown, fallback: number): number {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) return fallback
+  return value
+}
+
+function positiveRatioOr(value: unknown, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > 1) return fallback
   return value
 }
 
@@ -200,6 +215,7 @@ export function readMemoryServiceConfig(input: unknown): MemoryServiceConfig {
     extractorSettingsById: settingsByAlgorithm(raw['extractorSettingsById']),
     recallerSettingsById: settingsByAlgorithm(raw['recallerSettingsById']),
     extractOnTurnEnd: typeof raw['extractOnTurnEnd'] === 'boolean' ? (raw['extractOnTurnEnd'] as boolean) : true,
+    autoConsolidate: normalizeAutoConsolidatePolicy(raw['autoConsolidate']),
     reconcile: {
       updateSimilarity: ratioOr(reconcile['updateSimilarity'], 0.6),
       relatedSimilarity: ratioOr(reconcile['relatedSimilarity'], 0.25),
@@ -283,6 +299,33 @@ export interface IngestOutcome {
   readonly summary?: ReconcileSummary
 }
 
+export interface ConsolidateInput {
+  readonly scopeKey?: string
+  readonly sessionId?: string
+  /** Maximum clusters sent to the memory-role model in this run. */
+  readonly limit?: number
+  readonly threshold?: number
+  readonly maxClaims?: number
+  /** Override the clock snapshot for deterministic tests. */
+  readonly at?: number
+}
+
+export interface ConsolidationCreated {
+  readonly id: string
+  readonly kind: ClaimKind
+  readonly text: string
+  readonly fromClaimIds: readonly string[]
+  readonly supportCount: number
+}
+
+export interface ConsolidateOutcome {
+  readonly ok: boolean
+  readonly consolidated: number
+  readonly created: readonly ConsolidationCreated[]
+  readonly skipped: readonly ConsolidationSkip[]
+  readonly error?: string
+}
+
 export interface RecallInput {
   readonly query: string
   readonly sessionId?: string
@@ -333,6 +376,8 @@ export interface MemoryService {
   ingest(input: ExtractInput): Promise<IngestOutcome>
   /** Like ingest, but skips drafts whose text already exists in the same scope. */
   ingestUnique(input: ExtractInput): Promise<IngestOutcome>
+  /** Merge similar same-kind claims into derived candidate claims through the injected model. */
+  consolidate(input?: ConsolidateInput): Promise<ConsolidateOutcome>
   recall(input: RecallInput): Promise<readonly RecallHit[]>
   /** Ready-to-inject recall message, or null when nothing matched / recall is disabled. */
   recallInjection(
@@ -399,6 +444,13 @@ export interface CreateMemoryServiceOptions {
   readonly validityValidators?: ClaimValidityValidators
   /** Register the `memory:recall` phase on the core (default true). */
   readonly registerPhase?: boolean
+}
+
+function consolidationFromClaimIds(claim: Claim): readonly string[] {
+  const metadata = claim._store?.['consolidation']
+  if (metadata === null || typeof metadata !== 'object' || Array.isArray(metadata)) return []
+  const raw = (metadata as Record<string, unknown>)['fromClaimIds']
+  return Array.isArray(raw) ? raw.filter((id): id is string => typeof id === 'string' && id !== '') : []
 }
 
 export function createMemoryService(options: CreateMemoryServiceOptions): MemoryService {
@@ -719,6 +771,135 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
     })
   }
 
+  const consolidateClaims = async (input: ConsolidateInput = {}): Promise<ConsolidateOutcome> => {
+    const scope = typeof input.scopeKey === 'string' && input.scopeKey.trim() !== ''
+      ? input.scopeKey.trim()
+      : config.defaultScopeKey
+    if (scope === '') {
+      return { ok: false, consolidated: 0, created: [], skipped: [], error: 'no-scope' }
+    }
+    const at = input.at !== undefined && Number.isFinite(input.at) ? input.at : now()
+    const limit = intOr(input.limit, config.autoConsolidate.limit, 1, 20)
+    const threshold = positiveRatioOr(input.threshold, config.autoConsolidate.threshold)
+    const maxClaims = intOr(input.maxClaims, config.autoConsolidate.maxClaims, 1, 1000)
+    const validStore = createValidityStoreView(store, {
+      now: at,
+      baseDir: baseDirFromScope(scope),
+      ...(options.validityValidators !== undefined ? { validators: options.validityValidators } : {}),
+    })
+    const plan = await planConsolidations({
+      scopeKey: scope,
+      claims: validStore.list({ scopeKey: scope, states: ACTIVE_CLAIM_STATES }).filter((claim) => claim.scopeKey === scope),
+      existingClaims: store.list(),
+      ...(algorithmPorts?.model !== undefined ? { model: algorithmPorts.model } : {}),
+      now: at,
+      limit,
+      threshold,
+      maxClaims,
+    })
+    if (plan.created.length === 0) {
+      return { ok: true, consolidated: 0, created: [], skipped: plan.skipped }
+    }
+
+    const sessionId = typeof input.sessionId === 'string' && input.sessionId.trim() !== '' ? input.sessionId.trim() : undefined
+    const claim = core.writers.acquire('memory', MEMORY_OWNER, {
+      ...(sessionId !== undefined ? { sessionId } : {}),
+      now: at,
+    })
+    if (!claim.ok) {
+      return { ok: false, consolidated: 0, created: [], skipped: plan.skipped, error: 'writer-conflict' }
+    }
+    const lease = core.writers.beginLease('memory', MEMORY_OWNER, sessionId !== undefined ? { sessionId } : {})
+    if (!lease.ok) {
+      if (claim.created) core.writers.release('memory', MEMORY_OWNER, sessionId)
+      return {
+        ok: false,
+        consolidated: 0,
+        created: [],
+        skipped: plan.skipped,
+        error: lease.reason === 'busy' ? 'writer-busy' : 'writer-conflict',
+      }
+    }
+    try {
+      const currentClaims = store.list()
+      const currentById = new Map(currentClaims.map((entry) => [entry.id, entry]))
+      const existingIds = new Set(currentClaims.map((entry) => entry.id))
+      const existingSourceSets = new Set<string>()
+      for (const entry of currentClaims) {
+        const signature = consolidationSourceSignature(entry)
+        if (signature !== undefined) existingSourceSets.add(signature)
+      }
+      const currentAt = now()
+      const currentValidIds = new Set(createValidityStoreView(store, {
+        now: currentAt,
+        baseDir: baseDirFromScope(scope),
+        ...(options.validityValidators !== undefined ? { validators: options.validityValidators } : {}),
+      }).list({ scopeKey: scope, states: ACTIVE_CLAIM_STATES }).map((entry) => entry.id))
+      const written: Claim[] = []
+      const skipped: ConsolidationSkip[] = [...plan.skipped]
+      for (const candidate of plan.created) {
+        const fromClaimIds = consolidationFromClaimIds(candidate)
+        const signature = fromClaimIds.length > 0 ? [...new Set(fromClaimIds)].sort().join('\u0000') : undefined
+        if (signature === undefined) {
+          skipped.push({ reason: 'invalid-plan', id: candidate.id, fromClaimIds })
+          continue
+        }
+        if (existingIds.has(candidate.id) || existingSourceSets.has(signature)) {
+          skipped.push({ reason: 'already-exists', id: candidate.id, fromClaimIds })
+          continue
+        }
+        const sources = fromClaimIds.map((id) => currentById.get(id))
+        const stillValid = sources.every((source) =>
+          source !== undefined
+          && source.scopeKey === scope
+          && source.kind === candidate.kind
+          && ACTIVE_CLAIM_STATES.includes(source.state)
+          && !isConsolidationOutput(source)
+          && currentValidIds.has(source.id))
+        if (!stillValid) {
+          skipped.push({ reason: 'source-changed', id: candidate.id, fromClaimIds })
+          continue
+        }
+        existingIds.add(candidate.id)
+        existingSourceSets.add(signature)
+        written.push(candidate)
+      }
+      if (written.length === 0) {
+        return { ok: true, consolidated: 0, created: [], skipped }
+      }
+      let stored: readonly Claim[]
+      try {
+        stored = store.commit(written)
+      } catch (error) {
+        return {
+          ok: false,
+          consolidated: 0,
+          created: [],
+          skipped,
+          error: error instanceof Error ? error.message : 'write-failed',
+        }
+      }
+      return {
+        ok: true,
+        consolidated: stored.length,
+        created: stored.map((entry) => {
+          const fromClaimIds = consolidationFromClaimIds(entry)
+          return {
+            id: entry.id,
+            kind: entry.kind,
+            text: entry.text,
+            fromClaimIds,
+            supportCount: Array.isArray(entry.support) ? entry.support.length : 0,
+          }
+        }),
+        skipped,
+      }
+    } finally {
+      lease.lease.end()
+      if (claim.created) core.writers.release('memory', MEMORY_OWNER, sessionId)
+    }
+  }
+
   const service: MemoryService = {
     version: MEMORY_VERSION,
     store,
@@ -803,6 +984,10 @@ export function createMemoryService(options: CreateMemoryServiceOptions): Memory
 
     async ingestUnique(input: ExtractInput): Promise<IngestOutcome> {
       return ingestWithWriter(input)
+    },
+
+    async consolidate(input: ConsolidateInput = {}): Promise<ConsolidateOutcome> {
+      return consolidateClaims(input)
     },
 
     async recall(input: RecallInput): Promise<readonly RecallHit[]> {
