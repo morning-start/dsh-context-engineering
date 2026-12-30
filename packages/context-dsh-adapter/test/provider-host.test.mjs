@@ -43,6 +43,7 @@ test('built-in provider catalog is valid and exposes expected ids', () => {
   assert.equal(contextMode.manifest.mcp.transport, 'stdio')
   assert.equal(contextMode.manifest.mcp.command, launch.command)
   assert.deepEqual(contextMode.manifest.mcp.args, [...launch.args])
+  assert.equal(contextMode.manifest.mcp.startupTimeoutMs, 300_000)
   assert.equal(contextMode.manifest.direct.package, distribution.packageName)
   assert.equal(contextMode.manifest.direct.version, distribution.version)
   assert.equal(contextMode.manifest.direct.entry, distribution.entry)
@@ -67,6 +68,14 @@ test('built-in provider catalog is valid and exposes expected ids', () => {
     assert.ok(entry.manifest.title.length > 0)
     assert.ok(entry.manifest.mcp !== undefined || entry.directTools !== undefined)
   }
+  const byId = new Map(BUILTIN_PROVIDER_PACKS.map((entry) => [entry.manifest.id, entry]))
+  for (const id of ['serena', 'sidegraph', 'cocoindex-code']) {
+    assert.equal(byId.get(id).manifest.mcp.startupTimeoutMs, 300_000)
+  }
+  for (const id of ['context7', 'deepwiki']) {
+    assert.equal(byId.get(id).manifest.mcp.startupTimeoutMs, 60_000)
+    assert.equal(byId.get(id).manifest.mcp.toolCallTimeoutMs, 120_000)
+  }
 })
 
 test('direct runtime validates/normalizes, resolves node entry, probes and overrides driver MCP launch', async () => {
@@ -80,7 +89,19 @@ test('direct runtime validates/normalizes, resolves node entry, probes and overr
     const direct = { runtime: 'node', package: 'fake-provider', version: '1.2.3', entry: 'entry.mjs', args: ['serve'] }
     const manifest = {
       id: 'fake-provider', title: 'Fake', scope: 'project',
-      mcp: { transport: 'stdio', command: 'fake', args: ['auto'] },
+      mcp: {
+        transport: 'stdio',
+        command: 'fake',
+        args: ['auto'],
+        cwd: 'manifest-cwd',
+        env: { DECLARED: '1' },
+        toolCallTimeoutMs: 120_000,
+        startupTimeoutMs: 300_000,
+        closeTimeoutMs: 9_000,
+        expandTemplates: true,
+        reconnect: { enabled: true, maxAttempts: 3 },
+        maxInstructionBytes: 16_384,
+      },
       direct,
     }
     const normalized = validateDirectSpec(direct, 'fake-provider', manifest.mcp)
@@ -107,13 +128,115 @@ test('direct runtime validates/normalizes, resolves node entry, probes and overr
       ctx,
       directOf: (id) => (id === 'fake-provider' ? override : undefined),
     })
-    const started = await driver.start({ manifest }, { scope: 'project' })
+    const started = await driver.start({ manifest }, { scope: 'project', projectRoot: root })
     assert.equal(started.ok, true)
     assert.equal(mounted.command, process.execPath)
     assert.deepEqual(mounted.args, [entryFile, 'serve'])
+    assert.equal(mounted.cwd, root)
+    assert.deepEqual(mounted.env, { DECLARED: '1' })
+    assert.equal(mounted.toolCallTimeoutMs, 120_000)
+    assert.equal(mounted.startupTimeoutMs, 300_000)
+    assert.equal(mounted.closeTimeoutMs, 9_000)
+    assert.equal(mounted.expandTemplates, true)
+    assert.deepEqual(mounted.reconnect, { enabled: true, maxAttempts: 3 })
+    assert.equal(mounted.maxInstructionBytes, 16_384)
     await driver.stop({ manifest }, started.handle, { scope: 'project' })
   } finally {
     rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('driver applies project cwd and session env without dropping MCP client fields', async () => {
+  const mounted = []
+  const host = {
+    validate: (config) => config,
+    mount: (config) => {
+      mounted.push(structuredClone(config))
+      return { ready: Promise.resolve({}), dispose: async () => {} }
+    },
+  }
+  const ctx = {
+    get: (name) => (name === 'mcpClientHost' ? host : undefined),
+    logger: { warn: () => {} },
+  }
+  const driver = createProviderDriver({ ctx })
+  const rootA = 'C:\\work\\project-a'
+  const rootB = 'C:\\work\\project-b'
+  const mcp = {
+    transport: 'stdio',
+    command: 'fake',
+    args: ['serve'],
+    cwd: 'manifest-cwd',
+    env: { DECLARED: '1' },
+    toolLoading: 'eager',
+    toolCallTimeoutMs: 120_000,
+    startupTimeoutMs: 300_000,
+    closeTimeoutMs: 9_000,
+    expandTemplates: true,
+    failOnStartupError: true,
+    maxInstructionBytes: 16_384,
+    catalogDescriptionMaxLength: 80,
+    reconnect: { enabled: true, initialDelayMs: 500, maxDelayMs: 30_000, maxAttempts: 10 },
+  }
+  const projectPack = { manifest: { id: 'project-probe', title: 'Project probe', scope: 'project', mcp } }
+  const a = await driver.start(projectPack, { scope: 'project', projectRoot: rootA })
+  const b = await driver.start(projectPack, { scope: 'project', projectRoot: rootB })
+  assert.equal(a.ok, true)
+  assert.equal(b.ok, true)
+  assert.equal(mounted[0].cwd, rootA)
+  assert.equal(mounted[1].cwd, rootB)
+  assert.deepEqual(mounted[0].env, { DECLARED: '1' })
+  assert.equal(mounted[0].startupTimeoutMs, 300_000)
+  assert.equal(mounted[0].toolCallTimeoutMs, 120_000)
+  assert.equal(mounted[0].closeTimeoutMs, 9_000)
+  assert.equal(mounted[0].expandTemplates, true)
+  assert.equal(mounted[0].failOnStartupError, true)
+  assert.equal(mounted[0].maxInstructionBytes, 16_384)
+  assert.equal(mounted[0].catalogDescriptionMaxLength, 80)
+  assert.deepEqual(mounted[0].reconnect, { enabled: true, initialDelayMs: 500, maxDelayMs: 30_000, maxAttempts: 10 })
+
+  const sessionPack = {
+    manifest: {
+      id: 'session-probe',
+      title: 'Session probe',
+      scope: 'session',
+      mcp: {
+        ...mcp,
+        env: { DECLARED: '1', KEEP: 'yes', CLAUDE_PROJECT_DIR: 'declared-project', CLAUDE_CODE_SESSION_ID: 'declared-session' },
+      },
+    },
+  }
+  const session = await driver.start(sessionPack, { scope: 'session', sessionId: 'session-42', projectRoot: rootA })
+  assert.equal(session.ok, true)
+  assert.equal(mounted[2].cwd, rootA)
+  assert.deepEqual(mounted[2].env, {
+    DECLARED: '1',
+    KEEP: 'yes',
+    CLAUDE_PROJECT_DIR: rootA,
+    CLAUDE_CODE_SESSION_ID: 'session-42',
+  })
+  assert.equal(mounted[2].startupTimeoutMs, 300_000)
+
+  const globalPack = {
+    manifest: {
+      id: 'global-probe',
+      title: 'Global probe',
+      scope: 'global',
+      mcp: { ...mcp, cwd: 'global-manifest-cwd', env: { DECLARED: '1' } },
+    },
+  }
+  const global = await driver.start(globalPack, { scope: 'global', sessionId: 'ignored', projectRoot: rootB })
+  assert.equal(global.ok, true)
+  assert.equal(mounted[3].cwd, 'global-manifest-cwd')
+  assert.deepEqual(mounted[3].env, { DECLARED: '1' })
+
+  for (const [pack, handle, scope] of [
+    [projectPack, a.handle, 'project'],
+    [projectPack, b.handle, 'project'],
+    [sessionPack, session.handle, 'session'],
+    [globalPack, global.handle, 'global'],
+  ]) {
+    await driver.stop(pack, handle, { scope })
   }
 })
 

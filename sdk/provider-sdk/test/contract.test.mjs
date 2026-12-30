@@ -69,3 +69,59 @@ test('provider packs can declare global direct tools', () => {
   assert.equal(duplicate.ok, false)
   assert.ok(duplicate.errors.some((error) => error.message.includes('duplicate direct tool name')))
 })
+
+test('MCP launch context and client lifecycle fields are validated and frozen', () => {
+  const manifest = defineProviderManifest({
+    ...stdio,
+    mcp: {
+      ...stdio.mcp,
+      cwd: 'project-root',
+      toolCallTimeoutMs: 120_000,
+      startupTimeoutMs: 300_000,
+      closeTimeoutMs: 5_000,
+      expandTemplates: true,
+      failOnStartupError: false,
+      maxInstructionBytes: 16_384,
+      catalogDescriptionMaxLength: 80,
+      reconnect: { enabled: true, initialDelayMs: 500, maxDelayMs: 30_000, maxAttempts: 10 },
+    },
+  })
+  assert.equal(manifest.mcp?.cwd, 'project-root')
+  assert.equal(manifest.mcp?.startupTimeoutMs, 300_000)
+  assert.equal(manifest.mcp?.reconnect?.maxAttempts, 10)
+  assert.ok(Object.isFrozen(manifest.mcp?.reconnect))
+  assert.equal(validateProviderManifest(manifest).ok, true)
+
+  const invalid = validateProviderManifest({
+    ...stdio,
+    mcp: {
+      ...stdio.mcp,
+      cwd: '',
+      toolCallTimeoutMs: 0,
+      maxInstructionBytes: 1.5,
+      catalogDescriptionMaxLength: 3,
+      reconnect: { maxAttempts: 0, initialDelayMs: -1, enabled: 'yes' },
+    },
+  })
+  assert.equal(invalid.ok, false)
+  for (const path of [
+    'mcp.cwd',
+    'mcp.toolCallTimeoutMs',
+    'mcp.maxInstructionBytes',
+    'mcp.catalogDescriptionMaxLength',
+    'mcp.reconnect.maxAttempts',
+    'mcp.reconnect.initialDelayMs',
+    'mcp.reconnect.enabled',
+  ]) {
+    assert.ok(invalid.errors.some((error) => error.path === path), `missing validation error for ${path}`)
+  }
+
+  const httpWithCwd = validateProviderManifest({
+    id: 'ctx7',
+    title: 'Context7',
+    scope: 'global',
+    mcp: { transport: 'streamable-http', url: 'https://example.test/mcp', cwd: 'not-for-http' },
+  })
+  assert.equal(httpWithCwd.ok, false)
+  assert.ok(httpWithCwd.errors.some((error) => error.path === 'mcp.cwd'))
+})
