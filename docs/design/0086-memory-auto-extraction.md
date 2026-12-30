@@ -28,7 +28,7 @@
 - `afterMinutes` 使用成功提取的 `lastRunAt`；初始没有基线时为 `null`，需由其他阈值先建立基线。
 - 兼容旧 `extractOnTurnEnd` 布尔：未在 `memoryAuto` 显式设置 `enabled` 时，它提供默认值。
   非法或不完整的 `memoryAuto` 对象按旧行为回退到上述默认值。
-- 本切片不改设置页字段；现有“回合结束提取”开关仍写 `extractOnTurnEnd`，并控制运行时是否启用。
+- 设置页与 API 的同一开关同时写 `extractOnTurnEnd` 和 `memoryAuto.enabled`；字段映射和旧 profile 兼容见 [0089](0089-memory-auto-settings.md)。
 
 ## 计数来源
 
@@ -90,5 +90,5 @@
   15 条消息无漏无重。
 - 全仓 build、typecheck、test 与 `git diff --check` 在合并前由本分支执行。
 
-未验证：未启动真实 DSH 宿主的页面/进程 E2E；未改设置页，因此策略目前通过配置写入而非
-新 UI 编辑。压缩计数只覆盖当前进程中公开 `recentRuns()` 能观察到的自动成功记录。
+未验证：未启动真实 DSH 宿主的页面/进程 E2E；设置项由 0089 补充，视觉验收仍未执行。
+压缩计数只覆盖当前进程中公开 `recentRuns()` 能观察到的自动成功记录。
